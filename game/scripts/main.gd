@@ -203,7 +203,13 @@ func enter(id: String) -> void:
 		var r: Dictionary = await fight(id)
 		if r.win:
 			await won(id, r); return
-		if await screens.result(false, Db.battles[id], [], 0) == 0:
+		G.s.gold += 100; G.add_xp(40)
+		var again := await screens.result(false, Db.battles[id], [], 0)
+		while G.s.points > 0:
+			G.s.points -= 1
+			await screens.level_up()
+		G.save_soft(player)
+		if again == 0:
 			var o: Vector3 = player.position - s.pos; o.y = 0
 			var p: Vector3 = s.pos + o.normalized() * (s.r + 3.0)
 			if id == "bridge" and p.z > -31.0 and absf(p.x - 18.0) < 9.0: p = Vector3(18, 1.7, -27.0)

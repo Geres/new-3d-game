@@ -172,7 +172,7 @@ func result(win: bool, b: Dictionary, lost: Array, gold: int) -> int:
 		var g := UI.hb(12); g.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(g)
 		for a in lost: g.add_child(UI.card(a[0], a[1], 80, true))
 	else:
-		var l := UI.wrap("Ярина сурмить відступ. Військо повертається таким, яким було перед боєм. Можна спробувати ще раз або найняти більше воїнів у Вільшанці.", 700, 23, UI.TEXT); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(l)
+		var l := UI.wrap("Ярина сурмить відступ. Військо повертається таким, яким було перед боєм. Поразка теж учить: досвід +40. Громада зібрала 100 золота. Можна спробувати ще раз або найняти більше воїнів у Вільшанці.", 700, 23, UI.TEXT); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(l)
 	var f := UI.hb(16); f.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(f)
 	var res := [0]
 	if not win: f.add_child(UI.button("Спробувати ще раз", func(): res[0] = 1; closed.emit(1), 240))

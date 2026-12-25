@@ -25,9 +25,9 @@ jobs:
         run: |
           ./godot-bin --headless --path game --import > import.log 2>&1 || true
           ! grep -E -A3 'SCRIPT ERROR|Parse Error' import.log
-      - name: Коротка перевірка боїв
+      - name: Проходження завдання автоматом
         run: |
-          timeout 300 ./godot-bin --headless --path game -- --check=balance | tee check.log
+          timeout 300 ./godot-bin --headless --path game -- --check=quest | tee check.log
           grep -q "CHECK DONE" check.log
           ! grep -q "SCRIPT ERROR" check.log
       - name: Експортувати гру

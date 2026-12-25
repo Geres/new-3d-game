@@ -26,6 +26,8 @@ func _ready() -> void:
 	if "ui" in what: await uis()
 	if "battle" in what: await bt("bridge", false)
 	if "balance" in what: await balance()
+	if "pad" in what: await pad()
+	if "quest" in what: await quest()
 	print("CHECK DONE"); get_tree().quit()
 
 func hold(a: String, sec: float) -> void:
@@ -96,3 +98,88 @@ func balance() -> void:
 			main.call_deferred("set_meta", "x", 1)
 			var h := get_tree().create_timer(0.02); h.timeout.connect(func(): if main.battle: main.battle.auto = true; main.battle.fast = 20.0)
 			var r: Dictionary = await main.fight(sc[0]); print("   ", r)
+
+## Повне проходження: староста, вербувальник, скриня, три бої, вибір, збереження й завантаження.
+var _pick := 0
+func _clicker() -> void:
+	while true:
+		await get_tree().process_frame
+		if main.battle and not main.battle.auto: main.battle.auto = true; main.battle.fast = 20.0
+		if main.screens.busy():
+			var bs := []; main.screens._buttons(main.screens._stack[-1], bs)
+			bs = bs.filter(func(b): return not b.disabled)
+			if bs.is_empty(): continue
+			var b: Button = bs[-1] if bs[0].text == "Спробувати ще раз" else bs[0]
+			if bs[-1].text == "Готово":
+				# вербування: по одному воїну кожного виду, доки вистачає
+				var any := true
+				while any:
+					any = false
+					for id in ["swords", "swords", "archers", "wolves", "militia"]:
+						if G.can_hire(id) > 0: G.hire(id, 1); main.screens._hired(id); any = true
+				b = bs[-1]
+			b.pressed.emit()
+
+func go(id: String) -> void:
+	for u in main.world.uses:
+		if u.id == id: await main.use(u)
+
+func quest() -> void:
+	main._lock = true; _clicker()
+	await go("elder"); print("stage ", G.s.stage)
+	await go("recruiter"); print("stage ", G.s.stage, " army ", G.s.army, " gold ", G.s.gold)
+	await go("chest"); print("chest ", G.s.chest, " fire ", G.s.spells.fire)
+	for id in ["farm", "bridge", "fort"]:
+		var tries := 0
+		while not id in G.s.won and tries < 8:
+			tries += 1
+			await go("recruiter")
+			var p: Vector3 = main.world.sites[id].pos; main.player.position = p + Vector3(0, 0.3, 5)
+			await main.enter(id)
+		print(id, " won ", id in G.s.won, " tries ", tries, " lvl ", G.s.level, " lead ", G.s.lead, " gold ", G.s.gold, " army ", G.s.army)
+		for a in G.s.army + G.s.reserve: assert(a[1] <= Db.MAX_STACK and a[1] > 0)
+	print("stage ", G.s.stage); await go("elder"); print("stage ", G.s.stage, " choice ", G.s.choice)
+	var a := JSON.stringify(G.s); print("save ", G.save()); G.new_game(); print("load ", G.load_game(), " same army ", JSON.stringify(G.s.army) == JSON.stringify(JSON.parse_string(a).army).replace(".0", ""), " ", G.s.army)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(G.SAVE))
+
+
+## Натискання справжніх кнопок геймпада: діалог, вербування, військо, бій.
+func btn(i: int) -> void:
+	for d in [true, false]:
+		var e := InputEventJoypadButton.new(); e.button_index = i; e.pressed = d; Input.parse_input_event(e)
+		for k in 3: await get_tree().process_frame
+
+func stick(x: float, y: float, sec: float) -> void:
+	for v in [[x, y], [0.0, 0.0]]:
+		for a in 2:
+			var e := InputEventJoypadMotion.new(); e.axis = a; e.axis_value = v[a]; Input.parse_input_event(e)
+		await get_tree().create_timer(sec if v[0] or v[1] else 0.05).timeout
+
+func pad() -> void:
+	var p := main.player; var w := main.world
+	var a := p.position; await stick(0, -1, 0.8); print("pad: stick walk ", a.distance_to(p.position) > 1.0, " icons ", Inp.pad)
+	await btn(JOY_BUTTON_Y); print("pad: mounted ", p.mounted); await btn(JOY_BUTTON_Y); print("pad: dismounted ", not p.mounted)
+	p.position = Vector3(-28, w.y(-28, 27) + 0.1, 28.0); await get_tree().create_timer(0.3).timeout
+	print("pad: near ", main._near.get("id")); await btn(JOY_BUTTON_A); print("pad: dialog ", main.screens.busy())
+	for i in 6:
+		if main.screens.busy(): await btn(JOY_BUTTON_A)
+	print("pad: stage ", G.s.stage, " closed ", not main.screens.busy())
+	await btn(JOY_BUTTON_X); print("pad: army ", main.screens.busy()); await btn(JOY_BUTTON_B); print("pad: army closed ", not main.screens.busy())
+	await btn(JOY_BUTTON_START); print("pad: pause ", main.screens.busy()); await btn(JOY_BUTTON_B); print("pad: pause closed ", not main.screens.busy())
+	p.position = w.sites.farm.pos + Vector3(-6, 0.3, 0); await get_tree().create_timer(0.3).timeout
+	print("pad: compare ", main.screens.busy()); await btn(JOY_BUTTON_A); await get_tree().create_timer(1.5).timeout
+	var b := main.battle; print("pad: battle ", b != null)
+	while not b.player_turn: await get_tree().process_frame
+	await btn(JOY_BUTTON_X); print("pad: book ", b.hud.book_open()); await btn(JOY_BUTTON_A); print("pad: spell mode ", b.mode, " ", b.intent()); await btn(JOY_BUTTON_A)
+	while b.busy: await get_tree().process_frame
+	print("pad: cast ", b.cast_done, " mana ", b.mana)
+	var c := b.cur.cell; b.cursor = c; await stick(0, -1, 0.3); print("pad: cursor moved ", b.cursor != c, " ", b.intent())
+	await btn(JOY_BUTTON_A)
+	while b.busy: await get_tree().process_frame
+	print("pad: unit moved ", b.stacks[0].cell != c); 
+	if b.player_turn: await btn(JOY_BUTTON_LEFT_SHOULDER)
+	print("pad: guard ", b.stacks[0].guard or not b.player_turn)
+	b.auto = true; b.fast = 20.0
+	while main.battle and not main.screens.busy(): await get_tree().process_frame
+	while main.screens.busy() or main.battle: await btn(JOY_BUTTON_A)
+	print("pad: after battle won ", G.s.won, " active ", p.active)
