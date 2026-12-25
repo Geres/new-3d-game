@@ -359,6 +359,9 @@ pub struct HeroDef {
     #[serde(deserialize_with = "color")]
     pub tint: Color,
     pub army: Vec<(Id, i32)>,
+    /// Загін, який завжди йде з нею понад три обрані.
+    #[serde(default)]
+    pub extra: Option<(Id, i32)>,
     pub eq: String,
     pub spells: Map<i32>,
 }
@@ -559,6 +562,8 @@ pub struct Units {
 }
 #[derive(Deserialize)]
 pub struct Magic {
+    /// Загони, з яких на старті обирають три.
+    pub start: Vec<(Id, i32)>,
     pub spells: Map<Spell>,
     pub paths: Map<Path>,
     pub branches: Vec<Branch>,

@@ -1477,8 +1477,125 @@ enum Pick {
     Back,
     Diff(i32),
 }
-/// Нова гра: чотири героїні й три вишколи. `false` — передумали.
+/// Нова гра: героїня, вишкіл, складність, а потім три стартові загони. `false` — передумали.
 pub async fn choose() -> bool {
+    let mut again = false;
+    while choose_hero(again).await {
+        if first_army().await {
+            return true;
+        }
+        again = true;
+    }
+    false
+}
+#[derive(Clone, Copy)]
+enum First {
+    Look(usize),
+    Flip(usize),
+    Go,
+    Back,
+}
+/// Три загони, з якими починається гра.
+pub async fn first_army() -> bool {
+    let mut w = Win::open(0.8);
+    let mut v = w.center(1200.0);
+    let ch: Chan<First> = Chan::new();
+    let mut top = hb(10);
+    v.add_child(&top);
+    let t = title("Перше військо: обери три загони", 34, GOLD);
+    expand(&t);
+    top.add_child(&t);
+    let mut cnt = strong("", 24, GOLD);
+    top.add_child(&cnt);
+    let mut h = hb(20);
+    v.add_child(&h);
+    let mut l = vb(10);
+    min_size(&l, 560.0, 0.0);
+    h.add_child(&l);
+    let mut gr = grid(5, 8, 10);
+    l.add_child(&gr);
+    let mut view = UnitView::new(430.0);
+    h.add_child(&view.node);
+    let list = &db().m.start;
+    let (hero, class, diff) = {
+        let s = g();
+        (s.hero, s.class, s.diff)
+    };
+    let d = &db().m.heroes[&hero];
+    // спершу позначено ті, що пасують героїні
+    let mut on: Vec<usize> = d.army.iter().filter_map(|a| list.iter().position(|q| q.0 == a.0)).collect();
+    let mut bs: Vec<Gd<Button>> = vec![];
+    for (i, q) in list.iter().enumerate() {
+        let mut c = vb(2);
+        gr.add_child(&c);
+        let b = slot(Some(Squad(q.0, q.1, 0, 0)), false, 98.0);
+        send(&b, "focus_entered", &ch, First::Look(i));
+        send(&b, "pressed", &ch, First::Flip(i));
+        c.add_child(&b);
+        let mut n = wrap(&unit(&q.0).name, 100.0, 17, TEXT);
+        center(&mut n);
+        c.add_child(&n);
+        bs.push(b);
+    }
+    if let Some(q) = d.extra {
+        let mut r = hb(12);
+        l.add_child(&r);
+        r.add_child(&card(&q.0, q.1, 60.0, false));
+        r.add_child(&wrap(&format!("{}, {}: завжди йдуть із нею, понад три обрані загони.", unit(&q.0).name, q.1), 460.0, 20, rgb(0.7, 1.0, 0.6)));
+    }
+    if let Some(q) = db().m.classes[&class].army {
+        l.add_child(&wrap(&format!("Вишкіл додає ще воїнів: {}, {}.", unit(&q.0).name.to_lowercase(), q.1), 540.0, 20, rgb(0.7, 0.85, 1.0)));
+    }
+    let mut f = hb(20);
+    v.add_child(&f);
+    f.add_child(&hint("ui_accept", "Взяти загін або лишити", 19).0);
+    f.add_child(&hint("army", "Рушати", 19).0);
+    f.add_child(&spacer());
+    let c = ch.clone();
+    let mut go = button("Рушати", 190.0, move || c.send(First::Go));
+    f.add_child(&go);
+    let c = ch.clone();
+    f.add_child(&button("Назад", 150.0, move || c.send(First::Back)));
+    let c = ch.clone();
+    w.alt(move || c.send(First::Go));
+    bs[on.first().copied().unwrap_or(0)].grab_focus();
+    let ok = loop {
+        cnt.set_text(&format!("Обрано {} із 3", on.len()));
+        go.set_disabled(on.len() != 3);
+        for (i, b) in bs.iter_mut().enumerate() {
+            b.add_theme_stylebox_override("normal", &if on.contains(&i) { style(rgb(0.35, 0.25, 0.1), GOLD, 4, 6, 4.0) } else { style(rgba(0.12, 0.1, 0.09, 0.95), EDGE, 1, 6, 4.0) });
+            b.set_modulate(if on.contains(&i) { Color::WHITE } else { rgba(1.0, 1.0, 1.0, 0.62) });
+        }
+        match ch.recv().await {
+            First::Look(i) => view.show(list[i].0, list[i].1, false),
+            First::Flip(i) => {
+                if let Some(k) = on.iter().position(|q| *q == i) {
+                    on.remove(k);
+                } else {
+                    if on.len() >= 3 {
+                        on.remove(0);
+                    }
+                    on.push(i);
+                }
+                snd::play("cloth", 0.5);
+            }
+            First::Go if on.len() == 3 => break true,
+            First::Go => {
+                snd::play("error", 0.5);
+                toast("Обери рівно три загони");
+            }
+            First::Back => break false,
+        }
+    };
+    w.close();
+    if ok {
+        let l: Vec<(Id, i32)> = on.iter().map(|i| list[*i]).collect();
+        g::start_with(&hero, &class, &l);
+        gm().diff = diff;
+    }
+    ok
+}
+async fn choose_hero(again: bool) -> bool {
     let mut w = Win::open(0.8);
     let mut v = w.center(1200.0);
     let ch: Chan<Pick> = Chan::new();
@@ -1532,7 +1649,7 @@ pub async fn choose() -> bool {
         dr.add_child(&b);
         db_.push(b);
     }
-    let mut diff = 1;
+    let mut diff = if again { g().diff } else { 1 };
     let mut view = HeroView::new(330.0, 500.0);
     h.add_child(&view.node);
     let mut info = vb(8);
@@ -1540,12 +1657,12 @@ pub async fn choose() -> bool {
     h.add_child(&info);
     let mut f = hb(20);
     v.add_child(&f);
-    f.add_child(&hint("ui_accept", "Почати з цією героїнею", 19).0);
+    f.add_child(&hint("ui_accept", "Обрати цю героїню", 19).0);
     f.add_child(&hint("b_def", "", 19).0);
     f.add_child(&hint("b_abil", "Змінити вишкіл", 19).0);
     f.add_child(&spacer());
     let c = ch.clone();
-    f.add_child(&button("Почати", 190.0, move || c.send(Pick::Go)));
+    f.add_child(&button("Далі: військо", 220.0, move || c.send(Pick::Go)));
     let c = ch.clone();
     f.add_child(&button("Назад", 150.0, move || c.send(Pick::Back)));
     let turn: Rc<Cell<usize>> = Rc::new(Cell::new(0));
@@ -1557,9 +1674,10 @@ pub async fn choose() -> bool {
             c.send(Pick::Class(ids[t.get()]));
         });
     }
-    let (mut hero, mut class): (Id, Id) = ("yaryna".into(), "warrior".into());
+    let (mut hero, mut class): (Id, Id) = if again { (g().hero, g().class) } else { ("yaryna".into(), "warrior".into()) };
     let mut shown: Option<Id> = None;
-    hb_[0].1.grab_focus();
+    hb_.iter_mut().find(|q| q.0 == hero).unwrap().1.grab_focus();
+    turn.set(ids.iter().position(|q| *q == class).unwrap_or(0));
     let ok = loop {
         g::start_as(&hero, &class);
         gm().diff = diff;

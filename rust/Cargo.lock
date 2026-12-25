@@ -153,7 +153,7 @@ checksum = "a846cbc04412cf509efcd8f3694b114fc700a035fb5a37f21517f9fb019f1ebc"
 
 [[package]]
 name = "popil"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "godot",
  "indexmap",

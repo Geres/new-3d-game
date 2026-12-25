@@ -94,6 +94,24 @@ pub async fn run() {
     if has("far") {
         far().await;
     }
+    if has("first") {
+        gs::start_as("ustyna", "general");
+        godot_print!("Сойка: {:?} резерв {:?}", g().army, g().reserve);
+        assert!(g().army.iter().any(|q| q.0 == "archers" && q.1 == 3) && g().army.len() >= 4);
+        for q in &db().m.start {
+            for h in db().m.heroes.keys() {
+                gs::start_with(h, "warrior", &[*q]);
+                assert!(g().army[0].1 == q.1 && g().reserve.is_empty(), "{h}: {} не вміщається", q.0);
+            }
+        }
+        gs::start_as("ustyna", "mage");
+        window(async { first_look().await; }, "f_army").await;
+        // повний шлях кнопками: героїня, загони, гра
+        rt::spawn(clicker());
+        assert!(screens::choose().await);
+        godot_print!("обрано {:?}", g().army);
+        assert_eq!(g().army.len(), 3);
+    }
     if has("camp") {
         FAST.set(20.0);
         rt::spawn(clicker());
@@ -117,6 +135,9 @@ pub async fn run() {
     }
     if has("look_sand") {
         look_sand().await;
+    }
+    if has("cards") {
+        cards().await;
     }
     if has("look_mate") {
         {
@@ -246,7 +267,7 @@ async fn clicker() {
         l.retain(|b| !b.is_disabled() && !b.get_text().is_empty());
         let texts: Vec<String> = l.iter().map(|b| b.get_text().to_string()).collect();
         let find = |s: &str| texts.iter().position(|t| t == s);
-        let k = if let Some(k) = find("До бою!") {
+        let k = if let Some(k) = find("До бою!").or(find("Рушати")).or(find("Далі: військо")) {
             k
         } else if let Some(k) = find("Готово") {
             if texts.iter().any(|t| t.starts_with("Забути")) {
@@ -758,6 +779,52 @@ fn saves() {
         assert!(s.shops.contains_key("sand") && s.shops.contains_key("keep") && s.stock["oathguard"] > 0);
     }
     godot_print!("saves ok");
+}
+/// Портрети на повен зріст для друкованого довідника: `/tmp/units/<загін>.png`.
+async fn cards() {
+    let _ = std::fs::create_dir_all("/tmp/units");
+    let mut vp = SubViewport::new_alloc();
+    vp.set_size(Vector2i::new(440, 560));
+    vp.set_use_own_world_3d(true);
+    vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
+    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    game::host().add_child(&vp);
+    let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
+    let mut c = Camera3D::new_alloc();
+    c.set_fov(26.0);
+    vp.add_child(&c);
+    for (id, u) in &db().u.units {
+        let mut n = crate::art::figure(id, 0);
+        vp.add_child(&n);
+        n.set_rotation_degrees(v3(0.0, -30.0, 0.0));
+        crate::art::play(&n, &u.idle, 0.0, 1.0);
+        let d = &u.looks[0];
+        e.set_bg_color(if d.ash || d.dark { rgb(0.16, 0.085, 0.06) } else if d.fog || d.frost { rgb(0.06, 0.1, 0.14) } else { rgb(0.1, 0.13, 0.15) });
+        let s = d.size();
+        let (h, m) = match d.file.map(|f| f.s()) {
+            None => (2.35 * s, 0.98 * s),
+            Some("Yeti.gltf") => (3.9 * s, 1.45 * s),
+            Some("Bull.gltf") => (6.4 * s, 2.0 * s),
+            Some("Fox.gltf" | "Wolf.gltf" | "Husky.gltf") => (4.4 * s, 1.35 * s),
+            Some("Stag.gltf") => (6.0 * s, 2.0 * s),
+            Some(_) => {
+                let q = crate::art::bounds(&n);
+                let w = q.size.x.max(q.size.z * 0.8);
+                ((q.size.y * 1.12).max(w * 1.25) * s, (q.position.y + q.size.y * 0.5) * s)
+            }
+        };
+        let far = h * 0.5 / rad(13.0).tan();
+        c.look_at_from_position(v3(0.0, m + h * 0.12, far), v3(0.0, m, 0.0));
+        rt::frames(3).await;
+        if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
+            i.save_png(&format!("/tmp/units/{id}.png"));
+        }
+        n.free();
+    }
+    vp.queue_free();
+}
+async fn first_look() {
+    screens::first_army().await;
 }
 async fn look_sand() {
     gs::cfg_mut().quality = 1;

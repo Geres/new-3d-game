@@ -103,14 +103,26 @@
   "m_iskra": {"id": "m_iskra", "name": "Іскра: Послухай мене", "icon": "fire", "kind": "enemy", "cd": 3, "fin": false, "text": "Вогонь обіймає загін і сусідів: % шкоди цілі, половина тим, хто поруч."}
 },
 "heroes": {
-  "yaryna": {"name": "Ярина", "last": "Гарт", "stem": "Ярин", "title": "Капітанка застави", "bio": "Вивела людей із палаючої застави й повернулася по решту. Воїни йдуть за нею, бо вона йде першою.", "act": "rally", "perk": "Лідерство +8, захист війська +1", "stats": {"lead": 8, "def": 1}, "hair": "Hair_Long", "hair_col": [0.62, 0.24, 0.11, 1.0], "tint": [0.9, 0.85, 0.8, 1.0], "army": [["reapers", 8], ["slingers", 5], ["militia", 4]], "eq": "w_captain b_leather f_boots p_saddle", "spells": {}},
-  "ustyna": {"name": "Устина", "last": "Сойка", "stem": "Устин", "title": "Слідопитка", "bio": "Виросла на лісовому кордоні й зустрічала попільників раніше за всіх. Б'є птаха в око, а потім перепрошує.", "act": "falcon", "perk": "Хід героїні +1, черга +2, постріли війська +10%", "stats": {"spd": 1, "init": 2}, "shot": 10, "hair": "Hair_Bob", "hair_col": [0.16, 0.1, 0.07, 1.0], "tint": [0.62, 0.78, 0.55, 1.0], "army": [["slingers", 7], ["reapers", 5], ["foxes", 5]], "eq": "w_dagger h_hood b_leather f_boots p_saddle", "spells": {"wind": 1}},
-  "zlata": {"name": "Злата", "last": "Мережка", "stem": "Злат", "title": "Рунниця", "bio": "Читала застарілі закляття вголос, доки одне не відповіло. Відтоді на заставі її просять читати пошепки.", "act": "circle", "perk": "Магія +2, мана +6", "stats": {"magic": 2, "mana_max": 6}, "hair": "Hair_Long", "hair_col": [0.86, 0.8, 0.62, 1.0], "tint": [0.62, 0.68, 1.0, 1.0], "army": [["reapers", 7], ["slingers", 5], ["healers", 4]], "eq": "w_wand b_leather f_boots p_saddle", "spells": {"bolt": 1}},
-  "rohneda": {"name": "Рогнеда", "last": "Тур", "stem": "Рогнед", "title": "Гірська ватажкиня", "bio": "Спустилася з Кряжу з одним молотом і жодного разу не спитала дороги. Каже, що рівнина надто тиха.", "act": "roar", "perk": "Здоров'я +40, удар +4, атака війська +1", "stats": {"hp": 40, "dmg": 4, "atk": 1}, "hair": "Hair_Bob", "hair_col": [0.78, 0.42, 0.14, 1.0], "tint": [0.85, 0.55, 0.45, 1.0], "army": [["reapers", 6], ["axemen", 4], ["militia", 4]], "eq": "w_hammer b_leather f_boots p_saddle", "spells": {"fury": 1}}
+  "yaryna": {"name": "Ярина", "last": "Гарт", "stem": "Ярин", "title": "Капітанка застави", "bio": "Вивела людей із палаючої застави й повернулася по решту. Воїни йдуть за нею, бо вона йде першою.", "act": "rally", "perk": "Лідерство +8, захист війська +1", "stats": {"lead": 8, "def": 1}, "hair": "Hair_Long", "hair_col": [0.62, 0.24, 0.11, 1.0], "tint": [0.9, 0.85, 0.8, 1.0], "army": [["reapers", 8], ["slingers", 7], ["militia", 4]], "eq": "w_captain b_leather f_boots p_saddle", "spells": {}},
+  "ustyna": {"name": "Устина", "last": "Сойка", "stem": "Устин", "title": "Слідопитка", "bio": "Виросла на лісовому кордоні й зустрічала попільників раніше за всіх. Б'є птаха в око, а потім перепрошує.", "act": "falcon", "perk": "Хід героїні +1, черга +2, постріли війська +10%, додатковий загін лучниць", "stats": {"spd": 1, "init": 2}, "shot": 10, "hair": "Hair_Bob", "hair_col": [0.16, 0.1, 0.07, 1.0], "tint": [0.62, 0.78, 0.55, 1.0], "army": [["slingers", 7], ["reapers", 8], ["foxes", 6]], "eq": "w_dagger h_hood b_leather f_boots p_saddle", "spells": {"wind": 1}, "extra": ["archers", 3]},
+  "zlata": {"name": "Злата", "last": "Мережка", "stem": "Злат", "title": "Рунниця", "bio": "Читала застарілі закляття вголос, доки одне не відповіло. Відтоді на заставі її просять читати пошепки.", "act": "circle", "perk": "Магія +2, мана +6", "stats": {"magic": 2, "mana_max": 6}, "hair": "Hair_Long", "hair_col": [0.86, 0.8, 0.62, 1.0], "tint": [0.62, 0.68, 1.0, 1.0], "army": [["reapers", 8], ["slingers", 7], ["healers", 4]], "eq": "w_wand b_leather f_boots p_saddle", "spells": {"bolt": 1}},
+  "rohneda": {"name": "Рогнеда", "last": "Тур", "stem": "Рогнед", "title": "Гірська ватажкиня", "bio": "Спустилася з Кряжу з одним молотом і жодного разу не спитала дороги. Каже, що рівнина надто тиха.", "act": "roar", "perk": "Здоров'я +40, удар +4, атака війська +1", "stats": {"hp": 40, "dmg": 4, "atk": 1}, "hair": "Hair_Bob", "hair_col": [0.78, 0.42, 0.14, 1.0], "tint": [0.85, 0.55, 0.45, 1.0], "army": [["reapers", 8], ["axemen", 4], ["militia", 4]], "eq": "w_hammer b_leather f_boots p_saddle", "spells": {"fury": 1}}
 },
 "classes": {
   "warrior": {"name": "Воїтелька", "icon": "swords", "text": "Здоров'я +40, удар +3, 1 очко вмінь героїні", "stats": {"hp": 40, "dmg": 3}, "hpoints": 1},
   "mage": {"name": "Чаклунка", "icon": "staff", "text": "Магія +1, мана +5, закляття «Крижані пута»", "stats": {"magic": 1, "mana_max": 5}, "spell": "frost"},
   "general": {"name": "Воєвода", "icon": "crown_a", "text": "Лідерство +10, золота за бої +10%, загін ополченців", "stats": {"lead": 10, "spoils": 10}, "army": ["militia", 5]}
-}
+},
+"start": [
+  ["reapers", 8],
+  ["slingers", 7],
+  ["militia", 4],
+  ["foxes", 6],
+  ["healers", 4],
+  ["axemen", 4],
+  ["scouts", 3],
+  ["monks", 3],
+  ["wasps", 4],
+  ["wolves", 2]
+]
 }

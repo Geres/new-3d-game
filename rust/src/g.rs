@@ -276,9 +276,15 @@ pub fn new_game() {
 }
 /// Нова гра за обрану героїню з обраним вишколом.
 pub fn start_as(hero: &str, class: &str) {
+    let army = db().m.heroes[hero].army.clone();
+    start_with(hero, class, &army);
+}
+/// Те саме з обраними стартовими загонами.
+pub fn start_with(hero: &str, class: &str, army: &[(Id, i32)]) {
     let (h, c) = (&db().m.heroes[hero], &db().m.classes[class]);
     let mut s = State { hero: hero.into(), class: class.into(), ..State::default() };
-    s.army = squads(&h.army);
+    s.army = squads(army);
+    s.army.extend(h.extra.map(|q| Squad(q.0, q.1, 0, 0)));
     if let Some(a) = c.army {
         match s.army.iter_mut().find(|q| q.0 == a.0) {
             Some(q) => q.1 = (q.1 + a.1).min(MAX_STACK),
