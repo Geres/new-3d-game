@@ -1,12 +1,11 @@
 //! Вікна: діалоги, вербування, військо, порівняння армій, підсумки, налаштування.
-use crate::db::{self, Id, Item, db, item, unit};
-use crate::g::{self, RES, SLOTS, cfg, cfg_mut, changed, g, gm, toast};
+use crate::db::{self, Id, db, item, unit};
+use crate::g::{self, RES, SLOTS, Squad, cfg, cfg_mut, changed, g, gm, toast};
 use crate::rt::Chan;
 use crate::ui::*;
 use crate::util::*;
 use crate::views::{HeroView, UnitView};
-use crate::wheel::Wheel;
-use crate::{game, player, snd, world};
+use crate::{faces, game, player, snd, tree, world};
 use godot::builtin::Side;
 use godot::classes::box_container::AlignmentMode;
 use godot::classes::control::{FocusMode, GrowDirection, LayoutPreset, LayoutPresetMode, SizeFlags};
@@ -21,6 +20,8 @@ thread_local! {
     static STACK: RefCell<Vec<Gd<ColorRect>>> = const { RefCell::new(Vec::new()) };
     /// Дія на X / Tab у відкритому вікні.
     static ALT: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+    /// Решта кнопок вікна: дія керування та що вона робить.
+    static KEYS: RefCell<Vec<(&'static str, Rc<dyn Fn()>)>> = const { RefCell::new(Vec::new()) };
 }
 pub fn busy() -> bool {
     STACK.with(|s| !s.borrow().is_empty())
@@ -28,6 +29,7 @@ pub fn busy() -> bool {
 pub fn drop_all() {
     STACK.with(|s| s.borrow_mut().drain(..).for_each(|w| kill(Some(w))));
     ALT.with(|a| *a.borrow_mut() = None);
+    KEYS.with(|a| a.borrow_mut().clear());
 }
 
 struct Win {
@@ -57,9 +59,13 @@ impl Win {
     fn alt(&self, f: impl Fn() + 'static) {
         ALT.with(|a| *a.borrow_mut() = Some(Rc::new(f)));
     }
+    fn key(&self, k: &'static str, f: impl Fn() + 'static) {
+        KEYS.with(|a| a.borrow_mut().push((k, Rc::new(f))));
+    }
     fn close(self) {
         STACK.with(|s| s.borrow_mut().retain(|x| *x != self.root));
         ALT.with(|a| *a.borrow_mut() = None);
+        KEYS.with(|a| a.borrow_mut().clear());
         kill(Some(self.root));
     }
 }
@@ -79,12 +85,17 @@ pub fn input(e: &Gd<InputEvent>) -> bool {
         f();
         return true;
     }
+    let key = KEYS.with(|k| k.borrow().iter().find(|q| e.is_action_pressed(q.0)).map(|q| q.1.clone()));
+    if let Some(f) = key {
+        f();
+        return true;
+    }
     if e.is_action_pressed("ui_cancel") {
         // B/Esc натискає останню кнопку вікна («закрити»), крім вибору шляху
         let mut l = vec![];
         buttons(&top.upcast(), &mut l);
         let text = |b: &Gd<Button>| b.get_text().to_string();
-        if let Some(b) = l.last_mut().filter(|b| ["Готово", "Закрити", "Далі", "Відступити", "Вийти", "Бувай"].contains(&text(b).as_str())) {
+        if let Some(b) = l.last_mut().filter(|b| ["Готово", "Закрити", "Далі", "Відступити", "Вийти", "Бувай", "Назад"].contains(&text(b).as_str())) {
             b.emit_signal("pressed", &[]);
         } else if let Some(b) = l.first_mut().filter(|b| text(b) == "Продовжити") {
             b.emit_signal("pressed", &[]);
@@ -165,10 +176,10 @@ fn heading(v: &mut Gd<VBoxContainer>, t: &str) -> Gd<HBoxContainer> {
     h
 }
 /// Комірка загону: портрет із кількістю; порожня комірка неактивна.
-fn slot(a: Option<(Id, i32)>, marked: bool, size: f32) -> Gd<Button> {
+fn slot(a: Option<Squad>, marked: bool, size: f32) -> Gd<Button> {
     let mut b = Button::new_alloc();
     min_size(&b, size, size);
-    let Some((id, n)) = a else {
+    let Some(q) = a else {
         b.set_disabled(true);
         return b;
     };
@@ -176,7 +187,7 @@ fn slot(a: Option<(Id, i32)>, marked: bool, size: f32) -> Gd<Button> {
     if marked {
         b.add_theme_stylebox_override("normal", &style(rgb(0.35, 0.25, 0.1), GOLD, 3, 5, 4.0));
     }
-    let mut c = card(&id, n, size - 22.0, false);
+    let mut c = card_r(&q.0, q.1, q.rank(), size - 22.0, false);
     b.add_child(&c);
     c.set_anchors_and_offsets_preset(LayoutPreset::CENTER);
     c.set_h_grow_direction(GrowDirection::BOTH);
@@ -224,14 +235,14 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
     v.add_child(&h);
     let mut rows = vb(5);
     expand(&rows);
-    h.add_child(&rows);
+    scroll(&mut h, 560.0, 500.0).add_child(&rows);
     let mut side = vb(10);
     h.add_child(&side);
     let mut view = UnitView::new(430.0);
     side.add_child(&view.node);
     let mut upd = vec![];
     for id in ids {
-        let (b, mut q) = row_button(540.0, 56.0, 6);
+        let (b, mut q) = row_button(536.0, 52.0, 5);
         rows.add_child(&b);
         q.add_child(&pic(id, 44.0));
         let nm = title(&unit(id).name, 22, TEXT);
@@ -271,7 +282,7 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
             let c = g::cap(id);
             let u = unit(id);
             let stock = g().stock.get(id).copied().unwrap_or(0);
-            pr.set_text(&if c < 1 { format!("замало лідерства (треба {})", u.lead) } else { format!("{} зол.   є {stock}   у тебе {}   до {c} в загоні", u.cost, have(id)) });
+            pr.set_text(&if c < 1 { format!("замало лідерства (треба {})", u.lead) } else { format!("{} зол.   є {stock}   у тебе {}   до {c} в загоні", g::cost(id), have(id)) });
             nm.set_modulate(rgba(1.0, 1.0, 1.0, if g::can_hire(id) > 0 { 1.0 } else { 0.5 }));
         }
         view.show(sel, have(&sel), false);
@@ -300,7 +311,7 @@ pub fn hire(id: Id, n: i32) {
     g::hire(id, n);
     snd::play("coins", 0.7);
     if g().stage == 1 {
-        let done = g().won.len() >= 3;
+        let done = ["farm", "bridge", "fort"].iter().all(|w| g::won(w));
         gm().stage = if done { 3 } else { 2 };
         toast("Завдання: прожени попільників. Їхні табори позначено на компасі");
         changed();
@@ -320,9 +331,9 @@ pub async fn army() {
     let mut w = Win::open(0.45);
     let mut v = w.center(1200.0);
     let ch: Chan<Army> = Chan::new();
-    let mut top = heading(&mut v, &format!("{}, рівень {}", db::HERO, g().level));
-    let pts = g().points;
-    let tal = if pts > 0 { format!("Таланти ({pts})") } else { "Таланти".into() };
+    let mut top = heading(&mut v, &format!("{}, рівень {}", g::hero_name(), g().level));
+    let pts = g().points + g().hpoints;
+    let tal = if pts > 0 { format!("Вміння ({pts})") } else { "Вміння".into() };
     for (t, n, wd) in [("Спорядження", 3, 180.0), (tal.as_str(), 1, 160.0), ("Карта", 2, 120.0)] {
         let c = ch.clone();
         top.add_child(&button(t, wd, move || c.send(Army::Go(n))));
@@ -343,8 +354,8 @@ pub async fn army() {
         c.add_child(&label(&format!("Атака {}    Захист {}    Магія {}    Мана {}", st("atk"), st("def"), st("magic"), st("mana_max")), 21, TEXT));
         c.add_child(&label(&format!("Лідерство {} на кожен загін", st("lead")), 21, GOLD));
         c.add_child(&label(&format!("Досвід {} із {}    Золото {}", s.xp, g::xp_need(), s.gold), 20, DIM));
-        let sp: Vec<String> = db().m.spells.iter().map(|(k, d)| format!("{} {}", d.name, "I".repeat(s.spells[k] as usize))).collect();
-        c.add_child(&wrap(&sp.join(", "), 440.0, 19, DIM));
+        let sp: Vec<String> = db().m.spells.iter().filter(|(k, _)| s.spells.contains_key(*k)).map(|(k, d)| format!("{} {}", d.name, "I".repeat(s.spells[k] as usize))).collect();
+        c.add_child(&wrap(&sp.join(", "), 440.0, 18, DIM));
         c.add_child(&label(&format!("Трави {} (+{} мани в наступному бою)    Сторінки {}/3", s.herbs, (s.herbs * 3).min(12), s.pages), 19, DIM));
     }
     let mut body = vb(8);
@@ -383,7 +394,7 @@ pub async fn army() {
                 };
                 let first = if k == 0 { -1 } else { 0 };
                 for i in first..if k == 0 { SLOTS } else { RES } as i32 {
-                    let a = if i < 0 { Some(("hero".into(), 1)) } else { l.get(i as usize).copied() };
+                    let a = if i < 0 { Some(Squad("hero".into(), 1, 0)) } else { l.get(i as usize).copied() };
                     let b = slot(a, k == 0 && hold == Some(i), if k == 0 { 88.0 } else { 67.0 });
                     if a.is_some() {
                         send(&b, "focus_entered", &ch, Army::Look(k, i));
@@ -409,7 +420,7 @@ pub async fn army() {
                 if i < 0 {
                     view.show("hero".into(), 1, false);
                 } else if let Some(a) = l.get(i as usize) {
-                    view.show(a.0, a.1, false);
+                    view.show_as(a.0, a.1, a.2, false);
                 }
             }
             Army::Press(0, -1) => break 3,
@@ -435,7 +446,7 @@ pub async fn army() {
     };
     w.close();
     match next {
-        1 => talents().await,
+        1 => skills().await,
         2 => map().await,
         3 => gear().await,
         _ => {}
@@ -460,7 +471,7 @@ pub async fn inspect(id: Id, n: i32, foe: bool) {
 // ---------- перед боєм ----------
 #[derive(Clone, Copy)]
 enum Cmp {
-    Look(Id, i32, bool),
+    Look(Id, i32, i32, bool),
     Press(usize),
     Go(bool),
 }
@@ -495,8 +506,8 @@ pub async fn compare(id: Id) -> bool {
         }
     }
     for e in &b.enemies {
-        let s = slot(Some(*e), false, 82.0);
-        send(&s, "focus_entered", &ch, Cmp::Look(e.0, e.1, true));
+        let s = slot(Some(Squad(e.0, e.1, 0)), false, 82.0);
+        send(&s, "focus_entered", &ch, Cmp::Look(e.0, e.1, 0, true));
         cols[1].add_child(&s);
     }
     let mut br = hb(0);
@@ -532,13 +543,13 @@ pub async fn compare(id: Id) -> bool {
     let r = loop {
         if std::mem::take(&mut rebuild) {
             clear_kids(&cols[0]);
-            let l = if b.drill { b.army.clone() } else { g().army.clone() };
-            let s = slot(Some(("hero".into(), 1)), false, 82.0);
-            send(&s, "focus_entered", &ch, Cmp::Look("hero".into(), 1, false));
+            let l = if b.drill { g::squads(&b.army) } else { g().army.clone() };
+            let s = slot(Some(Squad("hero".into(), 1, 0)), false, 82.0);
+            send(&s, "focus_entered", &ch, Cmp::Look("hero".into(), 1, 0, false));
             cols[0].add_child(&s);
             for (k, a) in l.iter().enumerate() {
                 let mut s = slot(Some(*a), hold == Some(k), 82.0);
-                send(&s, "focus_entered", &ch, Cmp::Look(a.0, a.1, false));
+                send(&s, "focus_entered", &ch, Cmp::Look(a.0, a.1, a.2, false));
                 send(&s, "pressed", &ch, Cmp::Press(k));
                 cols[0].add_child(&s);
                 if to == Some(k) {
@@ -550,7 +561,7 @@ pub async fn compare(id: Id) -> bool {
             }
         }
         match ch.recv().await {
-            Cmp::Look(i, n, foe) => view.show(i, n, foe),
+            Cmp::Look(i, n, x, foe) => view.show_as(i, n, x, foe),
             Cmp::Press(k) if !b.drill => {
                 match hold.take() {
                     None => hold = Some(k),
@@ -570,7 +581,13 @@ pub async fn compare(id: Id) -> bool {
 }
 
 // ---------- речі ----------
-fn item_row(it: &'static Item, note: &str) -> Gd<Button> {
+fn stats_or(id: &str, lv: i32, none: &str) -> String {
+    let l = g::item_stats(id, lv);
+    if l.is_empty() { none.into() } else { db::stat_text(l.iter().map(|q| (&q.0, &q.1))) }
+}
+/// Рядок речі для крамниці.
+fn item_row(id: &str, note: &str) -> Gd<Button> {
+    let it = item(id);
     let c = db().i.rarity[it.rar].col;
     let (b, mut h) = row_button(430.0, 52.0, 7);
     h.add_child(&icon(&it.icon, 36.0, c));
@@ -580,155 +597,423 @@ fn item_row(it: &'static Item, note: &str) -> Gd<Button> {
     h.add_child(&label(note, 18, DIM));
     b
 }
-fn stats_or(i: &Item, none: &str) -> String {
-    if i.stats.is_empty() { none.into() } else { db::stat_text(&i.stats) }
-}
-fn item_info(v: &mut Gd<VBoxContainer>, id: Id) {
+/// Опис речі: показники, порівняння з вдягненою, комплект.
+fn item_info(v: &mut Gd<VBoxContainer>, id: Id, w: f32) {
     clear_kids(v);
     let it = item(&id);
     let r = db::rarity(&id);
-    v.add_child(&title(&it.name, 26, r.col));
-    v.add_child(&label(&format!("{}, {}", db().i.slots[&it.slot], r.name), 18, DIM));
-    v.add_child(&wrap(&stats_or(it, "Без бонусів"), 330.0, 21, TEXT));
+    let lv = g::item_level(&id);
+    v.add_child(&title(&if lv > 0 { format!("{} +{lv}", it.name) } else { it.name.clone() }, 25, r.col));
+    v.add_child(&label(&format!("{}, {}", db().i.slots[&it.slot], r.name), 17, DIM));
+    v.add_child(&wrap(&stats_or(&id, lv, "Без бонусів"), w, 20, TEXT));
     let cur = db().i.equip.iter().filter(|q| q.kind == it.slot).find_map(|q| g().eq.get(&q.key).copied());
-    if let Some(c) = cur.filter(|c| *c != id) {
-        v.add_child(&wrap(&format!("Зараз: {} ({})", item(&c).name, stats_or(item(&c), "без бонусів")), 330.0, 18, DIM));
+    if let Some(c) = cur.filter(|c| *c != id && g::slot_of(&id).is_none()) {
+        v.add_child(&wrap(&format!("Зараз: {} ({})", item(&c).name, stats_or(&c, g::item_level(&c), "без бонусів")), w, 17, DIM));
     }
     if let Some(t) = &it.text {
-        v.add_child(&wrap(t, 330.0, 18, DIM));
+        v.add_child(&wrap(t, w, 17, DIM));
     }
     if let Some(s) = it.set {
         let st = &db().i.sets[&s];
         let n = g::set_count(&s);
-        v.add_child(&strong(&format!("Комплект «{}»: {n}", st.name), 19, GOLD));
+        v.add_child(&strong(&format!("Комплект «{}»: {n}", st.name), 18, GOLD));
         for (lv, b) in &st.bonus {
-            v.add_child(&wrap(&format!("{lv} речі: {}", db::stat_text(b)), 330.0, 18, if n >= lv.parse().unwrap_or(99) { TEXT } else { DIM }));
+            v.add_child(&wrap(&format!("{lv} речі: {}", db::stat_text(b)), w, 17, if n >= lv.parse().unwrap_or(99) { TEXT } else { DIM }));
         }
     }
 }
+/// Клітинка з піктограмою речі; рамка — рідкісність.
+fn cell(id: Option<Id>, empty: &str, size: f32) -> Gd<Button> {
+    let mut b = Button::new_alloc();
+    min_size(&b, size, size);
+    let c = id.map_or(rgb(0.3, 0.26, 0.22), |i| db::rarity(&i).col);
+    for (k, bg, w) in [("normal", rgba(0.1, 0.085, 0.08, 0.96), 2), ("hover", rgb(0.28, 0.19, 0.12), 4), ("focus", rgb(0.28, 0.19, 0.12), 4), ("pressed", rgb(0.4, 0.24, 0.12), 4)] {
+        let edge = if w > 2 { Color::WHITE } else { c };
+        b.add_theme_stylebox_override(k, &style(if id.is_some() { bg.lerp(c, 0.12) } else { bg }, edge, w, 7, 2.0));
+    }
+    let i = match id {
+        Some(i) => icon(&item(&i).icon, 0.0, c.lightened(0.15)),
+        None => icon(empty, 0.0, rgba(1.0, 1.0, 1.0, 0.16)),
+    };
+    b.add_child(&i);
+    dock(&i, LayoutPreset::FULL_RECT, (size * 0.17) as i32);
+    let lv = id.map_or(0, |i| g::item_level(&i));
+    if lv > 0 {
+        let mut l = strong(&format!("+{lv}"), 17, GOLD);
+        outline(&mut l, 6);
+        b.add_child(&l);
+        dock(&l, LayoutPreset::BOTTOM_RIGHT, 4);
+        l.set_h_grow_direction(GrowDirection::BEGIN);
+        l.set_v_grow_direction(GrowDirection::BEGIN);
+    }
+    lively(&b);
+    b
+}
 #[derive(Clone, Copy)]
 enum Gear {
+    /// Слот героя: показати й відібрати речі для нього.
     Slot(usize),
-    Enter,
+    Off(usize),
     Look(Id),
-    Put(Option<Id>),
-    Alt,
+    Wear(Id),
+    Tab(i32),
+    Up,
+    Sell,
+    Horse,
     Done,
 }
-/// Спорядження: ліворуч слоти Ярини або коня, посередині вигляд, праворуч речі для вибраного слота.
+const TABS: [(&str, &str, &[&str]); 7] = [
+    ("Усе", "pouch", &[]),
+    ("Зброя", "sword2", &["weapon"]),
+    ("Обладунки", "armor", &["head", "body", "hands", "feet", "belt"]),
+    ("Прикраси", "ring", &["ring", "amulet"]),
+    ("Артефакти", "relic", &["relic"]),
+    ("Для коня", "saddle", &["h_saddle", "h_bridle", "h_shoes", "h_cloth", "h_relic"]),
+    ("Сувої", "scroll", &["#"]),
+];
+/// Спорядження: слоти довкола героїні та ряд слотів коня ліворуч, торба сіткою праворуч.
 pub async fn gear() {
     let mut w = Win::open(0.45);
-    let mut v = w.center(1200.0);
+    let mut v = w.center(1232.0);
+    v.add_theme_constant_override("separation", 8);
     let ch: Chan<Gear> = Chan::new();
     let mut top = hb(10);
     v.add_child(&top);
-    let mut tt = title("", 34, GOLD);
+    let tt = title(&g::hero_name(), 32, GOLD);
     expand(&tt);
     top.add_child(&tt);
-    let mut st = strong("", 20, GOLD);
+    let mut st = strong("", 19, GOLD);
     top.add_child(&st);
-    let mut h = hb(16);
+    let mut h = hb(18);
     v.add_child(&h);
-    let mut slots = vb(3);
-    min_size(&slots, 330.0, 530.0);
-    h.add_child(&slots);
-    let mut view = HeroView::new(290.0, 530.0);
-    h.add_child(&view.node);
-    let mut side = vb(8);
-    h.add_child(&side);
-    let mut bag = list_box(&mut side, 270.0);
-    let mut info = vb(4);
-    min_size(&info, 446.0, 250.0);
-    side.add_child(&info);
-    let mut f = hb(24);
+    // ліва частина: стовпчик, модель, стовпчик, а під ними ряд
+    let mut lt = vb(8);
+    h.add_child(&lt);
+    let mut body = hb(8);
+    lt.add_child(&body);
+    let mut left = vb(6);
+    let mut right_c = vb(6);
+    let mut view = HeroView::new(270.0, 446.0);
+    body.add_child(&left);
+    body.add_child(&view.node);
+    body.add_child(&right_c);
+    let mut low = hb(6);
+    low.set_alignment(AlignmentMode::CENTER);
+    lt.add_child(&low);
+    // права частина: вкладки, торба, опис
+    let mut rt = vb(8);
+    h.add_child(&rt);
+    let mut tabs = hb(4);
+    rt.add_child(&tabs);
+    let mut tabb: Vec<Gd<Button>> = vec![];
+    for (i, t) in TABS.iter().enumerate() {
+        let c = ch.clone();
+        let mut b = button("", 0.0, move || c.send(Gear::Tab(i as i32)));
+        b.set_focus_mode(FocusMode::NONE);
+        min_size(&b, 91.0, 46.0);
+        let mut q = hb(5);
+        q.set_alignment(AlignmentMode::CENTER);
+        pass(&q);
+        b.add_child(&q);
+        dock(&q, LayoutPreset::FULL_RECT, 4);
+        q.add_child(&icon(t.1, 28.0, TEXT));
+        q.add_child(&strong("", 18, DIM));
+        tabs.add_child(&b);
+        tabb.push(b);
+    }
+    let mut sc = scroll(&mut rt, 662.0, 252.0);
+    let mut bag = grid(8, 6, 6);
+    sc.add_child(&bag);
+    let mut foot = hb(14);
+    rt.add_child(&foot);
+    let mut info = vb(2);
+    min_size(&info, 440.0, 212.0);
+    foot.add_child(&info);
+    let mut act = vb(6);
+    foot.add_child(&act);
+    let mk = |t: &str, e: Gear| {
+        let c = ch.clone();
+        let mut b = button(t, 206.0, move || c.send(e));
+        b.set_focus_mode(FocusMode::NONE);
+        b
+    };
+    let mut wear = Button::new_alloc();
+    let cc = ch.clone();
+    let cur: Rc<Cell<Option<Id>>> = Rc::default();
+    let cu = cur.clone();
+    on(&wear, "pressed", move || {
+        if let Some(i) = cu.get() {
+            cc.send(Gear::Wear(i));
+        }
+    });
+    wear.set_focus_mode(FocusMode::NONE);
+    min_size(&wear, 206.0, 46.0);
+    let mut up = mk("", Gear::Up);
+    let mut sell = mk("", Gear::Sell);
+    for b in [&wear, &up, &sell] {
+        act.add_child(b);
+    }
+    let mut f = hb(18);
     v.add_child(&f);
-    f.add_child(&hint("ui_accept", "Вибрати слот, потім річ", 19).0);
-    let mut other = hint("army", "", 19);
-    f.add_child(&other.0);
+    f.add_child(&hint("ui_accept", "Вдягнути або зняти", 18).0);
+    f.add_child(&hint("b_def", "", 18).0);
+    f.add_child(&hint("b_abil", "Вкладки", 18).0);
+    f.add_child(&hint("b_wait", "Покращити", 18).0);
+    f.add_child(&hint("army", "Продати", 18).0);
+    f.add_child(&hint("map", "Героїня або кінь", 18).0);
     f.add_child(&spacer());
     let c = ch.clone();
-    f.add_child(&button("Закрити", 160.0, move || c.send(Gear::Done)));
+    f.add_child(&button("Закрити", 130.0, move || c.send(Gear::Done)));
+    for (k, e) in [("b_def", Gear::Tab(-1)), ("b_abil", Gear::Tab(-2)), ("b_wait", Gear::Up), ("map", Gear::Horse)] {
+        let c = ch.clone();
+        w.key(k, move || c.send(e));
+    }
     let c = ch.clone();
-    w.alt(move || c.send(Gear::Alt));
+    w.alt(move || c.send(Gear::Sell));
     let eq = &db().i.equip;
+    let mut tab = 0usize;
     let mut horse = false;
-    let mut sel = eq.iter().position(|q| q.key == "weapon").unwrap();
-    let mut rebuild = true;
+    let mut only: Option<Id> = None;
+    // куди повернути виділення після перебудови: річ у торбі або слот
+    let mut at_item: Option<Id> = None;
+    let mut at_slot: Option<usize> = eq.iter().position(|q| q.key == "weapon");
+    let mut sure: Option<Id> = None;
+    let (mut slots_new, mut bag_new, mut quiet) = (true, true, false);
+    view.redress(false);
     loop {
-        if std::mem::take(&mut rebuild) {
-            clear_kids(&slots);
-            tt.set_text(if horse { "Спорядження коня" } else { "Спорядження Ярини" });
+        if std::mem::take(&mut slots_new) {
             let s = |k| g::stat(k);
             let u = unit("hero");
-            st.set_text(&if horse {
-                format!("Швидкість коня +{}%  Лідерство {}", s("ride"), s("lead"))
-            } else {
-                format!("Удар {}-{}  Здоров'я {}  Атака {}  Захист {}  Магія {}  Мана {}  Лідерство {}", u.dmg[0], u.dmg[1], u.hp, s("atk"), s("def"), s("magic"), s("mana_max"), s("lead"))
-            });
-            other.1.set_text(if horse { "Слоти Ярини" } else { "Слоти коня" });
-            view.redress(horse);
-            for (i, q) in eq.iter().enumerate().filter(|(_, q)| q.horse == horse) {
+            st.set_text(&format!("Золото {}    Удар {}-{}   Здоров'я {}   Атака {}   Захист {}   Магія {}   Мана {}   Лідерство {}", g().gold, u.dmg[0], u.dmg[1], u.hp, s("atk"), s("def"), s("magic"), s("mana_max"), s("lead")));
+            clear_kids(&left);
+            clear_kids(&right_c);
+            clear_kids(&low);
+            let mut n = 0;
+            for (i, q) in eq.iter().enumerate() {
                 let on = g().eq.get(&q.key).copied();
-                let (mut b, mut hx) = row_button(330.0, 41.0, 5);
-                match on {
-                    Some(id) => {
-                        hx.add_child(&icon(&item(&id).icon, 28.0, db::rarity(&id).col));
-                        hx.add_child(&title(&item(&id).name, 19, db::rarity(&id).col));
-                    }
-                    None => {
-                        hx.add_child(&icon(&q.icon, 28.0, rgba(1.0, 1.0, 1.0, 0.22)));
-                        hx.add_child(&title(&q.name, 19, DIM));
-                    }
-                }
+                let mut b = cell(on, &q.icon, 69.0);
                 send(&b, "focus_entered", &ch, Gear::Slot(i));
-                send(&b, "pressed", &ch, Gear::Enter);
-                slots.add_child(&b);
-                if i == sel {
+                send(&b, "pressed", &ch, Gear::Off(i));
+                if q.horse {
+                    low.add_child(&b);
+                } else {
+                    if n < 6 { left.add_child(&b) } else { right_c.add_child(&b) }
+                    n += 1;
+                }
+                if at_slot == Some(i) {
                     b.grab_focus();
                 }
             }
         }
-        match ch.recv().await {
-            Gear::Slot(i) => {
-                sel = i;
-                let q = &eq[i];
-                clear_kids(&bag);
-                clear_kids(&info);
-                let on = g().eq.get(&q.key).copied();
-                if let Some(id) = on {
-                    item_info(&mut info, id);
-                    let c = ch.clone();
-                    bag.add_child(&button(&format!("Зняти: {}", item(&id).name), 430.0, move || c.send(Gear::Put(None))));
+        if std::mem::take(&mut bag_new) {
+            clear_kids(&bag);
+            let hold = |t: usize, id: &Id| match t {
+                0 => true,
+                6 => false,
+                _ => TABS[t].2.contains(&item(id).slot.s()),
+            };
+            let all: Vec<Id> = g().items.iter().copied().filter(|i| g::slot_of(i).is_none()).collect();
+            let known: Vec<Id> = db().m.spells.keys().copied().filter(|k| g::knows(k)).collect();
+            for (i, b) in tabb.iter_mut().enumerate() {
+                let n = if i == 6 { known.len() } else { all.iter().filter(|q| hold(i, q)).count() };
+                let mut l: Gd<Label> = b.get_child(0).unwrap().get_child(1).unwrap().cast();
+                l.set_text(&n.to_string());
+                b.add_theme_stylebox_override("normal", &if i == tab { style(rgb(0.36, 0.25, 0.12), GOLD, 2, 5, 4.0) } else { style(rgba(0.13, 0.1, 0.09, 0.95), EDGE, 1, 5, 4.0) });
+            }
+            let mut mine: Vec<Id> = all.iter().copied().filter(|q| hold(tab, q) && only.is_none_or(|k| item(q).slot == k)).collect();
+            mine.sort_by_key(|q| (-(g::item_gain(q)), item(q).price));
+            let mut foc: Option<Gd<Button>> = None;
+            for id in &mine {
+                let mut b = cell(Some(*id), "", 76.0);
+                let k = g::item_gain(id);
+                if k != 0 {
+                    let mut l = strong(if k > 0 { "▲" } else { "▼" }, 18, if k > 0 { rgb(0.45, 1.0, 0.4) } else { rgb(1.0, 0.4, 0.3) });
+                    outline(&mut l, 5);
+                    b.add_child(&l);
+                    dock(&l, LayoutPreset::TOP_RIGHT, 3);
+                    l.set_h_grow_direction(GrowDirection::BEGIN);
                 }
-                let own: Vec<Id> = g().items.iter().copied().filter(|id| item(id).slot == q.kind && Some(*id) != on).collect();
-                for id in &own {
-                    let b = item_row(item(id), if g::slot_of(id).is_some() { "в іншому слоті" } else { "" });
+                send(&b, "focus_entered", &ch, Gear::Look(*id));
+                send(&b, "pressed", &ch, Gear::Wear(*id));
+                bag.add_child(&b);
+                if at_item == Some(*id) {
+                    foc = Some(b);
+                }
+            }
+            if tab == 6 {
+                for id in &known {
+                    let d = db::spell(id);
+                    let mut b = cell(None, "book", 76.0);
+                    clear_kids(&b);
+                    let i = icon(&d.icon, 0.0, d.col);
+                    b.add_child(&i);
+                    dock(&i, LayoutPreset::FULL_RECT, 13);
                     send(&b, "focus_entered", &ch, Gear::Look(*id));
-                    send(&b, "pressed", &ch, Gear::Put(Some(*id)));
                     bag.add_child(&b);
+                    foc.get_or_insert(b);
                 }
-                if on.is_none() && own.is_empty() {
-                    bag.add_child(&wrap("Для цього слота речей ще немає. Шукай у крамницях, скринях і після боїв.", 420.0, 19, DIM));
+            } else if mine.is_empty() {
+                let mut l = wrap(if only.is_some() { "Для цього слота в торбі нічого немає. Шукай у крамницях, скринях і після боїв." } else { "У цій вкладці порожньо." }, 420.0, 19, DIM);
+                l.set_autowrap_mode(text_server::AutowrapMode::WORD_SMART);
+                bag.set_columns(1);
+                bag.add_child(&l);
+            }
+            if tab == 6 || !mine.is_empty() {
+                bag.set_columns(8);
+            }
+            if at_slot.is_none() {
+                match foc {
+                    Some(mut b) => b.grab_focus(),
+                    None => {
+                        if !focus(&bag) {
+                            // порожня вкладка: виділення тримає слот, але вкладку не скидає
+                            quiet = true;
+                            focus(&left);
+                        }
+                    }
                 }
             }
-            Gear::Enter => {
-                if !focus(&bag) {
-                    snd::play("error", 0.4);
+        }
+        let e = ch.recv().await;
+        if !matches!(e, Gear::Sell) {
+            sure = None;
+        }
+        match e {
+            Gear::Slot(i) => {
+                at_slot = Some(i);
+                at_item = None;
+                let q = &eq[i];
+                if q.horse != horse {
+                    horse = q.horse;
+                    view.redress(horse);
+                }
+                let on = g().eq.get(&q.key).copied();
+                cur.set(on);
+                clear_kids(&info);
+                match on {
+                    Some(id) => item_info(&mut info, id, 440.0),
+                    None => {
+                        info.add_child(&title(&q.name, 25, DIM));
+                        info.add_child(&wrap("Слот порожній. Речі, що сюди пасують, показано в торбі.", 430.0, 19, DIM));
+                    }
+                }
+                if std::mem::take(&mut quiet) {
+                    at_slot = None;
+                } else {
+                    only = Some(q.kind);
+                    tab = 0;
+                    bag_new = true;
                 }
             }
-            Gear::Look(id) => item_info(&mut info, id),
-            Gear::Put(id) => {
+            Gear::Off(i) => {
+                let q = &eq[i];
+                if g().eq.contains_key(&q.key) {
+                    snd::play("cloth", 0.7);
+                    g::put(q.key, None);
+                    view.redress(horse);
+                    at_slot = Some(i);
+                    (slots_new, bag_new) = (true, true);
+                } else {
+                    // порожній слот одразу веде до речей для нього
+                    at_slot = None;
+                    if !focus(&bag) {
+                        snd::play("error", 0.4);
+                        at_slot = Some(i);
+                    }
+                }
+            }
+            Gear::Look(id) if db().m.spells.contains_key(&id) => {
+                at_slot = None;
+                at_item = None;
+                cur.set(None);
+                clear_kids(&info);
+                let d = db::spell(&id);
+                info.add_child(&title(&format!("{} {}", d.name, "I".repeat(crate::battle::spell_level(&id) as usize)), 25, d.col.lightened(0.2)));
+                info.add_child(&label(&format!("Школа: {}, мана {}", d.school, crate::battle::spell_cost(&id)), 18, DIM));
+                info.add_child(&wrap(&d.text.replace("%d", &crate::battle::spell_power(&id).to_string()).replace("%%", "%"), 430.0, 20, TEXT));
+            }
+            Gear::Look(id) => {
+                at_slot = None;
+                at_item = Some(id);
+                cur.set(Some(id));
+                item_info(&mut info, id, 440.0);
+                let hr = item(&id).slot.starts_with("h_");
+                if hr != horse {
+                    horse = hr;
+                    view.redress(horse);
+                }
+            }
+            Gear::Wear(id) => {
                 snd::play("cloth", 0.7);
-                g::put(eq[sel].key, id);
-                rebuild = true;
+                g::equip(id);
+                // лишаємось у торбі, поруч із тим місцем
+                at_item = None;
+                at_slot = None;
+                horse = item(&id).slot.starts_with("h_");
+                view.redress(horse);
+                (slots_new, bag_new) = (true, true);
             }
-            Gear::Alt => {
-                horse = !horse;
-                sel = eq.iter().position(|q| q.key == if horse { "h_saddle" } else { "weapon" }).unwrap();
+            Gear::Tab(k) => {
+                let n = TABS.len() as i32;
+                tab = match k {
+                    -1 => (tab as i32 + n - 1) % n,
+                    -2 => (tab as i32 + 1) % n,
+                    k => k,
+                } as usize;
+                only = None;
+                (at_slot, at_item) = (None, None);
                 snd::play("page", 0.6);
-                rebuild = true;
+                bag_new = true;
+            }
+            Gear::Up => match cur.get() {
+                Some(id) if g::upgrade(id) => {
+                    snd::pitched("wood", 0.9, 1.6);
+                    snd::play("coins", 0.6);
+                    toast(format!("{}: тепер +{}", item(&id).name, g::item_level(&id)));
+                    (slots_new, bag_new) = (true, true);
+                }
+                Some(id) => {
+                    snd::play("error", 0.6);
+                    toast(if g::can_upgrade(&id) { "Замало золота" } else { "Цю річ далі не покращити" });
+                }
+                None => snd::play("error", 0.4),
+            },
+            Gear::Sell => match cur.get() {
+                Some(id) if sure == Some(id) => {
+                    g::sell(id);
+                    snd::play("coins", 0.8);
+                    sure = None;
+                    cur.set(None);
+                    view.redress(horse);
+                    at_item = None;
+                    (slots_new, bag_new) = (true, true);
+                }
+                Some(id) => {
+                    snd::play("click", 0.5);
+                    sure = Some(id);
+                }
+                None => snd::play("error", 0.4),
+            },
+            Gear::Horse => {
+                horse = !horse;
+                at_item = None;
+                at_slot = eq.iter().position(|q| q.key == if horse { "h_saddle" } else { "weapon" });
+                snd::play("page", 0.6);
+                view.redress(horse);
+                slots_new = true;
             }
             Gear::Done => break,
+        }
+        // кнопки під вибрану річ
+        let id = cur.get();
+        for b in [&mut wear, &mut up, &mut sell] {
+            b.set_visible(id.is_some());
+        }
+        if let Some(id) = id {
+            wear.set_text(if g::slot_of(&id).is_some() { "Зняти" } else { "Вдягнути" });
+            up.set_disabled(!g::can_upgrade(&id));
+            up.set_text(&if g::can_upgrade(&id) { format!("Покращити · {}", g::upgrade_cost(&id)) } else { "Найвищий рівень".into() });
+            sell.set_text(&if sure == Some(id) { "Точно продати?".into() } else { format!("Продати · {}", g::sell_price(&id)) });
         }
     }
     w.close();
@@ -739,13 +1024,29 @@ pub async fn gear() {
 enum Shop {
     Look(Id),
     Good(usize),
+    Magic(Id),
     Buy(usize, Id),
+    Learn(usize, Id),
     Sell(usize, Id),
     Take(usize, usize),
     Alt,
     Done,
 }
 const GOODS: [(&str, i32, &str); 2] = [("Цілющі трави", 18, "+3 мани в наступному бою"), ("Сторінка закляття", 70, "Три сторінки посилюють закляття")];
+/// Які сувої продає крамниця.
+fn scrolls(key: &str) -> &'static [&'static str] {
+    match key {
+        "olana" => &["wind", "bolt", "fury"],
+        "pylyp" => &["curse", "hop", "bolt"],
+        "snow" => &["frost", "icewall"],
+        "bog" => &["wolfcall", "hop", "curse", "frost"],
+        k if k.starts_with("ham_home") => &["stone", "wind", "fury"],
+        k if k.starts_with("ham_city") => &["bolt", "curse", "hop"],
+        k if k.starts_with("ham_snow") => &["frost", "icewall", "fury"],
+        k if k.starts_with("ham_") => &["wolfcall", "frost", "bolt"],
+        _ => &[],
+    }
+}
 pub async fn shop(who: &str, key: &'static str) {
     let mut w = Win::open(0.45);
     let mut v = w.center(860.0);
@@ -772,7 +1073,6 @@ pub async fn shop(who: &str, key: &'static str) {
     let c = ch.clone();
     w.alt(move || c.send(Shop::Alt));
     let (mut sell, mut at, mut rebuild) = (false, 0, true);
-    let half = |id: &Id| (item(id).price as f32 * 0.4) as i32;
     loop {
         if std::mem::take(&mut rebuild) {
             clear_kids(&list);
@@ -782,8 +1082,8 @@ pub async fn shop(who: &str, key: &'static str) {
             let mut rows: Vec<Gd<Button>> = vec![];
             let goods: Vec<Id> = if sell { g().items.iter().copied().filter(|i| g::slot_of(i).is_none()).collect() } else { g().shops.get(key).cloned().unwrap_or_default() };
             for (k, id) in goods.iter().enumerate() {
-                let pr = item(id).price;
-                let mut b = item_row(item(id), &if sell { format!("+{} зол.", half(id)) } else { format!("{pr} зол.") });
+                let pr = g::cheap(item(id).price);
+                let mut b = item_row(id, &if sell { format!("+{} зол.", g::sell_price(id)) } else { format!("{pr} зол.") });
                 send(&b, "focus_entered", &ch, Shop::Look(*id));
                 send(&b, "pressed", &ch, if sell { Shop::Sell(k, *id) } else { Shop::Buy(k, *id) });
                 if !sell && gold < pr {
@@ -792,10 +1092,26 @@ pub async fn shop(who: &str, key: &'static str) {
                 rows.push(b);
             }
             if !sell {
+                for id in scrolls(key).iter().map(|s| Id::new(s)).filter(|s| !g::knows(s)) {
+                    let d = db::spell(&id);
+                    let pr = g::cheap(d.price);
+                    let (mut b, mut q) = row_button(430.0, 52.0, 7);
+                    q.add_child(&icon(&d.icon, 36.0, d.col));
+                    let n = title(&format!("Сувій: {}", d.name), 21, d.col.lightened(0.25));
+                    expand(&n);
+                    q.add_child(&n);
+                    q.add_child(&label(&format!("{pr} зол."), 18, DIM));
+                    send(&b, "focus_entered", &ch, Shop::Magic(id));
+                    send(&b, "pressed", &ch, Shop::Learn(rows.len(), id));
+                    if gold < pr {
+                        b.set_modulate(rgba(1.0, 1.0, 1.0, 0.6));
+                    }
+                    rows.push(b);
+                }
                 for (k, q) in GOODS.iter().enumerate() {
                     let n = rows.len();
                     let c = ch.clone();
-                    let b = button(&format!("{}      {} зол.", q.0, q.1), 430.0, move || c.send(Shop::Take(n, k)));
+                    let b = button(&format!("{}      {} зол.", q.0, g::cheap(q.1)), 430.0, move || c.send(Shop::Take(n, k)));
                     send(&b, "focus_entered", &ch, Shop::Good(k));
                     rows.push(b);
                 }
@@ -810,14 +1126,21 @@ pub async fn shop(who: &str, key: &'static str) {
             }
         }
         match ch.recv().await {
-            Shop::Look(id) => item_info(&mut info, id),
+            Shop::Look(id) => item_info(&mut info, id, 330.0),
             Shop::Good(k) => {
                 clear_kids(&info);
                 info.add_child(&title(GOODS[k].0, 26, TEXT));
                 info.add_child(&wrap(GOODS[k].2, 330.0, 20, DIM));
             }
+            Shop::Magic(id) => {
+                clear_kids(&info);
+                let d = db::spell(&id);
+                info.add_child(&title(&d.name, 26, d.col.lightened(0.2)));
+                info.add_child(&label(&format!("Школа: {}, мана {}", d.school, d.cost[0]), 18, DIM));
+                info.add_child(&wrap(&d.text.replace("%d", &d.power[0].to_string()).replace("%%", "%"), 330.0, 20, TEXT));
+            }
             Shop::Buy(k, id) => {
-                let pr = item(&id).price;
+                let pr = g::cheap(item(&id).price);
                 if g().gold < pr {
                     snd::play("error", 0.6);
                     toast("Замало золота");
@@ -836,25 +1159,36 @@ pub async fn shop(who: &str, key: &'static str) {
                 at = k;
                 rebuild = true;
             }
-            Shop::Sell(k, id) => {
-                {
-                    let mut s = gm();
-                    s.items.retain(|x| *x != id);
-                    s.gold += half(&id);
+            Shop::Learn(k, id) => {
+                let pr = g::cheap(db::spell(&id).price);
+                if g().gold < pr {
+                    snd::play("error", 0.6);
+                    toast("Замало золота");
+                    continue;
                 }
+                gm().gold -= pr;
+                g::teach(id);
+                snd::play("magic", 0.9);
+                toast(format!("Нове закляття: {}", db::spell(&id).name));
+                at = k;
+                rebuild = true;
+            }
+            Shop::Sell(k, id) => {
+                g::sell(id);
                 snd::play("coins", 0.8);
                 at = k;
                 rebuild = true;
             }
             Shop::Take(row, k) => {
                 let q = GOODS[k];
-                if g().gold < q.1 {
+                let pr = g::cheap(q.1);
+                if g().gold < pr {
                     snd::play("error", 0.6);
                     continue;
                 }
                 let n = {
                     let mut s = gm();
-                    s.gold -= q.1;
+                    s.gold -= pr;
                     let c = if k == 0 { &mut s.herbs } else { &mut s.pages };
                     *c += 1;
                     *c
@@ -879,109 +1213,393 @@ pub async fn shop(who: &str, key: &'static str) {
     w.close();
 }
 
-// ---------- таланти ----------
+// ---------- вміння ----------
 #[derive(Clone, Copy)]
-enum Tal {
+enum Skl {
     Look(Id),
     Pick(Id),
+    Learn,
+    /// Номер гілки; -1 і -2 — попередня й наступна.
+    Tab(i32),
+    Reset,
     Done,
 }
-pub async fn talents() {
+thread_local!(static BRANCH: Cell<usize> = const { Cell::new(0) });
+pub async fn skills() {
     let mut w = Win::open(0.65);
-    let mut v = w.center(1160.0);
-    let ch: Chan<Tal> = Chan::new();
-    let mut h = hb(24);
+    let mut v = w.center(1220.0);
+    let ch: Chan<Skl> = Chan::new();
+    let mut tabs = hb(8);
+    v.add_child(&tabs);
+    let mut tb: Vec<(Gd<Button>, Gd<Label>)> = vec![];
+    for (i, b) in db().m.branches.iter().enumerate() {
+        let c = ch.clone();
+        let mut x = button("", 0.0, move || c.send(Skl::Tab(i as i32)));
+        x.set_focus_mode(FocusMode::NONE);
+        min_size(&x, 228.0, 60.0);
+        let mut q = hb(8);
+        pass(&q);
+        x.add_child(&q);
+        dock(&q, LayoutPreset::FULL_RECT, 8);
+        q.add_child(&icon(&b.icon, 38.0, b.col.lightened(0.15)));
+        let mut t = vb(-4);
+        t.set_alignment(AlignmentMode::CENTER);
+        pass(&t);
+        q.add_child(&t);
+        t.add_child(&title(&tree::branch_name(i), 21, TEXT));
+        let l = label("", 16, DIM);
+        t.add_child(&l);
+        tabs.add_child(&x);
+        tb.push((x, l));
+    }
+    let mut h = hb(18);
     v.add_child(&h);
-    let (a, b) = (ch.clone(), ch.clone());
-    let mut wh = Wheel::new(move |t| a.send(Tal::Pick(t)), move |t| b.send(Tal::Look(t)));
-    h.add_child(&wh.node);
-    let mut s = vb(12);
-    min_size(&s, 440.0, 0.0);
+    let host = vb(0);
+    min_size(&host, 800.0, 410.0);
+    h.add_child(&host);
+    let mut s = vb(9);
+    min_size(&s, 356.0, 410.0);
     h.add_child(&s);
-    s.add_child(&title("Таланти", 34, GOLD));
-    s.add_child(&wrap("Новий рівень дає 1 очко (число в центрі). Рішення в завданнях теж рухають шляхами.", 440.0, 19, DIM));
-    let mut nm = title("", 28, Color::WHITE);
-    let mut tx = wrap("", 440.0, 22, TEXT);
-    let mut rq = wrap("", 440.0, 20, DIM);
-    for l in [&nm, &tx, &rq] {
+    let mut nm = title("", 27, Color::WHITE);
+    let mut r0 = wrap("", 356.0, 20, TEXT);
+    let mut r1 = wrap("", 356.0, 20, rgb(0.7, 1.0, 0.6));
+    let mut rq = wrap("", 356.0, 19, rgb(1.0, 0.72, 0.5));
+    let pp = wrap("", 356.0, 18, DIM);
+    for l in [&nm, &r0, &r1, &rq] {
         s.add_child(l);
     }
-    s.add_child(&space_down());
-    s.add_child(&hint("ui_accept", "Вивчити", 19).0);
-    s.add_child(&hint("ui_cancel", "Закрити", 19).0);
     let c = ch.clone();
-    s.add_child(&button("Готово", 0.0, move || c.send(Tal::Done)));
-    wh.first().grab_focus();
+    let mut go = button("Вивчити", 0.0, move || c.send(Skl::Learn));
+    go.set_focus_mode(FocusMode::NONE);
+    s.add_child(&go);
+    s.add_child(&space_down());
+    s.add_child(&pp);
+    {
+        // рішення в завданнях теж щось дають
+        let names = &db().m.paths;
+        let l: Vec<String> = g::PATHS.iter().filter(|q| g().paths.get(q.0).copied().unwrap_or(0) > 0).map(|q| { let n = g().paths[q.0]; format!("{} {n} ({} +{})", names[q.0].name, db().i.stat_names[q.1], n * q.2) }).collect();
+        pp.clone().set_text(&if l.is_empty() { "Твої рішення в завданнях теж додають сили: Порядок лідерства, Сила атаки, Анархія здобичі, Майстерність мани.".into() } else { format!("Твої рішення: {}", l.join(", ")) });
+    }
+    let mut f = hb(20);
+    v.add_child(&f);
+    f.add_child(&hint("ui_accept", "Вивчити", 19).0);
+    f.add_child(&hint("b_def", "", 19).0);
+    f.add_child(&hint("b_abil", "Гілки", 19).0);
+    f.add_child(&spacer());
+    let c = ch.clone();
+    f.add_child(&button(&format!("Забути все · {} зол.", g::reset_cost()), 250.0, move || c.send(Skl::Reset)));
+    let c = ch.clone();
+    f.add_child(&button("Готово", 150.0, move || c.send(Skl::Done)));
+    for (k, e) in [("b_def", Skl::Tab(-1)), ("b_abil", Skl::Tab(-2))] {
+        let c = ch.clone();
+        w.key(k, move || c.send(e));
+    }
+    let mut field: Option<tree::Field> = None;
+    let mut sel: Option<Id> = None;
+    let mut sure = false;
+    let mut fresh = true;
     loop {
-        let t = match ch.recv().await {
-            Tal::Done => break,
-            Tal::Look(t) => t,
-            Tal::Pick(t) => {
-                if g::can_learn(&t) {
-                    g::learn(t);
+        let b = BRANCH.get();
+        if std::mem::take(&mut fresh) {
+            clear_kids(&host);
+            let (p, q) = (ch.clone(), ch.clone());
+            let x = tree::Field::new(b, move |t| p.send(Skl::Pick(t)), move |t| q.send(Skl::Look(t)));
+            host.clone().add_child(&x.node);
+            let mut one = x.first();
+            field = Some(x);
+            sel = None;
+            one.grab_focus();
+        }
+        for (i, (x, l)) in tb.iter_mut().enumerate() {
+            let br = &db().m.branches[i];
+            let n = g::points_in(i);
+            l.set_text(&format!("очок: {n}"));
+            l.set_modulate(if n > 0 { rgb(1.3, 1.15, 0.6) } else { Color::WHITE });
+            x.add_theme_stylebox_override("normal", &if i == b { style(br.col.darkened(0.65), br.col, 3, 7, 6.0) } else { style(rgba(0.12, 0.1, 0.09, 0.95), EDGE, 1, 7, 6.0) });
+        }
+        if let Some(t) = sel {
+            let d = &db().m.skills[&t];
+            let r = g::rank_of(&t);
+            nm.set_text(&d.name);
+            nm.set_modulate(db().m.branches[d.b].col.lightened(0.2));
+            r0.set_text(&if r > 0 { format!("Зараз ({r} з {}): {}", d.vals.len(), d.tell(r)) } else { format!("Ще не вивчено. Рангів: {}", d.vals.len()) });
+            r1.set_text(&if r < d.vals.len() { format!("Наступний ранг: {}", d.tell(r + 1)) } else { "Найвищий ранг".into() });
+            let need: Vec<String> = d.req.iter().filter(|q| g::rank_of(&q.0) < q.1).map(|q| format!("{} {}", db().m.skills[&q.0].name, q.1)).collect();
+            rq.set_text(&if r >= d.vals.len() { String::new() } else if !need.is_empty() { format!("Потрібно: {}", need.join(", ")) } else if g::points_in(d.b) == 0 { "Немає вільних очок для цієї гілки".into() } else { String::new() });
+            go.set_disabled(!g::can_learn(&t));
+        }
+        let e = ch.recv().await;
+        if !matches!(e, Skl::Reset) {
+            sure = false;
+        }
+        match e {
+            Skl::Done => break,
+            Skl::Look(t) => sel = Some(t),
+            Skl::Tab(k) => {
+                let n = db().m.branches.len() as i32;
+                BRANCH.set(match k {
+                    -1 => (b as i32 + n - 1) % n,
+                    -2 => (b as i32 + 1) % n,
+                    k => k,
+                } as usize);
+                snd::play("page", 0.6);
+                fresh = true;
+            }
+            Skl::Pick(_) | Skl::Learn => {
+                if let Skl::Pick(t) = e {
+                    sel = Some(t);
+                }
+                if sel.is_some_and(g::learn) {
                     snd::play("magic", 1.0);
-                    wh.refresh();
+                    if let Some(x) = &mut field {
+                        x.refresh();
+                    }
                 } else {
                     snd::play("error", 0.5);
                 }
-                t
             }
-        };
-        let d = &db().m.talents[&t];
-        let p = &db().m.paths[&d.path];
-        nm.set_text(&d.name);
-        nm.set_modulate(p.col.lightened(0.2));
-        tx.set_text(&d.text);
-        let need = [0, 0, 1, 3][d.ring as usize];
-        let steps = g::path_steps(&d.path);
-        rq.set_text(&if g::has(&t) {
-            "Уже вивчено".into()
-        } else if steps < need {
-            format!("Потрібно кроків на шляху «{}»: {need}, є {steps}", p.name)
-        } else if g().points > 0 {
-            "Можна вивчити".into()
-        } else {
-            "Немає вільних очок".to_string()
-        });
+            Skl::Reset if !sure => {
+                sure = true;
+                toast("Натисни ще раз, щоб забути всі вміння й повернути очки");
+                snd::play("click", 0.5);
+            }
+            Skl::Reset => {
+                sure = false;
+                if g::reset_skills() {
+                    snd::play("magic", 0.8);
+                    fresh = true;
+                } else {
+                    snd::play("error", 0.6);
+                    toast(if g().skills.is_empty() { "Забувати ще нічого" } else { "Замало золота" });
+                }
+            }
+        }
     }
     w.close();
 }
 
+// ---------- вибір героїні ----------
+#[derive(Clone, Copy)]
+enum Pick {
+    Hero(Id),
+    Class(Id),
+    Go,
+    Back,
+}
+/// Нова гра: чотири героїні й три вишколи. `false` — передумали.
+pub async fn choose() -> bool {
+    let mut w = Win::open(0.8);
+    let mut v = w.center(1200.0);
+    let ch: Chan<Pick> = Chan::new();
+    v.add_child(&title("Хто поведе Сьому заставу?", 34, GOLD));
+    let mut h = hb(18);
+    v.add_child(&h);
+    let mut l = vb(8);
+    h.add_child(&l);
+    let mut hb_: Vec<(Id, Gd<Button>)> = vec![];
+    for (id, d) in &db().m.heroes {
+        let (b, mut q) = row_button(300.0, 84.0, 10);
+        q.add_child(&icon(&db().m.acts[&d.act].icon, 48.0, d.hair_col.lightened(0.35)));
+        let mut t = vb(-2);
+        t.set_alignment(AlignmentMode::CENTER);
+        pass(&t);
+        q.add_child(&t);
+        // ім'я кожної, а не вже обраної
+        let mut n = title("", 24, TEXT);
+        n.set_text(&format!("{} {}", d.name, d.last));
+        t.add_child(&n);
+        t.add_child(&label(&d.title, 17, DIM));
+        send(&b, "focus_entered", &ch, Pick::Hero(*id));
+        send(&b, "pressed", &ch, Pick::Go);
+        l.add_child(&b);
+        hb_.push((*id, b));
+    }
+    l.add_child(&strong("Вишкіл", 21, GOLD));
+    let mut cb: Vec<(Id, Gd<Button>)> = vec![];
+    let mut cr = hb(8);
+    l.add_child(&cr);
+    for (id, d) in &db().m.classes {
+        let mut b = Button::new_alloc();
+        min_size(&b, 94.0, 74.0);
+        let i = icon(&d.icon, 0.0, TEXT);
+        b.add_child(&i);
+        dock(&i, LayoutPreset::FULL_RECT, 14);
+        lively(&b);
+        send(&b, "focus_entered", &ch, Pick::Class(*id));
+        send(&b, "pressed", &ch, Pick::Class(*id));
+        cr.add_child(&b);
+        b.set_name(id.s());
+        cb.push((*id, b));
+    }
+    let mut view = HeroView::new(330.0, 500.0);
+    h.add_child(&view.node);
+    let mut info = vb(8);
+    min_size(&info, 490.0, 500.0);
+    h.add_child(&info);
+    let mut f = hb(20);
+    v.add_child(&f);
+    f.add_child(&hint("ui_accept", "Почати з цією героїнею", 19).0);
+    f.add_child(&hint("b_def", "", 19).0);
+    f.add_child(&hint("b_abil", "Змінити вишкіл", 19).0);
+    f.add_child(&spacer());
+    let c = ch.clone();
+    f.add_child(&button("Почати", 190.0, move || c.send(Pick::Go)));
+    let c = ch.clone();
+    f.add_child(&button("Назад", 150.0, move || c.send(Pick::Back)));
+    let turn: Rc<Cell<usize>> = Rc::new(Cell::new(0));
+    let ids: Vec<Id> = db().m.classes.keys().copied().collect();
+    for (k, d) in [("b_def", 2usize), ("b_abil", 1)] {
+        let (c, t, ids) = (ch.clone(), turn.clone(), ids.clone());
+        w.key(k, move || {
+            t.set((t.get() + d) % 3);
+            c.send(Pick::Class(ids[t.get()]));
+        });
+    }
+    let (mut hero, mut class): (Id, Id) = ("yaryna".into(), "warrior".into());
+    let mut shown: Option<Id> = None;
+    hb_[0].1.grab_focus();
+    let ok = loop {
+        g::start_as(&hero, &class);
+        if shown != Some(hero) {
+            shown = Some(hero);
+            view.redress(false);
+        }
+        for (id, b) in &mut hb_ {
+            b.add_theme_stylebox_override("normal", &if *id == hero { style(rgb(0.3, 0.21, 0.11), GOLD, 3, 6, 6.0) } else { style(rgba(0.14, 0.11, 0.1, 0.95), EDGE, 1, 6, 6.0) });
+        }
+        for (id, b) in &mut cb {
+            b.add_theme_stylebox_override("normal", &if *id == class { style(rgb(0.3, 0.21, 0.11), GOLD, 3, 6, 6.0) } else { style(rgba(0.14, 0.11, 0.1, 0.95), EDGE, 1, 6, 6.0) });
+        }
+        clear_kids(&info);
+        let (d, c) = (&db().m.heroes[&hero], &db().m.classes[&class]);
+        let a = &db().m.acts[&d.act];
+        info.add_child(&title(&g::hero_name(), 32, GOLD));
+        info.add_child(&strong(&d.title, 20, DIM));
+        info.add_child(&wrap(&d.bio, 490.0, 21, TEXT));
+        info.add_child(&strong(&format!("Перевага: {}", d.perk), 20, TEXT));
+        let mut q = hb(10);
+        info.add_child(&q);
+        q.add_child(&icon(&a.icon, 40.0, GOLD));
+        let mut t = vb(0);
+        q.add_child(&t);
+        t.add_child(&strong(&format!("Бойова навичка: {}", a.name), 20, GOLD));
+        t.add_child(&wrap(&a.text, 430.0, 18, DIM));
+        let mut q = hb(10);
+        info.add_child(&q);
+        q.add_child(&icon(&c.icon, 40.0, rgb(0.7, 0.85, 1.0)));
+        let mut t = vb(0);
+        q.add_child(&t);
+        t.add_child(&strong(&format!("Вишкіл: {}", c.name), 20, rgb(0.7, 0.85, 1.0)));
+        t.add_child(&wrap(&c.text, 430.0, 18, DIM));
+        info.add_child(&strong("Перше військо", 20, TEXT));
+        let mut r = hb(8);
+        info.add_child(&r);
+        for s in &g().army {
+            let mut p = vb(0);
+            if faces::get(&s.0).is_some() {
+                p.add_child(&card(&s.0, s.1, 60.0, false));
+            }
+            let mut n = wrap(&format!("{} {}", unit(&s.0).name, s.1), 104.0, 17, DIM);
+            center(&mut n);
+            p.add_child(&n);
+            r.add_child(&p);
+        }
+        match ch.recv().await {
+            Pick::Hero(i) => hero = i,
+            Pick::Class(i) => {
+                class = i;
+                turn.set(ids.iter().position(|q| *q == i).unwrap());
+            }
+            Pick::Go => break true,
+            Pick::Back => break false,
+        }
+    };
+    w.close();
+    ok
+}
+
 // ---------- карта ----------
-fn paint_map(o: &mut Gd<Control>, sel: Option<usize>) {
+/// Скільки метрів видно на карті: уся земля або околиці.
+const VIEW: [f32; 2] = [1024.0, 330.0];
+fn paint_map(o: &mut Gd<Control>, sel: Option<usize>, near: bool, tex: &Gd<Texture2D>) {
     let w = world::w();
-    let pt = |x: f32, z: f32| v2((x + 118.0) / 236.0, (z + 118.0) / 236.0) * 640.0;
+    let pl = player::p();
+    let span = VIEW[near as usize];
+    let lim = 512.0 - span * 0.5;
+    let mid = if near { v2(pl.pos().x.clamp(-lim, lim), pl.pos().z.clamp(-lim, lim)) } else { Vector2::ZERO };
+    let k = 640.0 / span;
+    let pt = |x: f32, z: f32| (v2(x, z) - mid) * k + v2(320.0, 320.0);
+    let inside = |p: Vector2| p.x > 6.0 && p.y > 6.0 && p.x < 634.0 && p.y < 634.0;
+    let from = v2(mid.x - span * 0.5 + 512.0, mid.y - span * 0.5 + 512.0);
+    o.draw_texture_rect_region(tex, Rect2::new(Vector2::ZERO, v2(640.0, 640.0)), Rect2::new(from, v2(span, span)));
     let (fh, fb) = (head(), bold());
     let tag = |o: &mut Gd<Control>, p: Vector2, t: &str, c: Color, s: i32| {
+        if !inside(p) {
+            return;
+        }
         let p = p + v2(-110.0, 0.0);
         o.draw_string_outline_ex(&fh, p, t).alignment(HorizontalAlignment::CENTER).width(220.0).font_size(s).size(7).modulate(rgba(0.08, 0.05, 0.03, 0.9)).done();
         o.draw_string_ex(&fh, p, t).alignment(HorizontalAlignment::CENTER).width(220.0).font_size(s).modulate(c).done();
     };
     let badge = |o: &mut Gd<Control>, p: Vector2, r: f32, t: &str, c: Color| {
+        if !inside(p) {
+            return;
+        }
         o.draw_circle(p, r, rgba(0.08, 0.05, 0.04, 0.95));
-        o.draw_arc_ex(p, r, 0.0, TAU, 24, c).width(2.5).antialiased(true).done();
-        o.draw_string_ex(&fb, p + v2(-12.0, 7.0), t).alignment(HorizontalAlignment::CENTER).width(24.0).font_size(21).modulate(c).done();
+        o.draw_arc_ex(p, r, 0.0, TAU, 24, c).width(2.2).antialiased(true).done();
+        o.draw_string_ex(&fb, p + v2(-12.0, r * 0.52), t).alignment(HorizontalAlignment::CENTER).width(24.0).font_size((r * 1.6) as i32).modulate(c).done();
     };
     let t = &w.def.town;
-    tag(o, pt(t.x, t.z), &t.name, TEXT, 24);
+    tag(o, pt(t.x, t.z), &t.name, TEXT, if near { 24 } else { 20 });
+    let seen = |id: &str| g().seen.iter().any(|q| *q == *id);
+    for (i, p) in w.def.pois.iter().enumerate() {
+        if !seen(&crate::far::poi_key(w.land, i)) {
+            continue;
+        }
+        let q = pt(p.x, p.z);
+        let r = if near { 10.0 } else { 7.0 };
+        match p.kind.s() {
+            "hamlet" => {
+                badge(o, q, r, "Х", rgb(1.0, 0.85, 0.6));
+                tag(o, q + v2(0.0, r + 15.0), &p.name, TEXT, if near { 18 } else { 15 });
+            }
+            "shrine" => badge(o, q, r, if g::found(&crate::far::poi_key(w.land, i)) { "·" } else { "+" }, rgb(1.0, 0.9, 0.55)),
+            "well" if near => badge(o, q, 8.0, "о", rgb(0.55, 0.8, 1.0)),
+            _ => {}
+        }
+    }
     for (id, s) in w.sites.iter().filter(|(id, _)| **id != "drill") {
+        let b = db::battle(id);
+        if b.again && !seen(id) || id.starts_with("q_") && !s.live {
+            continue;
+        }
         let p = pt(s.pos.x, s.pos.z);
         let c = if s.live { rgb(1.0, 0.36, 0.16) } else { rgb(0.55, 0.8, 0.45) };
-        badge(o, p, 13.0, if s.live { "×" } else { "+" }, c);
-        tag(o, p + v2(0.0, 34.0), &db::battle(id).name, c, 18);
+        let r = if near { 12.0 } else if b.again { 6.0 } else { 9.0 };
+        badge(o, p, r, if s.live { "×" } else { "+" }, c);
+        if near || !b.again && !b.night {
+            tag(o, p + v2(0.0, r + 16.0), &b.name, c, if near { 18 } else { 14 });
+        }
     }
     for (k, d) in w.def.stones.iter().enumerate() {
         let p = pt(d.x, d.z);
-        let c = if g().stones.contains(&(k as i32 + w.def.stone_base)) { rgb(0.45, 0.85, 1.0) } else { rgb(0.55, 0.55, 0.55) };
-        o.draw_colored_polygon(&PackedVector2Array::from([p + v2(0.0, -12.0), p + v2(8.0, 0.0), p + v2(0.0, 12.0), p + v2(-8.0, 0.0)]), c);
+        if !inside(p) {
+            continue;
+        }
+        let lit = g().stones.contains(&(k as i32 + w.def.stone_base));
+        let c = if lit { rgb(0.45, 0.85, 1.0) } else { rgb(0.55, 0.55, 0.55) };
+        let r = if near { 1.0 } else { 0.65 };
+        o.draw_colored_polygon(&PackedVector2Array::from([p + v2(0.0, -12.0) * r, p + v2(8.0, 0.0) * r, p + v2(0.0, 12.0) * r, p + v2(-8.0, 0.0) * r]), c);
         if sel == Some(k) {
-            o.draw_arc_ex(p, 19.0, 0.0, TAU, 32, Color::WHITE).width(3.0).antialiased(true).done();
+            o.draw_arc_ex(p, 17.0, 0.0, TAU, 32, Color::WHITE).width(3.0).antialiased(true).done();
         }
     }
-    for q in w.marks() {
-        badge(o, pt(q.x, q.z), 12.0, "!", GOLD);
+    for q in w.side_marks() {
+        badge(o, pt(q.x, q.z), if near { 11.0 } else { 8.0 }, "?", rgb(0.6, 0.85, 1.0));
     }
-    let pl = player::p();
+    for q in w.marks() {
+        badge(o, pt(q.x, q.z), if near { 13.0 } else { 10.0 }, "!", GOLD);
+    }
     let p = pt(pl.pos().x, pl.pos().z);
     let f = v2(-pl.yaw.sin(), -pl.yaw.cos());
     let s = v2(f.y, -f.x);
@@ -998,41 +1616,62 @@ pub async fn map() {
     v.add_child(&h);
     let mut m = gap(640.0, 640.0);
     h.add_child(&m);
-    let mut im = TextureRect::new_alloc();
-    im.set_texture(&world::wm().map());
-    im.set_expand_mode(texture_rect::ExpandMode::IGNORE_SIZE);
-    m.add_child(&im);
-    fill(&im);
-    pass(&im);
+    let tex = world::wm().map();
     let o = gap(0.0, 0.0);
     m.add_child(&o);
     fill(&o);
+    m.set_clip_contents(true);
     let sel: Rc<Cell<Option<usize>>> = Rc::default();
-    let (mut oc, sc) = (o.clone(), sel.clone());
-    now_on(&o, "draw", move || paint_map(&mut oc, sc.get()));
-    let mut s = vb(10);
-    min_size(&s, 380.0, 0.0);
+    let near: Rc<Cell<bool>> = Rc::new(Cell::new(true));
+    let (mut oc, sc, nc) = (o.clone(), sel.clone(), near.clone());
+    now_on(&o, "draw", move || paint_map(&mut oc, sc.get(), nc.get(), &tex));
+    let mut s = vb(8);
+    min_size(&s, 390.0, 0.0);
     h.add_child(&s);
     let def = world::w().def;
     s.add_child(&title(&def.title, 28, GOLD));
-    s.add_child(&wrap("Камені мандрів: доторкнися до каменя в дорозі, і сюди можна буде повертатися за мить.", 380.0, 19, DIM));
+    let flip = {
+        let (n, mut o) = (near.clone(), o.clone());
+        move || {
+            n.set(!n.get());
+            snd::play("page", 0.5);
+            o.queue_redraw();
+        }
+    };
+    let flip = Rc::new(RefCell::new(flip));
+    for k in ["b_abil", "b_def", "army"] {
+        let f = flip.clone();
+        w.key(k, move || (f.borrow_mut())());
+    }
+    s.add_child(&hint("b_abil", "Околиці або вся земля", 19).0);
+    s.add_child(&wrap("Камені мандрів: доторкнися до каменя в дорозі, і сюди можна буде повертатися за мить.", 390.0, 18, DIM));
+    let mut list = vb(5);
+    expand(&list);
+    scroll(&mut s, 390.0, if g::side_list().is_empty() { 420.0 } else { 270.0 }).add_child(&list);
     for (k, d) in def.stones.iter().enumerate() {
         let lit = g().stones.contains(&(k as i32 + def.stone_base));
+        if !lit {
+            continue;
+        }
         let c = ch.clone();
-        let mut b = button(if lit { &d.name } else { "Невідомий камінь" }, 380.0, move || c.send(Some(k)));
-        b.set_disabled(!lit);
+        let b = button(&d.name, 370.0, move || c.send(Some(k)));
         let (sc, mut oc) = (sel.clone(), o.clone());
         now_on(&b, "focus_entered", move || {
             sc.set(Some(k));
             oc.queue_redraw();
         });
-        s.add_child(&b);
+        list.add_child(&b);
+    }
+    let lit = def.stones.iter().enumerate().filter(|(k, _)| g().stones.contains(&(*k as i32 + def.stone_base))).count();
+    for (d, t) in g::side_list().into_iter().take(3) {
+        s.add_child(&strong(&d.name, 19, rgb(0.75, 0.9, 1.0)));
+        s.add_child(&wrap(&t, 390.0, 17, DIM));
     }
     let n = (0..def.finds.len()).filter(|i| g::found(&format!("{}{i}", def.pref))).count();
-    s.add_child(&label(&format!("Знахідок зібрано: {n} із {}", def.finds.len()), 20, GOLD));
+    s.add_child(&label(&format!("Каменів знайдено: {lit} із {}    Знахідок: {n} із {}", def.stones.len(), def.finds.len()), 18, GOLD));
     s.add_child(&space_down());
     let c = ch.clone();
-    s.add_child(&button("Закрити", 380.0, move || c.send(None)));
+    s.add_child(&button("Закрити", 390.0, move || c.send(None)));
     focus(&s);
     let r = ch.recv().await;
     w.close();
@@ -1043,7 +1682,8 @@ pub async fn map() {
 
 // ---------- підсумок бою ----------
 /// Повертає `true`, якщо гравець хоче спробувати ще раз.
-pub async fn result(win: bool, id: Id, lost: &[(Id, i32)], gold: i32) -> bool {
+#[allow(clippy::too_many_arguments)]
+pub async fn result(win: bool, id: Id, lost: &[Squad], back: &[(Id, i32)], up: &[(Id, i32)], gold: i32, xp: i32, first: bool) -> bool {
     let b = db::battle(&id);
     let mut w = Win::open(0.55);
     let mut v = w.center(760.0);
@@ -1054,13 +1694,13 @@ pub async fn result(win: bool, id: Id, lost: &[(Id, i32)], gold: i32) -> bool {
     };
     if win {
         add(title("Перемога!", 46, GOLD));
-        add(label(&format!("Золото +{gold}        Досвід +{}", b.xp), 27, TEXT));
+        add(label(&format!("Золото +{gold}        Досвід +{xp}"), 27, TEXT));
     } else {
         add(title("Стрій розбито", 46, rgb(1.0, 0.45, 0.35)));
         add(wrap("Ярина сурмить відступ. Військо повертається таким, яким було перед боєм. Поразка теж учить: досвід +40. Громада зібрала 100 золота. Можна спробувати ще раз або найняти більше воїнів у Вільшанці.", 700.0, 23, TEXT));
     }
     if win {
-        if let Some(l) = &b.loot {
+        if let Some(l) = b.loot.as_ref().filter(|_| first) {
             let mut h = hb(10);
             h.set_alignment(AlignmentMode::CENTER);
             v.add_child(&h);
@@ -1075,6 +1715,17 @@ pub async fn result(win: bool, id: Id, lost: &[(Id, i32)], gold: i32) -> bool {
         r.set_alignment(AlignmentMode::CENTER);
         v.add_child(&r);
         lost.iter().for_each(|a| r.add_child(&card(&a.0, a.1, 80.0, true)));
+        if !back.is_empty() {
+            let l: Vec<String> = back.iter().map(|q| format!("{} {}", unit(&q.0).name.to_lowercase(), q.1)).collect();
+            let mut t = wrap(&format!("Перша допомога повернула: {}", l.join(", ")), 700.0, 20, rgb(0.7, 1.0, 0.6));
+            center(&mut t);
+            v.add_child(&t);
+        }
+        for q in up {
+            let mut h = starred(q.1, &format!("{}: тепер {}", unit(&q.0).name, db::RANKS[q.1 as usize].0.to_lowercase()), 21, GOLD);
+            h.set_alignment(AlignmentMode::CENTER);
+            v.add_child(&h);
+        }
     }
     let mut f = hb(16);
     f.set_alignment(AlignmentMode::CENTER);
@@ -1093,8 +1744,8 @@ pub async fn result(win: bool, id: Id, lost: &[(Id, i32)], gold: i32) -> bool {
 pub async fn level_up() {
     snd::play("magic", 1.0);
     let t = format!("Новий рівень: {}", g().level);
-    say(&t, "Лідерство +12: у загони вміщається більше воїнів. І є очко талантів, обери, чому навчиться Ярина.").await;
-    talents().await;
+    say(&t, &format!("Лідерство +12. Очок для війська й магії: {}, для героїні: {}. Розподіли їх у дереві вмінь.", g().points, g().hpoints)).await;
+    skills().await;
 }
 
 // ---------- налаштування й довідка ----------
@@ -1192,7 +1843,7 @@ pub async fn help() {
     let mut v = w.center(900.0);
     let ch: Chan<()> = Chan::new();
     v.add_child(&title("Керування", 34, GOLD));
-    let mut gr = grid(3, 34, 7);
+    let mut gr = grid(3, 34, 4);
     v.add_child(&gr);
     for (i, q) in [
         ["Дія", "Steam Deck / геймпад", "Клавіатура й миша"],
@@ -1201,7 +1852,8 @@ pub async fn help() {
         ["Сісти на коня, спішитися", "Y", "F"],
         ["Взаємодія", "A", "E"],
         ["Військо", "X", "Tab"],
-        ["Карта, таланти, спорядження", "Select, хрестовина вгору, вниз", "M, K, U"],
+        ["Карта, вміння, спорядження", "Select, хрестовина вгору, вниз", "M, K, U"],
+        ["Вкладки у вікнах", "LB, RB", "F, V"],
         ["Меню", "Start", "Esc"],
         ["Бій: вибір гекса", "Лівий стік або хрестовина", "Миша"],
         ["Бій: хід, атака", "A", "Ліва кнопка"],
@@ -1210,6 +1862,7 @@ pub async fn help() {
         ["Бій: чекати, захист", "Y, LB", "Пробіл, F"],
         ["Бій: огляд загону", "Select", "T"],
         ["Бій: з якого боку бити", "LT", "R або положення миші"],
+        ["Бій: автобій, швидкість", "Натиснути правий стік, RT", "B, X"],
         ["Бій: камера", "Правий стік", "WASD, Q, E, коліщатко"],
     ]
     .iter()

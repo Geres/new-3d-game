@@ -1,13 +1,13 @@
 //! Сюжет: розмови, завдання, вибори, нагороди за бої.
 use crate::battle::Outcome;
 use crate::db::{self, Id, Map, db, item};
-use crate::g::{self, Squads, changed, found, g, gm, toast, won};
+use crate::g::{self, Squad, Squads, changed, found, g, gm, toast, won};
 use crate::game::{SIEGE, fight, go_land, spend};
 use crate::player::{p, pm, save_soft};
 use crate::screens::{self, compare, recruit, say, shop, talk};
 use crate::terrain::Land;
 use crate::world::{Act, Use, w, wm};
-use crate::{rt, snd};
+use crate::{bog, far, rt, snd};
 use godot::prelude::*;
 
 /// Портали, що чекали на рішення гравця, спалахують.
@@ -37,6 +37,50 @@ pub async fn interact(u: Use) {
         }
         Act::Pylyp => pylyp().await,
         Act::Horytsvita => horytsvita().await,
+        Act::Odarka => odarka().await,
+        Act::Hamlet(i) => hamlet(i).await,
+        Act::Shrine(i) => {
+            if let Some((p, k, v)) = far::bless(i) {
+                let key = far::poi_key(w().land, i);
+                {
+                    let mut s = gm();
+                    *s.extra.entry(k).or_insert(0) += v;
+                    s.found.push(key);
+                }
+                g::sync();
+                wm().drop_glow(key);
+                snd::play("magic", 1.0);
+                changed();
+                say(&p.name, &format!("{} {} +{v} назавжди.", p.text, db().i.stat_names[&k])).await;
+                g::add_xp(60);
+                spend().await;
+                save_soft();
+            }
+        }
+        Act::Well(i) => {
+            let key = far::poi_key(w().land, i);
+            let day = g().day;
+            if g().nights.get(&key).copied().unwrap_or(0) == day {
+                toast("Сьогодні тут уже набрано. Приходь завтра");
+            } else {
+                {
+                    let mut s = gm();
+                    s.nights.insert(key, day);
+                    s.herbs += 2;
+                }
+                snd::play("cloth", 0.8);
+                toast(format!("Трави й чиста вода: +6 мани в наступному бою (трав {})", g().herbs));
+                changed();
+                save_soft();
+            }
+        }
+        Act::Bell(i) => {
+            bog::strike(i);
+            save_soft();
+        }
+        Act::Tune => bog::sing().await,
+        Act::Side(i) => side(i).await,
+        Act::Spot(i, k) => spot(i, k).await,
         Act::Camp => camp().await,
         Act::Drill => drill().await,
         Act::Lens(k) => {
@@ -45,7 +89,7 @@ pub async fn interact(u: Use) {
         }
         Act::Gate(to) => {
             if to == "crypt" && g().city < 3 {
-                say(db::HERO, "Двері під каплицею тримає туман. Спершу треба звільнити браму й сходи.").await;
+                say(&g::hero_name(), "Двері під каплицею тримає туман. Спершу треба звільнити браму й сходи.").await;
             } else {
                 go_land(to).await;
             }
@@ -61,9 +105,19 @@ pub async fn interact(u: Use) {
             gm().found.push(key);
             rt::sleep(0.9).await;
             snd::play("coins", 1.0);
+            let gold = lucky(gold);
             gm().gold += gold;
             let mut names = vec![];
             for i in items {
+                // «#» — сувій із закляттям
+                if let Some(s) = i.strip_prefix('#') {
+                    let lv = g::teach(s.into());
+                    if lv == 0 {
+                        gm().gold += 200;
+                    }
+                    names.push(if lv == 0 { "сувій, який ти вже знаєш (200 золота)".into() } else { format!("сувій «{}», рівень {}", db::spell(s).name, "I".repeat(lv as usize)) });
+                    continue;
+                }
                 g::gain(i);
                 let it = item(&i);
                 names.push(format!("{} ({}, {})", it.name, db().i.slots[&it.slot].to_lowercase(), db::stat_text(&it.stats)));
@@ -104,13 +158,17 @@ pub async fn interact(u: Use) {
     }
 }
 
+/// Золото знахідок із «Шукачкою скарбів».
+fn lucky(n: i32) -> i32 {
+    (n as f32 * (1.0 + g::skp("d_find"))).round() as i32
+}
 async fn find(k: usize, kind: Id) {
     wm().take_find(k);
     let key = format!("{}{k}", w().def.pref);
     gm().found.push(Id::new(&key));
     match kind.s() {
         "sack" => {
-            let n = 12 + (k as i32 * 7) % 19;
+            let n = lucky(12 + (k as i32 * 7) % 19);
             gm().gold += n;
             snd::play("coins", 0.8);
             toast(format!("Знайдено: {n} золота"));
@@ -224,8 +282,172 @@ async fn pylyp() {
     let line = if g().city < 6 { "Чим допомогти?" } else { "Гарного ранку, капітанко." };
     trade(who, line, "Військо Пилипа-ліхтарника", &db().u.recruits_city, "pylyp").await;
 }
+/// Рішення на шляху: дає постійну прибавку й очко вмінь для війська.
 fn step(path: &str) {
-    *gm().paths.get_mut(path).unwrap() += 1;
+    {
+        let mut s = gm();
+        *s.paths.entry(path.into()).or_insert(0) += 1;
+        s.points += 1;
+    }
+    g::sync();
+    let q = g::PATHS.iter().find(|q| q.0 == path).unwrap();
+    toast(format!("Шлях «{}»: {} +{}, і ще одне очко вмінь", db().m.paths[path].name, db().i.stat_names[q.1].to_lowercase(), q.2));
+}
+
+// ---------- побічні завдання ----------
+async fn side(i: usize) {
+    let d = &db().side[i];
+    let st = g::side_state(&d.id);
+    if st == 0 {
+        for t in &d.intro {
+            say(&d.who, t).await;
+        }
+        if talk(&d.who, &d.ask, &["Допоможу", "Не зараз"]).await != 0 {
+            return;
+        }
+        gm().side.insert(d.id, 1);
+        wm().side_state();
+        snd::play("page", 1.0);
+        toast(format!("Нове завдання: {}", d.name));
+        changed();
+        save_soft();
+        return;
+    }
+    if !g::side_ready(d) {
+        let (a, b) = g::side_count(d);
+        talk(&d.who, &if d.battle.is_some() { format!("{}. Я чекатиму тут.", d.goal) } else { format!("{}. Поки що {a} із {b}.", d.goal) }, &["Бувай"]).await;
+        return;
+    }
+    let l: Vec<&str> = d.choices.iter().map(|c| c.label.as_str()).collect();
+    let c = &d.choices[talk(&d.who, &d.done, &l).await];
+    gm().side.insert(d.id, 2);
+    step(&c.path);
+    let mut got = vec![];
+    if c.gold > 0 {
+        gm().gold += c.gold;
+        got.push(format!("{} золота", c.gold));
+    }
+    for (k, v) in &c.stat {
+        *gm().extra.entry(*k).or_insert(0) += v;
+    }
+    if !c.stat.is_empty() {
+        got.push(db::stat_text(&c.stat));
+    }
+    if c.hp > 0 {
+        *gm().extra.entry("hp".into()).or_insert(0) += c.hp;
+        got.push(format!("здоров'я героїні +{}", c.hp));
+    }
+    if let Some(i) = c.item {
+        g::gain(i);
+        got.push(format!("{} ({})", item(&i).name, db::stat_text(&item(&i).stats)));
+    }
+    if let Some(s) = c.spell {
+        let lv = g::teach(s);
+        if lv == 0 {
+            gm().gold += 200;
+            got.push("200 золота за сувій, який ти вже знаєш".into());
+        } else {
+            got.push(format!("закляття «{}» рівня {}", db::spell(&s).name, "I".repeat(lv as usize)));
+        }
+    }
+    if let Some((u, n)) = c.units {
+        // приходять уже загартованими
+        g::join(u, n, db::RANKS[1].1);
+        got.push(format!("загін: {}, {n}", db::unit(&u).name.to_lowercase()));
+    }
+    g::sync();
+    snd::play("ok", 1.0);
+    changed();
+    say(&d.who, &c.text).await;
+    say("Завдання виконано", &format!("«{}». Нагорода: {}. Досвід +{}.", d.name, if got.is_empty() { "добра пам'ять".into() } else { got.join("; ") }, c.xp)).await;
+    g::add_xp(c.xp);
+    spend().await;
+    save_soft();
+}
+async fn spot(i: usize, k: usize) {
+    let d = &db().side[i];
+    snd::play("cloth", 0.8);
+    wm().take_spot(i, k);
+    gm().found.push(Id::new(&format!("{}_{k}", d.id)));
+    say(&d.name, &d.spots[k].text).await;
+    let (a, b) = g::side_count(d);
+    toast(if a >= b { format!("{}: усе зібрано. Повернися: {}", d.name, d.who) } else { format!("{}: {a} із {b}", d.name) });
+    changed();
+    save_soft();
+}
+
+/// Далека оселя: найм і крам, якого більше ніде немає.
+async fn hamlet(i: usize) {
+    let p = &w().def.pois[i];
+    let (who, line) = p.text.split_once('|').unwrap();
+    let mut k = p.key.split('|');
+    let (key, rec) = (k.next().unwrap(), k.next().unwrap());
+    if !g().shops.contains_key(key) {
+        // крам добирається під землю: що далі, то рідкісніший
+        let (lo, hi) = match w().land {
+            Land::Home => (0, 1),
+            Land::City => (1, 2),
+            _ => (2, 3),
+        };
+        let taken: Vec<Id> = g().shops.values().flatten().copied().chain(g().items.iter().copied()).collect();
+        let mut l: Vec<Id> = db().i.items.iter().filter(|(id, it)| (lo..=hi).contains(&it.rar) && it.price > 60 && !taken.contains(id) && !["x_mire", "a_oath", "a_lamp"].contains(&id.s())).map(|q| *q.0).collect();
+        let seed: usize = key.bytes().map(|b| b as usize).sum();
+        let mut out = vec![];
+        for n in 0..5usize {
+            if l.is_empty() {
+                break;
+            }
+            let at = (seed * 31 + n * 17) % l.len();
+            out.push(l.remove(at));
+        }
+        gm().shops.insert(key.into(), out);
+    }
+    trade(who, line, &p.name, far::recruits(rec), key).await;
+}
+
+async fn odarka() {
+    let who = "Одарка-перевізниця";
+    let st = g().bog;
+    if st < 2 {
+        say(who, "Сухі чоботи. Отже, порталом. Вітаю на Гаті. Говори тихіше, вода чує.").await;
+        let a = talk(who, "Дід Мочар стеріг цю драговину ще до князів. Щовечора йому дзвонили, щоб знав: люди вдома, усе гаразд. Дев'ять років тому дзвони замовкли. Він вирішив, що всі потонули, і пішов шукати.", &["І кого знаходить, того забирає?", "Чому замовкли дзвони?"]).await;
+        let head = if a == 0 { "До себе. На дно. Він думає, що рятує." } else { "Бо дзвонар перший і пішов на дно. А мелодію знав лише він та камінь на сході." };
+        say(who, &format!("{head} Звільни Стару гать і Павучий ліс, тоді стежка до дзвонів буде чиста. Люди в мене є, і такі, що квакають, теж.")).await;
+        gm().bog = 2;
+        toast("Нове завдання: Дзвони Драговини");
+        snd::play("page", 1.0);
+        changed();
+    } else if st == 5 {
+        say(who, "Вода сьогодні пішла вниз. На палець. Дід так зітхає.").await;
+        let a = talk(who, "Серце в тебе. Можна повернути його в трясовину й дзвонити щовечора, як колись: Дід прокинеться й знову стерегтиме. Або лишити собі. Тоді стерегтимеш ти.", &["Повернути Серце й дзвонити (шлях Порядку)", "Лишити Серце собі (шлях Сили)"]).await;
+        if a == 0 {
+            step("order");
+            *gm().extra.entry("lead".into()).or_insert(0) += 20;
+            gm().items.retain(|i| *i != "x_mire");
+            if let Some(k) = g::slot_of("x_mire") {
+                g::put(k, None);
+            }
+            g::sync();
+            g::join("treants".into(), 1, db::RANKS[2].1);
+            say(who, "Чотири рази по чотири. Чуєш, як відлунює? Лідерство +20. І дивись, хто вийшов до тебе з води. Пущовик, ветеран. Дід дякує як уміє.").await;
+        } else {
+            step("power");
+            {
+                let mut s = gm();
+                *s.extra.entry("atk".into()).or_insert(0) += 3;
+                *s.extra.entry("hp".into()).or_insert(0) += 40;
+            }
+            g::sync();
+            say(who, "Носи обережно. І щовечора кажи вголос, що ти вдома. Атака +3, здоров'я +40.").await;
+        }
+        gm().bog = 6;
+        snd::play("ok", 1.0);
+        changed();
+        save_soft();
+        say("Кінець четвертої частини", &format!("Драговина знову чує дзвони. Це версія {}, далі буде. Усі землі лишаються відкритими.", db::VERSION)).await;
+    }
+    let line = if g().bog < 6 { "Чим допомогти?" } else { "Слухай. Дзвонять." };
+    trade(who, line, "Військо Драговини", &db().u.recruits_bog, "bog").await;
 }
 
 /// Маркітант у польовому таборі.
@@ -238,8 +460,13 @@ async fn camp() {
         let heal = if n > 0 { format!("Повернути полеглих ({c} зол.)") } else { "Лікувати нікого".into() };
         match talk("Маркітант", &t, &["Найняти військо", "Подивитися крам", &heal, if night { "Відпочити до ранку" } else { "Відпочити до ночі" }, "Бувай"]).await {
             0 => {
-                let snow = w().land == Land::Snow;
-                recruit("Табір: військо", if snow { &db().u.recruits_snow } else { &db().u.recruits_camp }).await;
+                let land = w().land;
+                let l = match land {
+                    Land::Snow => &db().u.recruits_snow,
+                    Land::Bog => &db().u.recruits_bog,
+                    _ => &db().u.recruits_camp,
+                };
+                recruit("Табір: військо", l).await;
             }
             1 => shop("Маркітант", "camp").await,
             2 if n == 0 => snd::play("error", 0.4),
@@ -304,7 +531,8 @@ async fn horytsvita() {
         snd::play("ok", 1.0);
         changed();
         save_soft();
-        say("Кінець третьої частини", &format!("Кряж відтає. Це версія {}, далі буде. Усі землі лишаються відкритими, а вночі на полях знову неспокійно.", db::VERSION)).await;
+        open_portals();
+        say("Кінець третьої частини", "Кряж відтає. Талі води прорвали старий портал на краю Зимівника, зелений, як вода у ставку. За ним Тиха Драговина.").await;
     }
     let line = if g().snow < 6 { "Чим допомогти?" } else { "Весна йде, капітанко." };
     trade(who, line, "Військо Зимівника", &db().u.recruits_snow, "snow").await;
@@ -368,13 +596,18 @@ fn back(id: &str) {
 /// Ярина перетнула межу бою.
 pub async fn enter(id: Id) {
     if id == "c_lady" && g().city < 4 {
-        say(db::HERO, "Туман тут тримає, наче стіна. Без Ліхтаря сходу далі не пройти.").await;
+        say(&g::hero_name(), "Туман тут тримає, наче стіна. Без Ліхтаря сходу далі не пройти.").await;
+        back(&id);
+        return;
+    }
+    if id == "b_heart" && g().bog < 4 {
+        say(&g::hero_name(), "Туман розступається й одразу змикається за спиною. Болото не пускає. Одарка казала про дзвони на сході.").await;
         back(&id);
         return;
     }
     if id == "s_wall" {
         if g().snow < 4 {
-            say(db::HERO, "Браму затисла крига завтовшки з воза. Мечем тут не впоратися. Горицвіта казала про промені.").await;
+            say(&g::hero_name(), "Браму затисла крига завтовшки з воза. Мечем тут не впоратися. Горицвіта казала про промені.").await;
             back(&id);
         } else {
             assault().await;
@@ -394,7 +627,7 @@ pub async fn enter(id: Id) {
         }
         gm().gold += 100;
         g::add_xp(40);
-        let again = screens::result(false, id, &[], 0).await;
+        let again = screens::result(false, id, &[], &[], &[], 0, 0, false).await;
         spend().await;
         save_soft();
         if !again {
@@ -406,13 +639,13 @@ pub async fn enter(id: Id) {
 /// Хто полетів, а хто лишився: повертає нове військо та втрати.
 fn count(left: &[(i32, i32)]) -> (Squads, Squads) {
     let (mut army, mut lost) = (vec![], vec![]);
-    for (i, (id, n)) in g().army.iter().enumerate() {
+    for (i, Squad(id, n, x)) in g().army.iter().enumerate() {
         let k = left.iter().find(|q| q.0 == i as i32).map_or(0, |q| q.1);
         if k < *n {
-            lost.push((*id, n - k));
+            lost.push(Squad(*id, n - k, *x));
         }
         if k > 0 {
-            army.push((*id, k));
+            army.push(Squad(*id, k, *x));
         }
     }
     (army, lost)
@@ -436,7 +669,7 @@ async fn assault() {
             if go {
                 gm().gold += 100;
                 g::add_xp(40);
-                screens::result(false, *id, &[], 0).await;
+                screens::result(false, *id, &[], &[], &[], 0, 0, false).await;
                 spend().await;
                 save_soft();
             } else if i > 0 {
@@ -449,12 +682,12 @@ async fn assault() {
         SIEGE.set(Some(r.mana));
         if i < 2 {
             let (army, lost) = count(&r.left);
-            for (q, n) in lost {
+            for Squad(q, n, _) in lost {
                 *fell.entry(q).or_insert(0) += n;
             }
             gm().army = army;
             changed();
-            talk(db::HERO, ["Брама наша! Не спинятися, у дворі нас уже чекають.", "Двір узято. Лишилася тераса. Він там сам обрав, де стояти."][i], &["Уперед!"]).await;
+            talk(&g::hero_name(), ["Брама наша! Не спинятися, у дворі нас уже чекають.", "Двір узято. Лишилася тераса. Він там сам обрав, де стояти."][i], &["Уперед!"]).await;
         }
     }
     SIEGE.set(None);
@@ -476,41 +709,73 @@ async fn assault() {
 async fn reward(id: Id, r: &Outcome) {
     let b = db::battle(&id);
     let (army, lost) = count(&r.left);
-    let gold = (b.gold as f32 * (if g::has("a1") { 1.25 } else { 1.0 } + g::stat("spoils") as f32 / 100.0)) as i32;
+    // хто повернувся, той несе вже менше
+    let first = !won(&id);
+    let gold = (b.gold as f32 * if first { 1.0 } else { 0.6 } * (1.0 + g::stat("spoils") as f32 / 100.0)) as i32;
+    let xp = (b.xp as f32 * if first { 1.0 } else { 0.6 } * (1.0 + g::skp("d_learn"))) as i32;
+    // «Перша допомога» ставить частину полеглих на ноги одразу
+    let aid = g::skp("d_aid");
+    let saved: Vec<(Id, i32, i32)> = lost.iter().map(|q| (q.0, (q.1 as f32 * aid).round() as i32, q.2)).filter(|q| q.1 > 0).collect();
+    let more = if g::rank_of("d_fame") > 0 { 2 } else { 1 };
     {
         let mut s = gm();
         s.army = army;
         s.fallen.clear();
-        for (q, n) in &lost {
+        for Squad(q, n, _) in &lost {
             *s.fallen.entry(*q).or_insert(0) += n;
         }
         s.gold += gold;
-        if !b.night {
+        if !b.night && !s.won.contains(&id) {
             s.won.push(id);
         }
         // у вербувальників з'являються нові люди
         for (k, n) in s.stock.iter_mut() {
-            *n += match k.s() {
-                "reapers" => 8,
-                "slingers" | "militia" => 6,
-                "foxes" => 5,
-                "archers" | "huskies" => 4,
-                "healers" | "swords" | "wolves" | "lampers" => 3,
-                "runists" | "stags" => 2,
+            *n += more * match db::unit(k).lead {
+                ..=12 => 6,
+                13..=20 => 5,
+                21..=30 => 4,
+                31..=40 => 3,
+                41..=60 => 2,
                 _ => 1,
             };
         }
     }
     wm().clear_site(id);
     snd::play("ok", 1.0);
-    if let Some(l) = b.loot {
+    if let Some(l) = b.loot.filter(|_| first) {
         g::gain(l);
     }
-    screens::result(true, id, &lost, gold).await;
-    g::add_xp(b.xp);
+    for q in &saved {
+        g::join(q.0, q.1, q.2);
+        if let Some(n) = gm().fallen.get_mut(&q.0) {
+            *n -= q.1;
+        }
+    }
+    gm().fallen.retain(|_, n| *n > 0);
+    let up = g::drill_army(xp);
+    let back: Vec<(Id, i32)> = saved.iter().map(|q| (q.0, q.1)).collect();
+    screens::result(true, id, &lost, &back, &up, gold, xp, first).await;
+    g::add_xp(xp);
     spend().await;
     let st = g().clone();
     match id.s() {
+        "b_heart" => {
+            gm().bog = 5;
+            toast("Дід Мочар заснув. Повернися до Одарки");
+        }
+        x if x.starts_with("b_") => {
+            if st.bog == 2 && won("b_dam") && won("b_nest") {
+                let done = found("bells");
+                gm().bog = if done { 4 } else { 3 };
+                toast(if done { "Дзвони вже озвалися. Шлях до Серця відкрито" } else { "Стежка до дзвонів вільна. Вони на сході" });
+            }
+        }
+        x if x.starts_with("q_") => {
+            if let Some(d) = db().side.iter().find(|d| d.battle == Some(id)) {
+                toast(format!("{}: повернися до того, хто просив ({})", d.name, d.who));
+            }
+        }
+        _ if b.again => toast("Тут порожньо. Але за день-другий прийдуть інші"),
         x if x.starts_with("n_") => toast("До наступної ночі тут спокійно"),
         "s_throne" => {
             gm().snow = 5;
@@ -536,11 +801,11 @@ async fn reward(id: Id, r: &Outcome) {
                 toast("Ліхтар сходу твій. Пані Сутінь чекає на верхній площі");
             }
         }
-        _ if st.won.len() >= 3 && (st.stage == 1 || st.stage == 2) => {
+        _ if ["farm", "bridge", "fort"].iter().all(|w| won(w)) && (st.stage == 1 || st.stage == 2) => {
             gm().stage = 3;
             toast("Попільників розбито. Повернися до старости Маркіяна");
         }
-        _ if st.stage == 2 => toast(format!("Місце вільне: {} із 3", st.won.len())),
+        _ if st.stage == 2 => toast(format!("Місце вільне: {} із 3", ["farm", "bridge", "fort"].iter().filter(|w| won(w)).count())),
         _ => {}
     }
     changed();

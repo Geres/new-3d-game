@@ -1,4 +1,4 @@
-//! Рельєф чотирьох земель: висоти, дороги, річка, поверхня.
+//! Рельєф п'яти земель: висоти, дороги, річка, поверхня.
 use crate::util::*;
 use godot::classes::mesh::PrimitiveType;
 use godot::classes::*;
@@ -6,8 +6,14 @@ use godot::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-const H: i32 = 128;
-const N: usize = 257;
+/// Половина сторони землі: 512 м у кожен бік.
+pub const H: i32 = 512;
+const N: usize = 1025;
+/// Далі ходити не можна: там гори.
+pub const EDGE: f32 = 488.0;
+/// Клаптик поверхні: 64 м.
+const C: usize = 64;
+pub const CHUNKS: usize = (N - 1) / C;
 pub const WATER: f32 = -0.15;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -16,25 +22,38 @@ pub enum Land {
     City,
     Crypt,
     Snow,
+    Bog,
 }
 impl Land {
+    pub fn id(self) -> &'static str {
+        match self {
+            Land::Home => "home",
+            Land::City => "city",
+            Land::Crypt => "crypt",
+            Land::Snow => "snow",
+            Land::Bog => "bog",
+        }
+    }
     pub fn of(id: &str) -> Land {
         match id {
             "city" => Land::City,
             "crypt" => Land::Crypt,
             "snow" => Land::Snow,
+            "bog" => Land::Bog,
             _ => Land::Home,
         }
     }
 }
 
 /// Рівні майданчики: x, z, радіус, спад, висота.
-const FLATS: &[[f32; 5]] = &[[-30.0, 22.0, 25.0, 16.0, 3.4], [0.0, 84.0, 9.0, 12.0, 4.0], [56.0, 46.0, 17.0, 15.0, 4.2], [-22.0, -84.0, 24.0, 24.0, 9.5], [18.0, -43.0, 13.0, 12.0, 2.0], [-86.0, -4.0, 8.0, 12.0, 6.0], [-64.0, 60.0, 17.0, 14.0, 4.4], [50.0, 8.0, 13.0, 11.0, 4.0], [-66.0, -78.0, 13.0, 12.0, 6.5], [30.0, 66.0, 7.0, 8.0, 4.2]];
-pub const SNOW_FLATS: &[[f32; 5]] = &[[0.0, 94.0, 12.0, 12.0, 4.0], [-28.0, 60.0, 21.0, 14.0, 4.5], [36.0, 62.0, 8.0, 9.0, 5.0], [0.0, 28.0, 17.0, 10.0, 5.5], [-60.0, -4.0, 20.0, 12.0, 2.5], [58.0, -4.0, 17.0, 10.0, 8.0], [0.0, -28.0, 18.0, 10.0, 7.0], [0.0, -60.0, 24.0, 12.0, 8.0], [0.0, -92.0, 22.0, 9.0, 10.2]];
+const FLATS: &[[f32; 5]] = &[[-30.0, 22.0, 25.0, 16.0, 3.4], [0.0, 84.0, 9.0, 12.0, 4.0], [56.0, 46.0, 17.0, 15.0, 4.2], [-22.0, -84.0, 24.0, 24.0, 9.5], [18.0, -43.0, 13.0, 12.0, 2.0], [-86.0, -4.0, 8.0, 12.0, 6.0], [-64.0, 60.0, 17.0, 14.0, 4.4], [50.0, 8.0, 13.0, 11.0, 4.0], [-66.0, -78.0, 13.0, 12.0, 6.5], [30.0, 66.0, 7.0, 8.0, 4.2], [84.0, -62.0, 14.0, 12.0, 4.6]];
+pub const SNOW_FLATS: &[[f32; 5]] = &[[0.0, 94.0, 12.0, 12.0, 4.0], [-28.0, 60.0, 21.0, 14.0, 4.5], [36.0, 62.0, 8.0, 9.0, 5.0], [0.0, 28.0, 17.0, 10.0, 5.5], [-60.0, -4.0, 20.0, 12.0, 2.5], [58.0, -4.0, 17.0, 10.0, 8.0], [0.0, -28.0, 18.0, 10.0, 7.0], [0.0, -60.0, 24.0, 12.0, 8.0], [0.0, -92.0, 22.0, 9.0, 10.2], [80.0, 44.0, 14.0, 11.0, 7.0]];
+pub const BOG_FLATS: &[[f32; 5]] = &[[0.0, 94.0, 11.0, 10.0, 1.5], [-26.0, 57.0, 19.0, 11.0, 1.3], [36.0, 60.0, 8.0, 8.0, 1.6], [0.0, 24.0, 16.0, 8.0, 0.95], [-60.0, -6.0, 16.0, 9.0, 1.2], [56.0, -6.0, 13.0, 9.0, 1.9], [0.0, -70.0, 21.0, 9.0, 0.9]];
+const BOG_ROADS: &[Line] = &[&[[0.0, 96.0], [-4.0, 76.0], [-14.0, 62.0], [-9.0, 46.0], [0.0, 26.0], [2.0, 4.0], [-3.0, -20.0], [0.0, -48.0], [0.0, -68.0]], &[[-14.0, 62.0], [10.0, 66.0], [34.0, 60.0]], &[[2.0, 4.0], [-22.0, 4.0], [-44.0, -4.0], [-58.0, -6.0]], &[[2.0, 4.0], [26.0, 6.0], [44.0, -2.0], [54.0, -4.0]]];
 type Line = &'static [[f32; 2]];
 const SNOW_ROADS: &[Line] = &[&[[0.0, 96.0], [-4.0, 76.0], [-14.0, 62.0], [-8.0, 46.0], [0.0, 28.0], [0.0, 4.0], [0.0, -14.0], [0.0, -44.0], [0.0, -90.0]], &[[-14.0, 62.0], [10.0, 66.0], [34.0, 62.0]], &[[0.0, 8.0], [-18.0, 2.0], [-42.0, -4.0]], &[[0.0, 8.0], [22.0, 4.0], [44.0, -4.0]]];
 const ROADS: &[Line] = &[&[[2.0, 88.0], [-3.0, 66.0], [-8.0, 48.0], [-22.0, 32.0], [-18.0, 14.0], [2.0, -2.0], [18.0, -10.0], [18.0, -31.0], [8.0, -52.0], [-14.0, -64.0], [-22.0, -80.0]], &[[-8.0, 48.0], [16.0, 54.0], [38.0, 48.0], [54.0, 46.0]], &[[-22.0, 32.0], [-36.0, 24.0], [-48.0, 18.0]]];
-const RIVER: Line = &[[-140.0, -66.0], [-92.0, -44.0], [-46.0, -30.0], [-6.0, -25.0], [18.0, -21.0], [46.0, -14.0], [86.0, -20.0], [140.0, -36.0]];
+const RIVER: Line = &[[-540.0, -170.0], [-420.0, -150.0], [-300.0, -116.0], [-200.0, -92.0], [-140.0, -66.0], [-92.0, -44.0], [-46.0, -30.0], [-6.0, -25.0], [18.0, -21.0], [46.0, -14.0], [86.0, -20.0], [140.0, -36.0], [210.0, -60.0], [300.0, -74.0], [420.0, -110.0], [540.0, -95.0]];
 /// Уступи міста: z, висота, сходи (x, півширина).
 pub const CITY_STEPS: &[(f32, f32, &[[f32; 2]])] = &[(-12.0, 2.1, &[[0.0, 5.0], [12.5, 1.9], [-27.0, 3.0]]), (-38.0, 2.1, &[[0.0, 5.0], [27.0, 3.0]])];
 
@@ -43,6 +62,32 @@ pub struct Terrain {
     hm: Vec<f32>,
     road: Vec<f32>,
     riv: Vec<f32>,
+    /// Край кожної клітинки та її відтінок.
+    zone: Vec<u8>,
+    tint: Vec<[f32; 4]>,
+    ground: Gd<ShaderMaterial>,
+}
+/// Краєвид: відтінок ґрунту із силою, розмах горбів, підйом.
+fn look(kind: &str) -> ([f32; 4], f32, f32) {
+    match kind {
+        "autumn" => ([0.34, 0.2, 0.06, 0.62], 1.1, 0.4),
+        "pine" | "taiga" => ([0.1, 0.14, 0.06, 0.5], 1.9, 3.0),
+        "flowers" => ([0.24, 0.34, 0.1, 0.45], 0.7, 0.0),
+        "burnt" => ([0.1, 0.09, 0.09, 0.85], 1.2, 0.3),
+        "stones" => ([0.32, 0.3, 0.27, 0.75], 2.1, 1.6),
+        "lake" => ([0.16, 0.26, 0.09, 0.4], 0.55, -0.4),
+        "birch" => ([0.3, 0.34, 0.1, 0.5], 1.0, 0.6),
+        "meadow" => ([0.32, 0.3, 0.12, 0.45], 0.6, 0.0),
+        "quarter" => ([0.2, 0.2, 0.22, 0.6], 0.35, 0.0),
+        "orchard" => ([0.13, 0.2, 0.09, 0.5], 0.6, 0.2),
+        "dead" => ([0.17, 0.15, 0.13, 0.7], 1.3, 0.6),
+        "ice" => ([0.36, 0.56, 0.7, 0.55], 0.35, -0.6),
+        "spring" => ([0.2, 0.27, 0.12, 0.92], 0.8, 0.0),
+        "shroom" => ([0.17, 0.12, 0.2, 0.6], 1.2, 0.5),
+        "reeds" => ([0.22, 0.22, 0.07, 0.5], 0.7, -0.25),
+        "moss" => ([0.08, 0.18, 0.05, 0.7], 1.5, 0.8),
+        _ => ([0.0, 0.0, 0.0, 0.0], 1.0, 0.0),
+    }
 }
 thread_local!(static CUR: RefCell<Option<Rc<Terrain>>> = const { RefCell::new(None) });
 /// Земля, на якій зараз стоїть гра.
@@ -58,7 +103,7 @@ pub fn on(x: f32, z: f32) -> Vector3 {
 }
 
 /// Відстань до найближчої з ліній для кожної клітинки (у межах `reach`).
-fn near(lines: &[Line], reach: i32) -> Vec<f32> {
+fn near(lines: &[&[[f32; 2]]], reach: i32) -> Vec<f32> {
     let mut out = vec![99.0; N * N];
     for l in lines {
         let mut c = Curve2D::new_gd();
@@ -92,10 +137,18 @@ fn noise(seed: i32, freq: f32, oct: i32) -> impl Fn(f32, f32) -> f32 {
 impl Terrain {
     /// Рахує висоти, додає поверхню й тіло для зіткнень у `root` і робить цю землю поточною.
     pub fn build(land: Land, root: &mut Gd<Node3D>) -> Rc<Terrain> {
-        let mut t = Terrain { land, hm: vec![0.0; N * N], road: vec![99.0; N * N], riv: vec![99.0; N * N] };
+        let def = &crate::db::db().lands[land.id()];
+        let nt = crate::art::noise_tex(512, 0.02, 5, None);
+        let mut m = shader("ground");
+        m.set_shader_parameter("noise", &nt.to_variant());
+        m.set_shader_parameter("paved", &(if matches!(land, Land::City | Land::Crypt) { 1.0 } else { 0.0 }).to_variant());
+        m.set_shader_parameter("bog", &(if land == Land::Bog { 1.0 } else { 0.0 }).to_variant());
+        m.set_shader_parameter("snow", &(if land == Land::Snow { 1.0 } else { 0.0 }).to_variant());
+        let mut t = Terrain { land, hm: vec![0.0; N * N], road: vec![99.0; N * N], riv: vec![99.0; N * N], zone: vec![0; N * N], tint: vec![[0.0; 4]; N * N], ground: m };
         let (n1, n2) = match land {
             Land::Home => (noise(7, 0.011, 3), noise(21, 0.06, 2)),
             Land::Snow => (noise(19, 0.012, 4), noise(5, 0.07, 5)),
+            Land::Bog => (noise(41, 0.02, 3), noise(8, 0.08, 3)),
             _ => (noise(19, 0.014, 5), noise(5, 0.07, 5)),
         };
         match land {
@@ -103,31 +156,119 @@ impl Terrain {
                 t.road = near(ROADS, 12);
                 t.riv = near(&[RIVER], 26);
             }
+            Land::City => t.road = near(&crate::db::db().lands["city"].roads.iter().map(|l| l.as_slice()).collect::<Vec<_>>(), 12),
             Land::Snow => t.road = near(SNOW_ROADS, 12),
+            Land::Bog => t.road = near(BOG_ROADS, 12),
             _ => {}
         }
+        let far: Vec<Vec<[f32; 2]>> = def.roads.clone();
+        let far_road = if far.is_empty() { vec![] } else { near(&far.iter().map(|l| l.as_slice()).collect::<Vec<_>>(), 12) };
+        if land != Land::City && !far_road.is_empty() {
+            for (a, b) in t.road.iter_mut().zip(&far_road) {
+                *a = a.min(*b);
+            }
+        }
+        let zones: Vec<_> = def.zones.iter().map(|z| (z.x, z.z, z.r, look(&z.kind))).collect();
+        let warp = noise(77, 0.013, 2);
         for z in 0..N {
             for x in 0..N {
                 let (wx, wz) = ((x as i32 - H) as f32, (z as i32 - H) as f32);
                 let i = z * N + x;
                 let fine = n2(wx, wz);
-                t.hm[i] = match land {
-                    Land::Home => t.home(wx, wz, i, fine, &n1),
-                    Land::Snow => t.snow(wx, wz, i, fine, &n1),
-                    Land::City => t.city(wx, wz, i, fine, &n1),
+                // краї перетікають один в один: вага спадає з відстанню
+                let (mut amp, mut lift) = (1.0, 0.0);
+                if zones.len() > 1 && wx.abs().max(wz.abs()) > 105.0 {
+                    let (px, pz) = (wx + warp(wx, wz) * 55.0, wz + warp(wz + 900.0, wx) * 55.0);
+                    let (mut sum, mut best) = (0.0, (0.0, 0));
+                    let mut c = [0.0f32; 4];
+                    (amp, lift) = (0.0, 0.0);
+                    for (k, q) in zones.iter().enumerate() {
+                        let d = ((px - q.0).powi(2) + (pz - q.1).powi(2)) / (q.2 * q.2) + 0.02;
+                        let w = 1.0 / (d * d * d);
+                        sum += w;
+                        if w > best.0 {
+                            best = (w, k);
+                        }
+                        amp += q.3.1 * w;
+                        lift += q.3.2 * w;
+                        for e in 0..3 {
+                            c[e] += q.3.0[e] * q.3.0[3] * w;
+                        }
+                        c[3] += q.3.0[3] * w;
+                    }
+                    amp /= sum;
+                    lift /= sum;
+                    let a = c[3].max(0.0001);
+                    t.tint[i] = [c[0] / a, c[1] / a, c[2] / a, c[3] / sum];
+                    t.zone[i] = best.1 as u8;
+                }
+                let n1z = |x: f32, z: f32| n1(x, z) * amp;
+                let h = match land {
+                    Land::Home => t.home(wx, wz, i, fine, &n1z),
+                    Land::Snow => t.snow(wx, wz, i, fine, &n1z),
+                    Land::Bog => t.bog(wx, wz, i, fine, &n1z),
+                    Land::City => t.city(wx, wz, i, fine, &n1z),
                     Land::Crypt => t.crypt(wx, wz, i),
                 };
+                t.hm[i] = h + lift * ss(105.0, 150.0, wx.abs().max(wz.abs()));
+            }
+        }
+        // майданчики й озера далеких теренів
+        let mut patch = |x: f32, z: f32, r: f32, f: &mut dyn FnMut(&mut Terrain, usize, f32, f32)| {
+            let lim = |v: f32| (v as i32 + H).clamp(0, N as i32 - 1) as usize;
+            for j in lim(z - r)..=lim(z + r) {
+                for i in lim(x - r)..=lim(x + r) {
+                    let (wx, wz) = ((i as i32 - H) as f32, (j as i32 - H) as f32);
+                    f(&mut t, j * N + i, dist2(wx, wz, x, z), n2(wx, wz));
+                }
+            }
+        };
+        for f in &def.flats {
+            patch(f[0], f[1], f[2] + f[3], &mut |t, i, d, fine| {
+                let k = ss(f[2] + f[3], f[2] * 0.85, d);
+                t.hm[i] = lerp(t.hm[i], f[4] + fine * 0.25, k);
+            });
+        }
+        for l in &def.lakes {
+            patch(l[0], l[1], l[2] + 14.0, &mut |t, i, d, fine| {
+                let e = d + fine * 4.0;
+                if land == Land::Snow {
+                    // замерзле: рівна крига
+                    t.hm[i] = lerp(t.hm[i], 3.0, ss(l[2] + 12.0, l[2] * 0.9, d));
+                    t.riv[i] = t.riv[i].min(e - l[2] + 7.0);
+                } else {
+                    t.hm[i] = lerp(t.hm[i], 0.7, ss(l[2] + 14.0, l[2] + 3.0, d));
+                    t.hm[i] = lerp(t.hm[i], -2.4, ss(l[2] + 1.0, l[2] * 0.55, e));
+                    t.riv[i] = t.riv[i].min(e - l[2] + 6.0);
+                }
+            });
+        }
+        // знахідки, скрині й камені не стоять у воді
+        if matches!(land, Land::Home | Land::Bog) {
+            let spots = def.finds.iter().map(|q| (q.x, q.z)).chain(def.boxes.iter().map(|q| (q.x, q.z))).chain(def.stones.iter().map(|q| (q.x, q.z)));
+            for (x, z) in spots {
+                patch(x, z, 5.0, &mut |t, i, d, fine| {
+                    let h = t.hm[i];
+                    t.hm[i] = lerp(h, h.max(0.4 + fine * 0.1), ss(5.0, 2.2, d));
+                });
+            }
+        }
+        // дороги далеких теренів: згладжені й сухі, через річку — насип
+        for (i, d) in far_road.iter().enumerate() {
+            if *d < 6.0 && matches!(land, Land::Home | Land::Bog) {
+                let low = if land == Land::Home { 0.55 } else { 0.6 };
+                t.hm[i] = lerp(t.hm[i], t.hm[i].max(low), ss(6.0, 2.8, *d));
             }
         }
         let t = Rc::new(t);
         CUR.with(|c| *c.borrow_mut() = Some(t.clone()));
-        t.surface(root);
+        t.solid(root);
         t
     }
 
     fn home(&self, wx: f32, wz: f32, i: usize, fine: f32, n1: &impl Fn(f32, f32) -> f32) -> f32 {
         let mut h = (4.2 + n1(wx, wz) * 7.0 + fine * 0.9).max(1.0 + fine * 0.3);
-        let r = ss(98.0, 128.0, wx.abs().max(wz.abs()) + n1(wx * 2.0, wz * 2.0) * 10.0);
+        let r = ss(462.0, 508.0, wx.abs().max(wz.abs()) + n1(wx * 2.0, wz * 2.0) * 10.0);
         h += r * 30.0 + r * fine * 14.0;
         for f in FLATS {
             h = lerp(h, f[4] + fine * 0.35, ss(f[2] + f[3], f[2] * 0.8, dist2(wx, wz, f[0], f[1])));
@@ -146,9 +287,9 @@ impl Terrain {
     }
     fn snow(&mut self, wx: f32, wz: f32, i: usize, fine: f32, n1: &impl Fn(f32, f32) -> f32) -> f32 {
         let mut h = (6.0 + n1(wx, wz) * 13.0 + fine).max(1.8 + fine * 0.4);
-        h += ss(100.0, 124.0, wx.abs().max(wz.abs()) + n1(wx * 2.0, wz * 2.0) * 8.0) * 34.0 * (1.0 + fine);
+        h += ss(462.0, 506.0, wx.abs().max(wz.abs()) + n1(wx * 2.0, wz * 2.0) * 8.0) * 34.0 * (1.0 + fine);
         if wx.abs() > 24.0 && wz < -40.0 {
-            h += ss(24.0, 40.0, wx.abs()) * 9.0;
+            h += ss(24.0, 40.0, wx.abs()) * ss(96.0, 62.0, wx.abs()) * ss(-150.0, -118.0, wz) * 9.0;
         }
         for f in SNOW_FLATS {
             h = lerp(h, f[4] + fine * 0.22, ss(f[2] + f[3], f[2] * 0.85, dist2(wx, wz, f[0], f[1])));
@@ -160,15 +301,28 @@ impl Terrain {
         self.riv[i] = dist2(wx, wz, -60.0, -4.0) - 9.0 + fine * 2.0;
         h - 0.12 * ss(2.6, 0.8, self.road[i])
     }
+    /// Низовина з калюжами: суходіл ледь вищий за воду, стежки сухі завжди.
+    fn bog(&mut self, wx: f32, wz: f32, i: usize, fine: f32, n1: &impl Fn(f32, f32) -> f32) -> f32 {
+        let mut h = (0.75 + n1(wx, wz) * 4.6 + fine * 0.5).clamp(-1.6, 3.2);
+        h += ss(462.0, 508.0, wx.abs().max(wz.abs()) + n1(wx * 2.0, wz * 2.0) * 9.0) * 24.0 * (1.0 + fine * 0.6);
+        for f in BOG_FLATS {
+            h = lerp(h, f[4] + fine * 0.2, ss(f[2] + f[3], f[2] * 0.85, dist2(wx, wz, f[0], f[1])));
+        }
+        h = lerp(h, h.max(0.62 + fine * 0.1), ss(6.0, 2.6, self.road[i]));
+        // мул по берегах
+        self.riv[i] = 6.0 + h * 5.0;
+        h - 0.08 * ss(2.4, 0.8, self.road[i])
+    }
     fn city(&mut self, wx: f32, wz: f32, i: usize, fine: f32, n1: &impl Fn(f32, f32) -> f32) -> f32 {
         let mut h = 3.0 + fine * 0.12;
         for (z, up, stairs) in CITY_STEPS {
             let w = stairs.iter().map(|c| ss(c[1] + 0.7, c[1] - 0.3, (wx - c[0]).abs())).fold(0.0, f32::max);
-            let hw = lerp(0.55, 3.8, w);
+            // за мурами уступ стає пологим схилом
+            let hw = lerp(lerp(0.55, 3.8, w), 16.0, ss(60.0, 74.0, wx.abs()));
             h += up * ((z + hw - wz) / (2.0 * hw)).clamp(0.0, 1.0);
         }
         let d = (wx.abs() * 1.25).max(wz.abs()) + n1(wx, wz) * 14.0;
-        h += ss(86.0, 116.0, d) * 28.0 + ss(80.0, 100.0, d) * fine * 5.0;
+        h += ss(76.0, 120.0, d) * (n1(wx * 0.8, wz * 0.8) * 9.0 + fine * 0.8) + ss(462.0, 508.0, wx.abs().max(wz.abs()) + fine * 6.0) * 30.0;
         let mut st = wx.abs() - 5.0;
         if wz < -46.0 {
             st = st.min(v2(wx, wz + 58.0).length() - 17.0);
@@ -176,10 +330,10 @@ impl Terrain {
         if wx.abs() < 44.0 {
             st = st.min((wz - 28.0).abs() - 3.5).min((wz + 24.0).abs() - 4.0);
         }
-        if wz > 82.0 {
+        if wz > 82.0 || wz < -100.0 || wx.abs() > 62.0 {
             st = 9.0;
         }
-        self.road[i] = (st + 1.6 + fine * 0.8).clamp(0.0, 99.0);
+        self.road[i] = (st + 1.6 + fine * 0.8).clamp(0.0, 99.0).min(self.road[i]);
         h
     }
     fn crypt(&mut self, wx: f32, wz: f32, i: usize) -> f32 {
@@ -220,55 +374,71 @@ impl Terrain {
         if self.land != Land::Home {
             return 0.0;
         }
+        if x.abs().max(z.abs()) > 105.0 {
+            return if self.zone(x, z) == "burnt" { 0.45 } else { 0.0 };
+        }
         ss(52.0, 26.0, dist2(x, z, -22.0, -84.0)).max(ss(17.0, 8.0, dist2(x, z, 56.0, 46.0)) * 0.85).max(ss(14.0, 5.0, dist2(x, z, 18.0, -43.0)) * 0.7)
     }
     /// Чи не можна сюди ступити: глибока вода або прірва.
     pub fn blocked(&self, from: Vector3, to: Vector3) -> bool {
         match self.land {
-            Land::Home => from.y < 1.2 && self.height(to.x, to.z) < WATER - 0.55,
+            Land::Home | Land::Bog => from.y < 1.2 && self.height(to.x, to.z) < WATER - 0.55,
             Land::Crypt => self.height(to.x, to.z) < -1.5,
             _ => false,
         }
     }
 
-    fn surface(&self, root: &mut Gd<Node3D>) {
-        let nt = crate::art::noise_tex(512, 0.02, 5, None);
-        let mut m = shader("ground");
-        m.set_shader_parameter("noise", &nt.to_variant());
-        m.set_shader_parameter("paved", &(if matches!(self.land, Land::City | Land::Crypt) { 1.0 } else { 0.0 }).to_variant());
-        m.set_shader_parameter("snow", &(if self.land == Land::Snow { 1.0 } else { 0.0 }).to_variant());
-        const C: usize = 32;
-        for chunk in 0..64 {
-            let (cx, cz) = (chunk % 8, chunk / 8);
-            let (mut v, mut nn, mut col, mut idx) = (vec![], vec![], vec![], vec![]);
-            for z in 0..=C {
-                for x in 0..=C {
-                    let i = (cz * C + z) * N + cx * C + x;
-                    let (wx, wz) = (((cx * C + x) as i32 - H) as f32, ((cz * C + z) as i32 - H) as f32);
-                    v.push(v3(wx, self.hm[i], wz));
-                    nn.push(self.normal(wx, wz));
-                    let dry = if self.land == Land::Home { ss(30.0, 14.0, dist2(wx, wz, -30.0, 22.0)) * 0.35 } else { 0.45 };
-                    col.push(rgba(ss(3.0, 1.2, self.road[i]), self.ash(wx, wz), ss(9.5, 6.0, self.riv[i]), dry));
-                }
+    /// Край, у якому лежить точка.
+    pub fn zone(&self, x: f32, z: f32) -> &'static str {
+        let c = |v: f32| (v.round() as i32 + H).clamp(0, N as i32 - 1) as usize;
+        let def = &crate::db::db().lands[self.land.id()];
+        def.zones.get(self.zone[c(z) * N + c(x)] as usize).map_or("base", |q| q.kind.s())
+    }
+    /// Клаптик поверхні: `step` 1 — докладний, 4 — для далини, зі спідницею по краях.
+    pub fn chunk(&self, cx: usize, cz: usize, step: usize) -> Gd<MeshInstance3D> {
+        let k = C / step;
+        let (mut v, mut nn, mut col, mut uv, mut uv2, mut idx) = (vec![], vec![], vec![], vec![], vec![], vec![]);
+        for z in 0..=k {
+            for x in 0..=k {
+                let i = (cz * C + z * step) * N + cx * C + x * step;
+                let (wx, wz) = (((cx * C + x * step) as i32 - H) as f32, ((cz * C + z * step) as i32 - H) as f32);
+                let rim = step > 1 && (x == 0 || z == 0 || x == k || z == k);
+                v.push(v3(wx, self.hm[i] - if rim { 1.2 } else { 0.0 }, wz));
+                nn.push(self.normal(wx, wz));
+                let dry = if self.land == Land::Home { ss(30.0, 14.0, dist2(wx, wz, -30.0, 22.0)) * 0.35 } else { 0.45 };
+                col.push(rgba(ss(3.0, 1.2, self.road[i]), self.ash(wx, wz), ss(9.5, 6.0, self.riv[i]), dry));
+                let t = self.tint[i];
+                uv.push(v2(t[0], t[1]));
+                uv2.push(v2(t[2], t[3]));
             }
-            for z in 0..C {
-                for x in 0..C {
-                    let a = (z * (C + 1) + x) as i32;
-                    let c = C as i32;
-                    idx.extend([a, a + 1, a + c + 1, a + 1, a + c + 2, a + c + 1]);
-                }
-            }
-            let mut arr = VarArray::new();
-            arr.resize(mesh::ArrayType::MAX.ord() as usize, &Variant::nil());
-            arr.set(mesh::ArrayType::VERTEX.ord() as usize, &PackedVector3Array::from(v).to_variant());
-            arr.set(mesh::ArrayType::NORMAL.ord() as usize, &PackedVector3Array::from(nn).to_variant());
-            arr.set(mesh::ArrayType::COLOR.ord() as usize, &PackedColorArray::from(col).to_variant());
-            arr.set(mesh::ArrayType::INDEX.ord() as usize, &PackedInt32Array::from(idx).to_variant());
-            let mut am = ArrayMesh::new_gd();
-            am.add_surface_from_arrays(PrimitiveType::TRIANGLES, &arr);
-            am.surface_set_material(0, &m);
-            root.add_child(&mi(&am));
         }
+        for z in 0..k {
+            for x in 0..k {
+                let a = (z * (k + 1) + x) as i32;
+                let c = k as i32;
+                idx.extend([a, a + 1, a + c + 1, a + 1, a + c + 2, a + c + 1]);
+            }
+        }
+        use mesh::ArrayType as T;
+        let mut arr = VarArray::new();
+        arr.resize(T::MAX.ord() as usize, &Variant::nil());
+        arr.set(T::VERTEX.ord() as usize, &PackedVector3Array::from(v).to_variant());
+        arr.set(T::NORMAL.ord() as usize, &PackedVector3Array::from(nn).to_variant());
+        arr.set(T::COLOR.ord() as usize, &PackedColorArray::from(col).to_variant());
+        arr.set(T::TEX_UV.ord() as usize, &PackedVector2Array::from(uv).to_variant());
+        arr.set(T::TEX_UV2.ord() as usize, &PackedVector2Array::from(uv2).to_variant());
+        arr.set(T::INDEX.ord() as usize, &PackedInt32Array::from(idx).to_variant());
+        let mut am = ArrayMesh::new_gd();
+        am.add_surface_from_arrays(PrimitiveType::TRIANGLES, &arr);
+        am.surface_set_material(0, &self.ground);
+        mi(&am)
+    }
+    /// Середина клаптика.
+    pub fn middle(cx: usize, cz: usize) -> (f32, f32) {
+        (((cx * C + C / 2) as i32 - H) as f32, ((cz * C + C / 2) as i32 - H) as f32)
+    }
+    /// Тіло для зіткнень і вода.
+    fn solid(&self, root: &mut Gd<Node3D>) {
         let mut sh = HeightMapShape3D::new_gd();
         sh.set_map_width(N as i32);
         sh.set_map_depth(N as i32);
@@ -278,14 +448,16 @@ impl Terrain {
         cs.set_shape(&sh);
         b.add_child(&cs);
         root.add_child(&b);
-        if self.land == Land::Home {
+        if matches!(self.land, Land::Home | Land::Bog) {
             let mut p = PlaneMesh::new_gd();
-            p.set_size(v2(256.0, 90.0));
-            p.set_subdivide_width(1);
+            p.set_size(v2(1060.0, 1060.0));
+            p.set_subdivide_width(7);
+            p.set_subdivide_depth(7);
             let mut w = shader("water");
-            w.set_shader_parameter("noise", &nt.to_variant());
+            w.set_shader_parameter("noise", &self.ground.get_shader_parameter("noise"));
+            w.set_shader_parameter("bog", &(if self.land == Land::Bog { 1.0 } else { 0.0 }).to_variant());
             p.set_material(&w);
-            let mut i = mi_at(&p, v3(0.0, WATER, -40.0));
+            let mut i = mi_at(&p, v3(0.0, WATER, 0.0));
             no_shadow(&mut i);
             root.add_child(&i);
         }
@@ -293,21 +465,27 @@ impl Terrain {
 
     /// Карта землі, намальована з рельєфу й перешкод.
     pub fn map(&self, blockers: &[[f32; 3]]) -> Gd<Texture2D> {
-        const S: i32 = 236;
+        const S: i32 = 512;
         let mut im = Image::create(S, S, false, image::Format::RGB8).unwrap();
         for j in 0..S {
             for i in 0..S {
-                let (x, z) = (i as f32 - 118.0, j as f32 - 118.0);
+                let (x, z) = ((i as f32 + 0.5) * 2.0 - 512.0, (j as f32 + 0.5) * 2.0 - 512.0);
                 let h = self.height(x, z);
                 let hi = ss(12.0, 26.0, h) as f64;
                 let mut c = match self.land {
                     Land::Snow => rgb(0.8, 0.84, 0.88).lerp(rgb(0.52, 0.58, 0.68), hi),
+                    Land::Bog => rgb(0.38, 0.42, 0.26).lerp(rgb(0.27, 0.32, 0.2), ss(3.0, 14.0, h) as f64),
                     Land::Home => rgb(0.56, 0.53, 0.34).lerp(rgb(0.42, 0.43, 0.27), (h / 10.0).clamp(0.0, 1.0) as f64).lerp(rgb(0.62, 0.57, 0.48), ss(12.0, 22.0, h) as f64),
                     _ => rgb(0.36, 0.4, 0.45).lerp(rgb(0.24, 0.27, 0.33), ss(12.0, 24.0, h) as f64),
                 };
+                // відтінок краю
+                let k = ((z as i32 + H) as usize * N + (x as i32 + H) as usize).min(N * N - 1);
+                let t = self.tint[k];
+                let soft = if self.land == Land::Snow { 0.35 } else { 0.75 };
+                c = c.lerp(rgb(t[0] * 1.5 + 0.08, t[1] * 1.5 + 0.08, t[2] * 1.5 + 0.08), (t[3] * soft) as f64);
                 c = c.lerp(rgb(0.32, 0.29, 0.27), (self.ash(x, z) * 0.75) as f64);
                 c = times(c, (1.0 + (self.height(x - 1.5, z - 1.5) - self.height(x + 1.5, z + 1.5)) * -0.13).clamp(0.62, 1.35));
-                if self.road(x, z) < 1.7 {
+                if self.road(x, z) < 2.0 {
                     c = rgb(0.83, 0.72, 0.5);
                 }
                 if h < WATER {
@@ -324,15 +502,14 @@ impl Terrain {
             }
         };
         for b in blockers {
-            let (px, pz) = ((b[0] + 118.0) as i32, (b[1] + 118.0) as i32);
+            let (px, pz) = (((b[0] + 512.0) * 0.5) as i32, ((b[1] + 512.0) * 0.5) as i32);
             if b[2] == 0.7 {
-                (0..9).for_each(|k| dot(px + k % 3 - 1, pz + k / 3 - 1, rgb(0.55, 0.24, 0.16)));
+                (0..2).for_each(|k| dot(px + k, pz, rgb(0.55, 0.24, 0.16)));
             } else if b[2] == 0.38 && (b[0] * 7.0) as i32 % 2 == 0 {
                 dot(px, pz, rgb(0.22, 0.29, 0.16));
-                dot(px, pz - 1, rgb(0.27, 0.35, 0.2));
             }
         }
-        im.resize_ex(944, 944).interpolation(image::Interpolation::CUBIC).done();
+        im.resize_ex(1024, 1024).interpolation(image::Interpolation::CUBIC).done();
         ImageTexture::create_from_image(&im).unwrap().upcast()
     }
 }

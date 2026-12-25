@@ -11,7 +11,6 @@ use std::ops::Deref;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Найбільше воїнів в одному загоні.
 pub const MAX_STACK: i32 = 10;
-pub const HERO: &str = "Ярина Гарт";
 
 /// Короткий ідентифікатор: копіюється, як число, а порівнюється, як рядок.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -125,6 +124,10 @@ pub struct Look {
     pub right: Option<Held>,
     pub left: Option<Held>,
     pub scale: Option<f32>,
+    /// Кольори частин моделі, що прийшла без власних.
+    pub paint: Vec<[f32; 4]>,
+    /// Висота над землею для крилатих.
+    pub lift: f32,
     pub ash: bool,
     pub fog: bool,
     pub frost: bool,
@@ -182,6 +185,20 @@ pub struct Unit {
     pub hero: bool,
     #[serde(default)]
     pub ghost: bool,
+    /// Особливості: pierce, swift, fly, poison, leech, daze, hunter, calm, shield.
+    #[serde(default)]
+    pub tags: Vec<Id>,
+    /// Висота прапорця над загоном; без неї рахується за виглядом.
+    #[serde(default)]
+    pub tall: Option<f32>,
+}
+impl Unit {
+    pub fn is(&self, t: &str) -> bool {
+        self.tags.iter().any(|x| *x == *t)
+    }
+    pub fn height(&self) -> f32 {
+        self.tall.unwrap_or(2.0 * self.looks[0].size())
+    }
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -191,6 +208,7 @@ pub enum Kind {
     Own,
     Enemy,
     Ally,
+    Cell,
     Passive,
 }
 
@@ -219,6 +237,9 @@ pub struct Spell {
     pub target: Kind,
     pub cost: [i32; 3],
     pub power: [i32; 3],
+    pub icon: Id,
+    /// Ціна сувою в крамниці.
+    pub price: i32,
     /// Опис, де `%d` — сила закляття.
     pub text: String,
 }
@@ -230,13 +251,80 @@ pub struct Path {
     pub col: Color,
 }
 
+/// Гілка дерева вмінь: `pool` каже, чиї очки вона бере — війська чи героїні.
 #[derive(Deserialize, Debug)]
-pub struct Talent {
-    pub path: Id,
-    pub ring: i32,
+pub struct Branch {
+    pub name: String,
+    pub icon: Id,
+    #[serde(deserialize_with = "color")]
+    pub col: Color,
+    pub pool: Id,
+}
+#[derive(Deserialize, Debug)]
+pub struct Skill {
+    pub b: usize,
+    /// Стовпчик і рядок у гілці.
+    pub p: [i32; 2],
     pub icon: Id,
     pub name: String,
+    /// Опис, де `%` — значення рангу, а `%%` — знак відсотка.
     pub text: String,
+    /// Значення для кожного рангу.
+    pub vals: Vec<i32>,
+    pub req: Vec<(Id, usize)>,
+    /// Показник, до якого вміння просто додає значення.
+    #[serde(default)]
+    pub stat: Option<Id>,
+    /// Вміння лише цієї героїні.
+    #[serde(default)]
+    pub hero: Option<Id>,
+    /// Бойова дія, яку відкриває вміння.
+    #[serde(default)]
+    pub abil: Option<Id>,
+}
+impl Skill {
+    pub fn tell(&self, rank: usize) -> String {
+        let v = self.vals[rank.clamp(1, self.vals.len()) - 1].to_string();
+        self.text.replace("%%%", "\u{1}%%").replace("%%", "\u{2}").replace('%', &v).replace('\u{1}', &v).replace('\u{2}', "%")
+    }
+}
+/// Героїня на вибір.
+#[derive(Deserialize, Debug)]
+pub struct HeroDef {
+    pub name: String,
+    pub last: String,
+    /// Основа для відмінків: «Ярин» + «а», «и», «у», «о».
+    pub stem: String,
+    pub title: String,
+    pub bio: String,
+    pub act: Id,
+    pub perk: String,
+    pub stats: Map<i32>,
+    /// Прибавка до пострілів війська у відсотках.
+    #[serde(default)]
+    pub shot: i32,
+    pub hair: Id,
+    #[serde(deserialize_with = "color")]
+    pub hair_col: Color,
+    #[serde(deserialize_with = "color")]
+    pub tint: Color,
+    pub army: Vec<(Id, i32)>,
+    pub eq: String,
+    pub spells: Map<i32>,
+}
+/// Вишкіл героїні.
+#[derive(Deserialize, Debug)]
+pub struct ClassDef {
+    pub name: String,
+    pub icon: Id,
+    pub text: String,
+    pub stats: Map<i32>,
+    #[serde(default)]
+    pub hpoints: i32,
+    #[serde(default)]
+    pub spell: Option<Id>,
+    #[serde(default)]
+    pub army: Option<(Id, i32)>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -259,6 +347,9 @@ pub struct BattleDef {
     pub drill: bool,
     #[serde(default)]
     pub night: bool,
+    /// Вороги повертаються сюди згодом.
+    #[serde(default)]
+    pub again: bool,
     #[serde(default)]
     pub loot: Option<Id>,
     /// Еліпси поля: центр і радіуси в клітинках.
@@ -371,6 +462,38 @@ pub struct LandDef {
     pub stones: Vec<Stone>,
     pub finds: Vec<Find>,
     pub boxes: Vec<ChestDef>,
+    /// Рівні майданчики далеких теренів: x, z, радіус, спад, висота.
+    pub flats: Vec<[f32; 5]>,
+    pub roads: Vec<Vec<[f32; 2]>>,
+    pub lakes: Vec<[f32; 3]>,
+    pub zones: Vec<Zone>,
+    pub pois: Vec<Poi>,
+    pub camps: Vec<Mark>,
+}
+/// Край землі зі своїм краєвидом.
+#[derive(Deserialize, Debug)]
+pub struct Zone {
+    pub x: f32,
+    pub z: f32,
+    pub r: f32,
+    pub kind: Id,
+}
+/// Оселя, святилище, криниця або просто цікаве місце.
+#[derive(Deserialize, Debug)]
+pub struct Poi {
+    pub kind: Id,
+    pub x: f32,
+    pub z: f32,
+    pub yaw: f32,
+    pub name: String,
+    pub text: String,
+    pub key: String,
+}
+#[derive(Deserialize, Debug)]
+pub struct Mark {
+    pub x: f32,
+    pub z: f32,
+    pub yaw: f32,
 }
 
 #[derive(Deserialize)]
@@ -380,13 +503,19 @@ pub struct Units {
     pub recruits: Vec<Id>,
     pub recruits_city: Vec<Id>,
     pub recruits_snow: Vec<Id>,
+    pub recruits_bog: Vec<Id>,
     pub recruits_camp: Vec<Id>,
 }
 #[derive(Deserialize)]
 pub struct Magic {
     pub spells: Map<Spell>,
     pub paths: Map<Path>,
-    pub talents: Map<Talent>,
+    pub branches: Vec<Branch>,
+    pub skills: Map<Skill>,
+    /// Бойові дії героїні.
+    pub acts: Map<Abil>,
+    pub heroes: Map<HeroDef>,
+    pub classes: Map<ClassDef>,
 }
 #[derive(Deserialize)]
 struct Battles {
@@ -405,6 +534,55 @@ pub struct Items {
 struct WorldData {
     lands: Map<LandDef>,
     notes: Vec<(String, String)>,
+    side: Vec<Side>,
+}
+/// Побічне завдання: хто дає, що знайти, чим закінчити.
+#[derive(Deserialize, Debug)]
+pub struct Side {
+    pub id: Id,
+    pub land: Id,
+    pub name: String,
+    pub who: String,
+    /// Тіло|зачіска|колір волосся|відтінок одягу.
+    pub look: String,
+    pub x: f32,
+    pub z: f32,
+    pub yaw: f32,
+    pub anim: String,
+    pub intro: Vec<String>,
+    pub ask: String,
+    pub goal: String,
+    pub spots: Vec<Spot>,
+    #[serde(default)]
+    pub battle: Option<Id>,
+    pub done: String,
+    pub choices: Vec<Choice>,
+}
+#[derive(Deserialize, Debug)]
+pub struct Spot {
+    pub x: f32,
+    pub z: f32,
+    pub label: String,
+    pub text: String,
+    pub look: Id,
+}
+#[derive(Deserialize, Debug)]
+pub struct Choice {
+    pub label: String,
+    pub text: String,
+    pub gold: i32,
+    pub xp: i32,
+    pub path: Id,
+    #[serde(default)]
+    pub stat: Map<i32>,
+    #[serde(default)]
+    pub item: Option<Id>,
+    #[serde(default)]
+    pub spell: Option<Id>,
+    #[serde(default)]
+    pub units: Option<(Id, i32)>,
+    #[serde(default)]
+    pub hp: i32,
 }
 
 pub struct Db {
@@ -414,9 +592,11 @@ pub struct Db {
     pub i: Items,
     pub lands: Map<LandDef>,
     pub notes: Vec<(String, String)>,
+    pub side: Vec<Side>,
 }
 
 thread_local! {
+    static RANKED: RefCell<std::collections::HashMap<(Id, i32), &'static Unit>> = RefCell::new(Default::default());
     static DB: &'static Db = Box::leak(Box::new(load()));
     static HERO_UNIT: Cell<Option<&'static Unit>> = const { Cell::new(None) };
 }
@@ -431,7 +611,7 @@ fn load() -> Db {
     }
     let b: Battles = p("battles", include_str!("../data/battles.json"));
     let w: WorldData = p("world", include_str!("../data/world.json"));
-    Db { u, m: p("magic", include_str!("../data/magic.json")), battles: b.battles, i: p("items", include_str!("../data/items.json")), lands: w.lands, notes: w.notes }
+    Db { u, m: p("magic", include_str!("../data/magic.json")), battles: b.battles, i: p("items", include_str!("../data/items.json")), lands: w.lands, notes: w.notes, side: w.side }
 }
 
 pub fn db() -> &'static Db {
@@ -446,6 +626,30 @@ pub fn unit(id: &str) -> &'static Unit {
         return h;
     }
     db().u.units.get(id).unwrap_or_else(|| panic!("немає загону {id}"))
+}
+/// Звання загону за досвідом.
+pub const RANKS: [(&str, i32); 4] = [("Новобранці", 0), ("Загартовані", 60), ("Ветерани", 200), ("Гвардія", 500)];
+pub fn rank(xp: i32) -> i32 {
+    RANKS.iter().rposition(|r| xp >= r.1).unwrap_or(0) as i32
+}
+/// Картка загону зі званням: кожне додає 8% здоров'я, 6% шкоди, атаку й захист; гвардія ще й ходить далі.
+pub fn ranked(id: Id, rank: i32) -> &'static Unit {
+    let base = unit(&id);
+    if rank <= 0 || id == "hero" {
+        return base;
+    }
+    RANKED.with(|m| {
+        *m.borrow_mut().entry((id, rank)).or_insert_with(|| {
+            let mut u = base.clone();
+            let up = |v: i32, k: f32| (v as f32 * (1.0 + k * rank as f32)).round() as i32;
+            u.hp = up(u.hp, 0.08);
+            u.dmg = u.dmg.map(|d| up(d, 0.06));
+            u.atk += rank;
+            u.def += rank;
+            u.spd += (rank >= 3) as i32;
+            Box::leak(Box::new(u))
+        })
+    })
 }
 pub fn set_hero(u: Unit) {
     HERO_UNIT.set(Some(Box::leak(Box::new(u))));
@@ -466,14 +670,16 @@ pub fn rarity(id: &str) -> &'static Rarity {
     &db().i.rarity[item(id).rar]
 }
 
-pub fn stat_text(st: &Map<i32>) -> String {
+pub fn stat_text<'a>(st: impl IntoIterator<Item = (&'a Id, &'a i32)>) -> String {
     let n = &db().i.stat_names;
-    st.iter().map(|(k, v)| format!("{} +{}{}", n[k], v, if *k == "ride" || *k == "spoils" { "%" } else { "" })).collect::<Vec<_>>().join(", ")
+    st.into_iter().map(|(k, v)| format!("{} +{}{}", n[k], v, if *k == "ride" || *k == "spoils" { "%" } else { "" })).collect::<Vec<_>>().join(", ")
 }
 
 /// Груба сила загону: для порівняння армій і рішень суперника.
 pub fn power(id: &str, n: i32) -> f32 {
-    let u = unit(id);
+    might(unit(id), n)
+}
+pub fn might(u: &Unit, n: i32) -> f32 {
     let d = (u.dmg[0] + u.dmg[1]) as f32 * 0.5;
     let k = if u.shots > 0 { 1.25 } else { 1.0 };
     n as f32 * (u.hp as f32 * d * (1.0 + 0.05 * u.atk as f32) * (1.0 + 0.05 * u.def as f32)).sqrt() * k

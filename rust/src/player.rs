@@ -229,7 +229,7 @@ impl Player {
         let v = self.body.get_velocity();
         let mut hv = v3(v.x, 0.0, v.z).move_toward(dir * top, dt * if self.mounted { 14.0 } else { 26.0 });
         let nx = pos + hv.normalized_or_zero() * 0.9;
-        if (hv.length() > 0.1 && self.t.blocked(pos, nx)) || nx.x.abs().max(nx.z.abs()) > 118.0 {
+        if (hv.length() > 0.1 && self.t.blocked(pos, nx)) || nx.x.abs().max(nx.z.abs()) > crate::terrain::EDGE {
             hv = Vector3::ZERO;
         }
         let vy = if self.body.is_on_floor() { -1.0 } else { v.y - 22.0 * dt };

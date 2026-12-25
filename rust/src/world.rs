@@ -31,6 +31,18 @@ pub enum Act {
     Drill,
     Pylyp,
     Horytsvita,
+    Odarka,
+    /// Далекі терени: оселя, святилище, криниця.
+    Hamlet(usize),
+    Shrine(usize),
+    Well(usize),
+    /// Дзвін Драговини.
+    Bell(usize),
+    /// Камінь, що співає мелодію.
+    Tune,
+    /// Побічне завдання: розмова та місце пошуку.
+    Side(usize),
+    Spot(usize, usize),
     Camp,
     Chest,
     Lens(usize),
@@ -53,6 +65,13 @@ pub struct Site {
     pub r: f32,
     pub node: Gd<Node3D>,
     pub live: bool,
+    /// Чи вже стоять постаті ворогів.
+    pub filled: bool,
+}
+struct Muster {
+    pos: Vector3,
+    yaw: f32,
+    r: f32,
 }
 /// Смужка завантаження.
 pub struct Loader {
@@ -76,6 +95,10 @@ impl Loader {
     pub async fn step(&self, p: f32, t: &str) {
         self.bar.clone().set_value(p as f64);
         self.text.clone().set_text(t);
+        if crate::game::auto() == Some("mem") {
+            let m = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
+            godot_print!("mem {} MB before «{t}»", m.split(' ').nth(1).and_then(|x| x.parse::<usize>().ok()).unwrap_or(0) / 256);
+        }
         rt::frames(2).await;
     }
 }
@@ -99,11 +122,16 @@ pub struct World {
     pub blockers: Vec<[f32; 3]>,
     pub crypt: Option<crate::crypt::Crypt>,
     pub snow: Option<crate::snow::Snow>,
+    pub bog: Option<crate::bog::Bog>,
+    /// Знаки побічних завдань: номер завдання й місця.
+    sides: HashMap<(usize, usize), (Gd<Node3D>, Gd<MeshInstance3D>)>,
     stones: Vec<Gd<MeshInstance3D>>,
-    glows: HashMap<Id, Gd<MeshInstance3D>>,
+    pub glows: HashMap<Id, Gd<MeshInstance3D>>,
+    pub stream: crate::far::Stream,
     finds: HashMap<usize, (Gd<MeshInstance3D>, Gd<MeshInstance3D>)>,
     map: Option<Gd<Texture2D>>,
     light_in: f32,
+    age_in: f32,
     was_night: bool,
 }
 thread_local!(static W: &'static RefCell<Option<World>> = Box::leak(Box::new(RefCell::new(None))));
@@ -152,6 +180,7 @@ impl World {
             Land::City => 31,
             Land::Crypt => 9,
             Land::Snow => 53,
+            Land::Bog => 88,
         };
         let mut w = World {
             land,
@@ -169,11 +198,15 @@ impl World {
             blockers: vec![],
             crypt: None,
             snow: None,
+            bog: None,
+            sides: HashMap::new(),
             stones: vec![],
             glows: HashMap::new(),
+            stream: Default::default(),
             finds: HashMap::new(),
             map: None,
             light_in: 0.0,
+            age_in: 0.0,
             was_night: g::night(),
             root,
         };
@@ -182,12 +215,21 @@ impl World {
             Land::City => w.build_city(ld).await,
             Land::Crypt => w.build_crypt(ld).await,
             Land::Snow => w.build_snow(ld).await,
+            Land::Bog => w.build_bog(ld).await,
         }
+        w.side_folk();
+        ld.step(0.86, "Обживаю далекі терени").await;
+        w.build_far().await;
+        ld.step(0.9, "Саджу далекі ліси").await;
+        w.far_wood();
         w.boxes();
         for s in &w.def.sites {
             w.site(s.id, s.x, s.z, s.yaw);
         }
+        w.side_state();
         ld.step(0.95, "Сідлаю коня").await;
+        let at = v3(g().pos[0], 0.0, g().pos[1]);
+        w.follow(at, true);
         w
     }
 
@@ -217,6 +259,16 @@ impl World {
     pub fn marks(&self) -> Vec<Vector3> {
         let s = g();
         let one = |x: f32, z: f32| vec![v3(x, 0.0, z)];
+        if self.land == Land::Bog {
+            return match s.bog {
+                0 | 1 | 5 => one(-22.5, 59.0),
+                3 => one(56.0, -4.0),
+                _ => vec![],
+            };
+        }
+        if self.land == Land::Snow && s.snow >= 6 && s.bog == 0 {
+            return one(-12.0, 72.0);
+        }
         match (self.land, s.stage, s.city, s.snow) {
             (Land::Home, 0 | 3, ..) => one(-29.0, 26.0),
             (Land::Home, 1, ..) => one(-18.6, 26.0),
@@ -229,13 +281,106 @@ impl World {
             _ => vec![],
         }
     }
+    /// Побічні завдання: хто чекає розмови й де ще шукати.
+    pub fn side_marks(&self) -> Vec<Vector3> {
+        let mut l = vec![];
+        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == *self.land.id()) {
+            match g::side_state(&d.id) {
+                0 => l.push(v3(d.x, 0.0, d.z)),
+                1 if g::side_ready(d) => l.push(v3(d.x, 0.0, d.z)),
+                1 => l.extend(d.spots.iter().enumerate().filter(|(k, _)| self.sides.contains_key(&(i, *k)) && !g::found(&format!("{}_{k}", d.id))).map(|(_, s)| v3(s.x, 0.0, s.z))),
+                _ => {}
+            }
+        }
+        l
+    }
+    /// Чи далеко місце від мешканців і знахідок побічних завдань.
+    pub fn quiet(&self, x: f32, z: f32) -> bool {
+        db().side.iter().filter(|d| d.land == *self.land.id()).all(|d| dist2(x, z, d.x, d.z) >= 3.5 && d.spots.iter().all(|s| dist2(x, z, s.x, s.z) >= 3.0))
+    }
+    /// Мешканці з побічними завданнями та місця, де щось сховано.
+    fn side_folk(&mut self) {
+        let land = self.land.id();
+        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == *land) {
+            let q: Vec<&str> = d.look.split('|').collect();
+            let col = |t: &str| {
+                let c: Vec<f32> = t.split(',').map(|x| x.parse().unwrap()).collect();
+                rgb(c[0], c[1], c[2])
+            };
+            let mut l = if q[0] == "Male_Noble" { noble(q[1], col(q[2])) } else { folk(q[0], q[1], col(q[2])) };
+            l.tint = Some(col(q[3]));
+            self.npc(&l, d.x, d.z, d.yaw, &d.anim);
+            self.spot(Act::Side(i), d.x, d.z, 3.0, &format!("Поговорити: {}", d.who));
+            for (k, s) in d.spots.iter().enumerate() {
+                if g::found(&format!("{}_{k}", d.id)) {
+                    continue;
+                }
+                let p = on(s.x, s.z);
+                let (parts, c): (Vec<Part>, Color) = match s.look.s() {
+                    "bell" => (vec![part("nature/Rock_Medium_2", xf(0.0, 0.0, 0.0, 30.0, 0.24)), part("props/Coin_Pile", xf(0.1, 0.12, 0.0, 0.0, 2.2))], rgb(1.0, 0.7, 0.35)),
+                    "reed" => (vec![part("nature/Grass_Wispy_Tall", xf(0.0, 0.0, 0.0, 0.0, 1.3)), part("nature/Flower_4_Group", xf(0.2, 0.0, 0.1, 60.0, 0.45))], rgb(0.6, 1.0, 0.55)),
+                    "bag" => (vec![part("props/Pouch_Large", xf(0.0, 0.0, 0.0, 40.0, 1.7))], rgb(1.0, 0.85, 0.4)),
+                    "blue" => (vec![part("props/Potion_1", xf(0.0, 0.0, 0.0, 0.0, 2.2))], rgb(0.4, 0.6, 1.0)),
+                    "gold" => (vec![part("props/Coin_Pile_2", xf(0.0, 0.0, 0.0, 0.0, 2.0))], rgb(1.0, 0.85, 0.35)),
+                    "ember" => (vec![part("nature/Pebble_Round_2", xf(0.0, 0.05, 0.0, 0.0, 1.6))], rgb(1.0, 0.45, 0.15)),
+                    _ => (vec![part("props/Scroll_1", xf(0.0, 0.05, 0.0, 30.0, 1.6))], rgb(1.0, 0.95, 0.7)),
+                };
+                let mut n = merged(&parts, Color::WHITE);
+                n.set_position(p);
+                self.add(&n);
+                let l = self.glow(p + v3(0.0, 0.6, 0.0), c, 1.5);
+                self.sides.insert((i, k), (n.upcast(), l));
+                self.uses.push(Use { act: Act::Spot(i, k), pos: p, r: 2.6, label: s.label.clone() });
+            }
+        }
+    }
+    /// Показує знаки взятих завдань і ворогів, що їх чекають.
+    pub fn side_state(&mut self) {
+        for ((i, _), (n, l)) in &mut self.sides {
+            let on = g::side_state(&db().side[*i].id) == 1;
+            n.set_visible(on);
+            l.set_visible(on);
+        }
+        for d in &db().side {
+            if let Some(s) = d.battle.and_then(|b| self.sites.get_mut(&b)) {
+                let on = g::side_state(&d.id) == 1 && !g::won(&d.battle.unwrap());
+                s.live = on;
+                s.node.set_visible(on);
+            }
+        }
+    }
+    pub fn take_spot(&mut self, i: usize, k: usize) {
+        if let Some((n, l)) = self.sides.remove(&(i, k)) {
+            kill(Some(n));
+            kill(Some(l));
+        }
+        self.uses.retain(|u| !matches!(u.act, Act::Spot(a, b) if (a, b) == (i, k)));
+    }
     /// Щокадру: час доби, нічні вороги, пастки землі. Повертає місце, якщо Ярину кудись перенесло.
     pub fn tick(&mut self, dt: f32, p: Vector3) -> Option<Vector3> {
+        self.follow(p, false);
+        self.age_in -= dt;
+        if self.age_in <= 0.0 {
+            self.age_in = 2.0;
+            self.revive(p);
+        }
+        if !self.def.cycle {
+            // під туманом і під землею неба не видно, але час іде
+            let mut s = gm();
+            let was = s.clock;
+            s.clock = (was + dt / 960.0) % 1.0;
+            if was < 0.25 && s.clock >= 0.25 {
+                s.day += 1;
+            }
+        }
         if self.crypt.is_some() {
             return self.tick_crypt(p);
         }
         if let Some(s) = &mut self.snow {
             s.flakes.set_position(p + v3(0.0, 9.0, 0.0));
+        }
+        if let Some(s) = &mut self.bog {
+            s.motes.set_position(p + v3(0.0, 2.0, 0.0));
         }
         if self.def.cycle {
             self.day(dt, p);
@@ -282,7 +427,8 @@ impl World {
         self.sun_pos();
         let mix = |a: Color, b: Color, c: Color| a.lerp(b, warm as f64).lerp(c, d as f64);
         let snow = self.land == Land::Snow;
-        let (top, hor, fog) = if snow { (rgb(0.3, 0.46, 0.72), rgb(0.78, 0.84, 0.92), rgb(0.78, 0.84, 0.92)) } else { (rgb(0.2, 0.36, 0.62), rgb(0.76, 0.72, 0.64), rgb(0.76, 0.68, 0.58)) };
+        let bog = self.land == Land::Bog;
+        let (top, hor, fog) = if bog { (rgb(0.26, 0.36, 0.38), rgb(0.6, 0.66, 0.54), rgb(0.5, 0.58, 0.46)) } else if snow { (rgb(0.3, 0.46, 0.72), rgb(0.78, 0.84, 0.92), rgb(0.78, 0.84, 0.92)) } else { (rgb(0.2, 0.36, 0.62), rgb(0.76, 0.72, 0.64), rgb(0.76, 0.68, 0.58)) };
         self.sun.set_color(mix(rgb(1.0, 0.95, 0.88), rgb(1.0, 0.62, 0.36), rgb(0.55, 0.7, 1.0)));
         let mut sun = lerp(1.7, 1.25, warm) * (1.0 - d) + 0.5 * d;
         if e.abs() < 0.09 {
@@ -294,6 +440,11 @@ impl World {
             amb *= 0.72;
             self.env.set_fog_density(0.0062);
             self.env.set_fog_aerial_perspective(0.25);
+        }
+        if bog {
+            sun *= 0.72;
+            self.env.set_fog_density(0.0125);
+            self.env.set_fog_aerial_perspective(0.2);
         }
         self.sun.set_param(Param::ENERGY, sun);
         let k = &mut self.sky;
@@ -325,9 +476,13 @@ impl World {
             let n = night_no();
             gm().nights.insert(id, n);
             s.node.set_visible(false);
-        } else {
-            clear_kids(&s.node);
+        } else if db::battle(&id).again {
+            // приблизно за ігрову добу сюди прийдуть інші
+            let t = g::now() + 1.0;
+            gm().felled.insert(id, t);
         }
+        clear_kids(&s.node);
+        s.filled = false;
     }
     pub fn light_stone(&mut self, k: usize) {
         self.stones[k].set_visible(true);
@@ -480,6 +635,7 @@ impl World {
             m.set_position(c);
             m.set_cast_shadows_setting(if shadow { ShadowCastingSetting::ON } else { ShadowCastingSetting::OFF });
             if vis > 0.0 {
+                let vis = if grass { [30.0, 46.0, 70.0][g::cfg().quality.clamp(0, 2) as usize] } else { vis };
                 m.set_visibility_range_end(vis);
                 m.set_visibility_range_end_margin(4.0);
             }
@@ -784,8 +940,11 @@ impl World {
         let mut root = node3();
         self.add(&root);
         let d = db::battle(&id);
-        let mut st = Site { pos: on(x, z), yaw: rad(yaw), r: if id == "bridge" { 12.0 } else if d.night { 13.0 } else { 15.0 }, node: root.clone(), live: true };
-        if g::won(&id) || id == "drill" {
+        let mut st = Site { pos: on(x, z), yaw: rad(yaw), r: if id == "bridge" { 12.0 } else if d.night { 13.0 } else { 15.0 }, node: root.clone(), live: true, filled: false };
+        if d.again {
+            st.live = g().felled.get(&id).is_none_or(|t| g::now() >= *t);
+        }
+        if (g::won(&id) && !d.again) || id == "drill" {
             st.live = false;
             self.sites.insert(id, st);
             return;
@@ -797,6 +956,16 @@ impl World {
         if id == "s_yard" || id == "s_throne" {
             st.live = false;
         }
+        self.sites.insert(id, st);
+    }
+    /// Розставляє постаті ворогів і межу бою.
+    pub fn muster(&mut self, id: Id) {
+        let d = db::battle(&id);
+        let (st, mut root) = {
+            let s = &mut self.sites[&id];
+            s.filled = true;
+            (Muster { pos: s.pos, yaw: s.yaw, r: s.r }, s.node.clone())
+        };
         root.add_child(&ring(st.pos, st.r));
         let b = Basis::from_axis_angle(Vector3::UP, st.yaw);
         let (fw, sd) = (b * v3(0.0, 0.0, -1.0), b * v3(1.0, 0.0, 0.0));
@@ -814,7 +983,6 @@ impl World {
                 art::shuffle(&f, self.rng.randf() * 2.0);
             }
         }
-        self.sites.insert(id, st);
     }
     /// Табір у полі: намети, вогнище, маркітант.
     pub fn camp(&mut self, x: f32, z: f32, ry: f32, c1: Color, c2: Color) {
@@ -871,9 +1039,9 @@ impl World {
         self.camp(6.0, -76.0, 150.0, rgb(0.16, 0.3, 0.55), rgb(0.9, 0.8, 0.55));
     }
     fn free_spot(&self, x: f32, z: f32, road: f32, river: f32) -> bool {
-        const KEEP: [[f32; 3]; 9] = [[-30.0, 22.0, 27.0], [-22.0, -84.0, 27.0], [56.0, 46.0, 20.0], [18.0, -43.5, 17.0], [-64.0, 60.0, 19.0], [0.0, 84.0, 9.0], [50.0, 8.0, 16.0], [-66.0, -78.0, 16.0], [-86.0, -4.0, 9.0]];
+        const KEEP: [[f32; 3]; 10] = [[84.0, -62.0, 17.0], [-30.0, 22.0, 27.0], [-22.0, -84.0, 27.0], [56.0, 46.0, 20.0], [18.0, -43.5, 17.0], [-64.0, 60.0, 19.0], [0.0, 84.0, 9.0], [50.0, 8.0, 16.0], [-66.0, -78.0, 16.0], [-86.0, -4.0, 9.0]];
         let far = |a: f32, b: f32, r: f32| dist2(x, z, a, b) >= r;
-        self.t.road(x, z) >= road && self.t.river(x, z) >= river && KEEP.iter().all(|k| far(k[0], k[1], k[2])) && self.def.stones.iter().all(|s| far(s.x, s.z, 4.0)) && self.def.boxes.iter().all(|s| far(s.x, s.z, 3.2)) && CAMPS.iter().all(|c| far(c[0], c[1], 9.0))
+        self.quiet(x, z) && self.t.road(x, z) >= road && self.t.river(x, z) >= river && KEEP.iter().all(|k| far(k[0], k[1], k[2])) && self.def.stones.iter().all(|s| far(s.x, s.z, 4.0)) && self.def.boxes.iter().all(|s| far(s.x, s.z, 3.2)) && CAMPS.iter().all(|c| far(c[0], c[1], 9.0))
     }
     fn trees(&mut self) {
         let mut kinds: Map<Vec<Transform3D>> = Map::new();

@@ -10,14 +10,18 @@
 | Речі: Fantasy Props MegaKit | Quaternius | github.com/series-ai/jam-ready-assets |
 | Вовк, лис, олень, пес і тур: Ultimate Animated Animals | Quaternius | github.com/series-ai/jam-ready-assets |
 | Сніголюди й велетень: Ultimate Monsters | Quaternius | github.com/castle-engine/castle-engine |
+| Жаби, гриби, дракончики: Ultimate Monsters | Quaternius | github.com/mlflabs/brain |
+| Павуки, змії, оси: Easy Enemy Pack | Quaternius | github.com/trebeljahr/quaternius-showcase |
+| Сокири, молоти, меч, ніж, лук: Medieval Weapons Pack | Quaternius | github.com/trebeljahr/quaternius-showcase |
+| Орел («Animated Animales Low Poly»), деревний велетень («Forest Monster») | OpenGameArt.org, CC0 | github.com/oosawak/cc0-monsters |
 | Будинки: Medieval Village MegaKit | Quaternius | github.com/J-Ponzo/gltf-medieval-village-megakit |
 | Кінь: Horse Rigged All Gaits | fdoss001 (blendswap.com/blend/28627) | github.com/DeivityAndrade/ultimo-feudo |
 | Звуки: RPG Audio, Impact Sounds, Interface Sounds, UI Audio | Kenney (kenney.nl) | github.com/series-ai/jam-ready-assets |
-| Піктограми талантів і вмінь: Board Game Icons | Kenney (kenney.nl) | github.com/series-ai/jam-ready-assets |
+| Частина піктограм: Board Game Icons | Kenney (kenney.nl) | github.com/series-ai/jam-ready-assets |
 | Музика з OpenGameArt.org | автори перелічені в `game/assets/music/LICENSE.txt` | гра «Звитяга: Шлях Героя» |
 | Шрифти Alegreya, Alegreya Sans | Juan Pablo del Peral, Huerta Tipográfica | github.com/google/fonts (OFL 1.1, `game/assets/fonts/OFL.txt`) |
 
-Лук, спис, коса, посох, сідло, скирти, камені мандрів, портали, ліхтарі, намети, лінзи й промені, крига, рельєф, вода й візуальні ефекти створено кодом гри.
+Піктограми речей, заклять і вмінь, що з'явилися у версії 1.5, намальовано для цієї гри. Лук, спис, алебарда, коса, посох, сідло, скирти, камені мандрів, портали, ліхтарі, намети, лінзи й промені, дзвони, криниці, святилища, крига, рельєф, вода й візуальні ефекти створено кодом гри.
 
 ## Бібліотеки коду
 

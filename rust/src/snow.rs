@@ -76,13 +76,13 @@ impl World {
         art::meshes(n).iter_mut().for_each(|m| m.set_material_overlay(cap));
     }
     /// Кладе сніг на все, що додано після `from`.
-    fn snow_since(&self, from: i32) {
+    pub fn snow_since(&self, from: i32) {
         for i in from..self.root.get_child_count() {
             self.snowy(&self.root.get_child(i).unwrap());
         }
     }
     fn clear(&self, x: f32, z: f32) -> bool {
-        SNOW_FLATS.iter().all(|f| dist2(x, z, f[0], f[1]) >= f[2] + 1.0) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) >= 3.5) && !(x.abs() < 26.0 && z < -8.0) && self.t.road(x, z) > 4.5
+        SNOW_FLATS.iter().all(|f| dist2(x, z, f[0], f[1]) >= f[2] + 1.0) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) >= 3.5) && !(x.abs() < 26.0 && z < -8.0) && self.t.road(x, z) > 4.5 && self.quiet(x, z)
     }
     fn forest(&mut self) {
         let mut k: Map<Vec<Transform3D>> = Map::new();
@@ -245,6 +245,9 @@ impl World {
         self.spot(Act::Horytsvita, -22.0, 58.0, 3.2, "Поговорити: Горицвіта, старша Зимівника");
         self.portal(on(0.0, 97.0), rgb(0.45, 0.75, 1.0), 1.25, true);
         self.spot(Act::Gate("city"), 0.0, 97.0, 3.0, "Увійти в портал: місто Сутінь");
+        // портал до Драговини відкриває відлига
+        self.portal(on(-12.0, 74.5), rgb(0.45, 0.95, 0.5), 1.1, g().snow >= 6);
+        self.spot(Act::Gate("bog"), -12.0, 74.5, 3.0, "Увійти в портал: Тиха Драговина");
         self.story_box("lens_chest", on(70.0, -6.0), -90.0, 2.8, 250, "x_lens", Some("lens"));
     }
 

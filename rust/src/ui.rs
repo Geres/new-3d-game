@@ -127,7 +127,7 @@ pub fn gap(w: f32, h: f32) -> Gd<Control> {
 
 pub fn label(t: &str, size: i32, col: Color) -> Gd<Label> {
     let mut l = Label::new_alloc();
-    l.set_text(t);
+    l.set_text(&crate::g::call(t));
     l.add_theme_font_size_override("font_size", size);
     l.add_theme_color_override("font_color", col);
     l
@@ -168,7 +168,7 @@ pub fn lively(b: &Gd<Button>) {
 }
 pub fn button(t: &str, w: f32, f: impl Fn() + 'static) -> Gd<Button> {
     let mut b = Button::new_alloc();
-    b.set_text(t);
+    b.set_text(&crate::g::call(t));
     min_size(&b, w, 46.0);
     on(&b, "pressed", move || {
         snd::play("click", 0.6);
@@ -285,6 +285,10 @@ pub fn pic(id: &str, s: f32) -> Gd<TextureRect> {
 }
 /// Картка загону: портрет, кількість, назва.
 pub fn card(id: &str, n: i32, s: f32, name_on: bool) -> Gd<VBoxContainer> {
+    card_r(id, n, 0, s, name_on)
+}
+/// Картка зі званням: зірки вгорі портрета.
+pub fn card_r(id: &str, n: i32, rank: i32, s: f32, name_on: bool) -> Gd<VBoxContainer> {
     let mut v = vb(2);
     pass(&v);
     let mut p = panel(&style(rgba(0.12, 0.1, 0.1, 0.9), unit(id).col.with_alpha(0.9), 2, 6, 2.0));
@@ -296,6 +300,17 @@ pub fn card(id: &str, n: i32, s: f32, name_on: bool) -> Gd<VBoxContainer> {
     l.set_horizontal_alignment(HorizontalAlignment::RIGHT);
     l.set_vertical_alignment(VerticalAlignment::BOTTOM);
     p.add_child(&l);
+    if rank > 0 {
+        let mut st = hb(0);
+        pass(&st);
+        let z = (s * 0.2).max(9.0);
+        for _ in 0..rank {
+            let mut i = icon("star", z, GOLD);
+            i.set_v_size_flags(SizeFlags::SHRINK_BEGIN);
+            st.add_child(&i);
+        }
+        p.add_child(&st);
+    }
     v.add_child(&p);
     if name_on {
         let mut q = wrap(&unit(id).name, s + 26.0, 17, DIM);
@@ -303,6 +318,34 @@ pub fn card(id: &str, n: i32, s: f32, name_on: bool) -> Gd<VBoxContainer> {
         v.add_child(&q);
     }
     v
+}
+
+/// Зірки й підпис поруч.
+pub fn starred(n: i32, t: &str, size: i32, col: Color) -> Gd<HBoxContainer> {
+    let mut h = hb(3);
+    pass(&h);
+    for _ in 0..n {
+        h.add_child(&icon("star", size as f32 * 0.85, GOLD));
+    }
+    h.add_child(&strong(t, size, col));
+    h
+}
+/// Кружечки рангу: заповнені — вивчені. Кількість питає щоразу, коли малює.
+pub fn pips(max: usize, col: Color, now: impl Fn() -> usize + 'static) -> Gd<Control> {
+    let c = gap(max as f32 * 14.0, 14.0);
+    let mut me = c.clone();
+    now_on(&c, "draw", move || {
+        let n = now();
+        for i in 0..max {
+            let o = v2(6.0 + i as f32 * 14.0, 7.0);
+            if i < n {
+                me.draw_circle(o, 5.0, col);
+            } else {
+                me.draw_arc_ex(o, 4.2, 0.0, TAU, 18, DIM).width(1.6).antialiased(true).done();
+            }
+        }
+    });
+    c
 }
 
 /// Перша доступна кнопка всередині отримує фокус.

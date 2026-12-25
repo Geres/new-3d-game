@@ -87,7 +87,7 @@ jobs:
       - name: Пройти готову гру автоматом (Linux)
         run: |
           cd game/build
-          for c in quest pad grid; do
+          for c in quest quest3 quest4 side magic saves reach pad grid; do
             timeout 400 ./PopilIPrysiaha.x86_64 --headless -- --check=$c > /tmp/$c.log 2>&1 || true
             tail -30 /tmp/$c.log | cut -c1-200
             grep -q "CHECK DONE" /tmp/$c.log

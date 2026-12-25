@@ -192,8 +192,69 @@ pub fn weapon(m: &str) -> Gd<Node3D> {
         "@spear" => spear(),
         "@staff" => staff(),
         "@scythe" => scythe(),
+        "@halberd" => halberd(),
+        m if m.starts_with('!') => forged(&m[1..]),
         _ => prop(m),
     }
+}
+/// Зброя з набору Medieval Weapons: зводимо до людського зросту, держак униз.
+fn forged(m: &str) -> Gd<Node3D> {
+    let mut o = inst(&format!("res://assets/weapons/{m}.glb"));
+    let b = bounds(&o);
+    let len = match m {
+        "Dagger" => 0.46,
+        "Axe" => 0.8,
+        "Hammer_Small" => 0.85,
+        "Bow_Wooden2" => 1.3,
+        _ => 1.1,
+    };
+    let k = len / b.size.y.max(0.001);
+    o.set_scale(Vector3::ONE * k);
+    let mut n = node3();
+    if m.starts_with("Bow") {
+        o.set_rotation(v3(0.0, -PI / 2.0, 0.0));
+        o.set_position(v3(0.0, -(b.position.y + b.size.y * 0.5) * k, 0.1));
+    } else {
+        // долоня тримає за нижню чверть
+        o.set_position(v3(0.0, -(b.position.y + b.size.y * 0.16) * k, 0.0));
+    }
+    n.add_child(&o);
+    n
+}
+fn halberd() -> Gd<Node3D> {
+    let mut n = spear();
+    let steel = mat(rgb(0.72, 0.74, 0.78), 0.35, 0.8, 0.0);
+    let mut a = mi_at(&prism(v3(0.34, 0.3, 0.025), &steel), v3(0.0, 1.16, 0.17));
+    a.set_rotation(v3(-PI / 2.0, 0.0, PI / 2.0));
+    n.add_child(&a);
+    let mut h = mi_at(&prism(v3(0.1, 0.18, 0.025), &steel), v3(0.0, 1.16, -0.1));
+    h.set_rotation(v3(PI / 2.0, 0.0, PI / 2.0));
+    n.add_child(&h);
+    n
+}
+/// Межі моделі в її власних координатах.
+pub fn bounds(n: &Gd<Node3D>) -> Aabb {
+    fn go(n: &Gd<Node>, t: Transform3D, out: &mut Option<Aabb>) {
+        let tt = match n.clone().try_cast::<Node3D>() {
+            Ok(x) => t * x.get_transform(),
+            Err(_) => t,
+        };
+        if let Ok(m) = n.clone().try_cast::<MeshInstance3D>() {
+            let b = tt * m.get_aabb();
+            *out = Some(out.map_or(b, |o| o.merge(b)));
+        }
+        for c in n.get_children().iter_shared() {
+            go(&c, tt, out);
+        }
+    }
+    let mut out = None;
+    for c in n.get_children().iter_shared() {
+        go(&c, Transform3D::IDENTITY, &mut out);
+    }
+    if out.is_none() {
+        go(&n.clone().upcast(), n.get_transform().affine_inverse(), &mut out);
+    }
+    out.unwrap_or(Aabb::new(Vector3::ZERO, Vector3::ONE))
 }
 pub fn hold(sk: &mut Gd<Skeleton3D>, bone: &str, h: &Held) {
     let mut b = BoneAttachment3D::new_alloc();
@@ -304,9 +365,21 @@ pub fn animal(d: &Look) -> Gd<Node3D> {
     let ap: Gd<AnimationPlayer> = find(&s.clone().upcast()).unwrap();
     for nm in ap.get_animation_list().as_slice() {
         let n = nm.to_string();
-        if ["Idle", "Idle_2", "Walk", "Gallop", "Canter", "Trot", "Graze", "Eating", "Run"].contains(&n.rsplit('|').next().unwrap()) {
+        if n.contains("Idle") || n.contains("Flying") || n.ends_with("_Walk") || ["Idle", "Idle_2", "Walk", "Gallop", "Canter", "Trot", "Graze", "Eating", "Run"].contains(&n.rsplit('|').next().unwrap()) {
             ap.get_animation(&n).unwrap().set_loop_mode(LoopMode::LINEAR);
         }
+    }
+    if !d.paint.is_empty() {
+        for (i, m) in meshes(&s).iter_mut().enumerate() {
+            let c = d.paint[i.min(d.paint.len() - 1)];
+            let k = mat(rgba(c[0], c[1], c[2], c[3]), 0.9, 0.0, 0.0);
+            for q in 0..m.get_mesh().unwrap().get_surface_count() {
+                m.set_surface_override_material(q, &k);
+            }
+        }
+    }
+    if d.lift > 0.0 {
+        s.set_position(v3(0.0, d.lift / d.size(), 0.0));
     }
     effects(&root, d);
     root.set_scale(Vector3::ONE * d.size());
@@ -329,8 +402,10 @@ pub fn play(n: &Gd<Node3D>, nm: &str, blend: f32, speed: f32) {
     let Some(mut ap) = player_of(n) else { return };
     let mut name = nm.to_owned();
     if !ap.has_animation(&name) {
+        // «~Death» шукає будь-яку схожу назву: у кожного набору моделей вона своя
+        let loose = nm.strip_prefix('~');
         let end = format!("|{nm}");
-        match ap.get_animation_list().as_slice().iter().map(|x| x.to_string()).find(|x| x.ends_with(&end)) {
+        match ap.get_animation_list().as_slice().iter().map(|x| x.to_string()).find(|x| x.ends_with(&end) || loose.is_some_and(|l| x.ends_with(l) || (l == "Death" && x.ends_with("Dying")))) {
             Some(x) => name = x,
             None => return,
         }

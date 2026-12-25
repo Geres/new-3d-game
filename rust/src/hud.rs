@@ -78,7 +78,7 @@ impl Hud {
         }
         let horse = hint("horse", "Осідлати коня", 18);
         hints.add_child(&horse.0);
-        for (k, t) in [("sprint", "Швидше"), ("army", "Військо"), ("map", "Карта"), ("talents", "Таланти"), ("gear", "Речі"), ("pause", "Меню")] {
+        for (k, t) in [("sprint", "Швидше"), ("army", "Військо"), ("map", "Карта"), ("talents", "Вміння"), ("gear", "Речі"), ("pause", "Меню")] {
             hints.add_child(&hint(k, t, 18).0);
         }
         dock(&bot, LayoutPreset::BOTTOM_WIDE, 12);
@@ -99,13 +99,14 @@ impl Hud {
         let s = g().clone();
         self.army.add_child(&card("hero", s.level, 68.0, false));
         for a in &s.army {
-            self.army.add_child(&card(&a.0, a.1, if s.army.len() < 8 { 68.0 } else { 58.0 }, false));
+            self.army.add_child(&card_r(&a.0, a.1, a.rank(), if s.army.len() < 8 { 68.0 } else { 58.0 }, false));
         }
         let q = g::quest();
         self.q1.set_text(q.0);
-        self.q2.set_text(&q.1);
+        let more: Vec<String> = g::side_list().into_iter().map(|(d, t)| format!("{}: {t}", d.name)).collect();
+        self.q2.set_text(&g::call(&if more.is_empty() { q.1 } else { format!("{}\n\n{}", q.1, more.join("\n")) }));
         self.stats.set_text(&format!("{} золота", s.gold));
-        self.lead.set_text(&format!("Рівень {}     Лідерство {} на загін{}", s.level, g::stat("lead"), if s.points > 0 { "     Є очко талантів!" } else { "" }));
+        self.lead.set_text(&format!("Рівень {}     Лідерство {} на загін{}", s.level, g::stat("lead"), if s.points + s.hpoints > 0 { "     Є очки вмінь!" } else { "" }));
     }
     pub fn say(&mut self, t: &str) {
         self.prompt.0.set_visible(!t.is_empty());
@@ -201,7 +202,8 @@ fn paint(c: &mut Gd<Control>) {
         }
     }
     let mut marks: Vec<(Vector3, Color, &str)> = w.marks().into_iter().map(|q| (q, GOLD, "!")).collect();
-    marks.extend(w.sites.values().filter(|s| s.live).map(|s| (s.pos, rgb(1.0, 0.36, 0.16), "×")));
+    marks.extend(w.side_marks().into_iter().filter(|q| dist2(q.x, q.z, me.x, me.z) < 260.0).map(|q| (q, rgb(0.6, 0.85, 1.0), "?")));
+    marks.extend(w.sites.iter().filter(|(id, s)| s.live && (!crate::db::battle(id).again || dist2(s.pos.x, s.pos.z, me.x, me.z) < 170.0)).map(|(_, s)| (s.pos, rgb(1.0, 0.36, 0.16), "×")));
     if !p.mounted && p.riding {
         marks.push((p.horse.get_position(), rgb(0.75, 0.6, 0.4), "к"));
     }

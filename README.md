@@ -1,6 +1,6 @@
 # Попіл і Присяга
 
-Тактична RPG від третьої особи: прикордонна капітанка Ярина Гарт збирає військо й б'ється в покрокових боях на гексах. Код на Rust, рушій Godot 4.7.
+Тактична RPG від третьої особи: обрана капітанка застави збирає військо й б'ється в покрокових боях на гексах. Чотири героїні, п'ять земель (відкриті мають 1024 на 1024 м), дерево вмінь, 11 заклять, 29 загонів для найму, автобій і швидкість бою ×1, ×2, ×4. Код на Rust, рушій Godot 4.7.
 
 - **Windows:** [PopilIPrysiaha-Windows.zip](https://github.com/Geres/new-3d-game/releases/download/latest/PopilIPrysiaha-Windows.zip): розпакуйте й запустіть PopilIPrysiaha.exe. Файл popil.dll має лежати поруч.
 - **Steam Deck:** у режимі робочого стола завантажте [Install-PopilIPrysiaha.desktop](https://github.com/Geres/new-3d-game/releases/download/latest/Install-PopilIPrysiaha.desktop) і двічі натисніть на файл.

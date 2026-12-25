@@ -189,6 +189,9 @@ fn usable(u: &Use) -> bool {
         Act::Box { key, need, .. } => !g::found(key) && need.is_none_or(g::found),
         Act::Gate("city") => w().land != crate::terrain::Land::Home || s.stage >= 4,
         Act::Gate("snow") => s.city >= 6,
+        Act::Gate("bog") => s.snow >= 6,
+        Act::Side(i) => g::side_state(&db::db().side[*i].id) < 2,
+        Act::Spot(i, _) => g::side_state(&db::db().side[*i].id) == 1,
         _ => true,
     }
 }
@@ -286,7 +289,7 @@ fn keys(e: &Gd<InputEvent>) {
         scene(screens::gear());
     } else if hit("talents") {
         snd::play("open", 0.6);
-        scene(screens::talents());
+        scene(screens::skills());
     } else if hit("pause") {
         scene(pause(true));
     }
@@ -390,8 +393,9 @@ async fn fresh() {
     if g::has_save() && talk("Нова гра", "Попереднє збереження буде замінено під час наступного запису. Почати спочатку?", &["Почати", "Відступити"]).await != 0 {
         return;
     }
-    g::new_game();
-    begin().await;
+    if screens::choose().await {
+        begin().await;
+    }
 }
 fn backdrop() -> Gd<Control> {
     let mut c = Control::new_alloc();
@@ -427,8 +431,8 @@ pub async fn begin() {
     };
     if first && auto().is_none() {
         scene(async {
-            say(db::HERO, "Три ночі тому згоріла Сьома застава. Я вивела жменьку людей. Решта лишилася там... і вранці підвелася з попелу.").await;
-            say(db::HERO, "До Вільшанки кілька хвилин дорогою. Староста Маркіян має знати, що сюди сунуть попільники. Кінь поруч, біля воза.").await;
+            say(&g::hero_name(), "Три ночі тому згоріла Сьома застава. Я вивела жменьку людей. Решта лишилася там... і вранці підвелася з попелу.").await;
+            say(&g::hero_name(), "До Вільшанки кілька хвилин дорогою. Староста Маркіян має знати, що сюди сунуть попільники. Кінь поруч, біля воза.").await;
         });
     }
 }
@@ -463,7 +467,7 @@ pub async fn load_land(first: bool) {
     rt::frames(2).await;
     ld.node.clone().queue_free();
     snd::music(&def.music);
-    PTS.set(g().points);
+    PTS.set(g().points + g().hpoints);
     LOCK.set(false);
     resume();
     if !first {
@@ -479,7 +483,9 @@ pub async fn go_land(to: &'static str) {
         ("city", "snow") => (10.0, -69.0, PI),
         ("city", _) => (1.0, 73.0, 0.0),
         ("crypt", _) => (0.0, 31.0, 0.0),
+        ("snow", "bog") => (-12.0, 70.0, 0.0),
         ("snow", _) => (0.0, 92.0, 0.0),
+        ("bog", _) => (0.0, 92.0, 0.0),
         _ => (-22.0, -92.5, 0.0),
     };
     {
@@ -496,12 +502,17 @@ pub async fn go_land(to: &'static str) {
     if to == "city" && g().city == 0 {
         gm().city = 1;
         changed();
-        say(db::HERO, "Туман такий густий, що чути, як він дихає. І десь угорі горить один ліхтар. Отже, хтось живий.").await;
+        say(&g::hero_name(), "Туман такий густий, що чути, як він дихає. І десь угорі горить один ліхтар. Отже, хтось живий.").await;
     }
     if to == "snow" && g().snow == 0 {
         gm().snow = 1;
         changed();
-        say(db::HERO, "Холод такий чистий, що дзвенить. Унизу дим із коминів, а вгорі замок, якого в жодній мапі немає. Почну з диму.").await;
+        say(&g::hero_name(), "Холод такий чистий, що дзвенить. Унизу дим із коминів, а вгорі замок, якого в жодній мапі немає. Почну з диму.").await;
+    }
+    if to == "bog" && g().bog == 0 {
+        gm().bog = 1;
+        changed();
+        say(&g::hero_name(), "Тихо. Навіть жаби мовчать, ніби хтось підняв руку й попросив зачекати. На заході видно ліхтарі. Піду стежкою, і тільки стежкою.").await;
     }
     save_soft();
 }
@@ -513,16 +524,18 @@ pub fn travel(k: usize) {
     }
     p.place(crate::terrain::on(s.x + 1.8, s.z + 1.8) + v3(0.0, 0.2, 0.0));
     p.horse.set_position(crate::terrain::on(s.x + 4.0, s.z + 3.0));
+    let at = p.pos();
     drop(p);
+    wm().follow(at, true);
     snd::play("magic", 0.9);
     save_soft();
 }
 /// Якщо з'явилося нове очко талантів, показує вікно рівня.
 pub async fn spend() {
-    if g().points > PTS.get() {
+    if g().points + g().hpoints > PTS.get() {
         screens::level_up().await;
     }
-    PTS.set(g().points);
+    PTS.set(g().points + g().hpoints);
 }
 
 /// Проводить бій і повертає гравця до мандрівки.
@@ -539,12 +552,12 @@ pub async fn fight(id: Id) -> Outcome {
     };
     show(false);
     snd::music(match id.s() {
-        "c_lady" | "s_throne" | "s_lake" => "boss",
-        "fort" | "c_crypt" | "s_wall" | "s_yard" => "battle2",
+        "c_lady" | "s_throne" | "s_lake" | "b_heart" => "boss",
+        "fort" | "c_crypt" | "s_wall" | "s_yard" | "b_dam" | "b_nest" => "battle2",
         _ => "battle1",
     });
     let fast = check::fast();
-    battle::start(id, SIEGE.get(), fast, fast > 1.0);
+    battle::start(id, SIEGE.get(), if fast > 1.0 { fast } else { g::cfg().bspeed as f32 }, fast > 1.0);
     let r = battle::outcome().await;
     battle::close();
     p().cam.clone().make_current();

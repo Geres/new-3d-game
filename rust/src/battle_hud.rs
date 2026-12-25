@@ -1,12 +1,12 @@
 //! Інтерфейс бою: черга, прапорці загонів, прогноз, книга заклять.
-use crate::battle::{Battle, Mode, bm, spell_cost, spell_power};
+use crate::battle::{Battle, Mode, bm, spell_cost, spell_level, spell_power};
 use crate::db::{self, Id, Kind, db};
-use crate::g::{self, g};
+use crate::g;
 use crate::ui::*;
 use crate::util::*;
 use crate::{battle, inp, snd};
 use godot::classes::box_container::AlignmentMode;
-use godot::classes::control::{GrowDirection, LayoutPreset, MouseFilter, SizeFlags};
+use godot::classes::control::{FocusMode, GrowDirection, LayoutPreset, MouseFilter, SizeFlags};
 use godot::classes::*;
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
@@ -20,8 +20,21 @@ pub struct Hud {
     iv: Gd<VBoxContainer>,
     mode: Gd<Label>,
     ab: (Gd<HBoxContainer>, Gd<Label>),
+    auto: Gd<Button>,
+    speed: Gd<Button>,
     pops: Vec<(Vector3, String, Color, f32)>,
-    book: Option<Gd<ColorRect>>,
+    pub book: Option<Gd<ColorRect>>,
+}
+
+/// Картка у вікні заклять або дій.
+struct Leaf {
+    id: Id,
+    icon: Id,
+    col: Color,
+    name: String,
+    sub: String,
+    text: String,
+    on: bool,
 }
 
 impl Hud {
@@ -58,10 +71,30 @@ impl Hud {
         let mut hv = vb(0);
         hv.set_alignment(AlignmentMode::CENTER);
         hh.add_child(&hv);
-        hv.add_child(&title("Ярина", 22, GOLD));
+        hv.add_child(&title(&g::hero().name, 22, GOLD));
         let mana = label("", 20, rgb(0.6, 0.8, 1.0));
         hv.add_child(&mana);
         hp.set_position(v2(16.0, 14.0));
+
+        // автобій і швидкість: клацнути мишею або кнопкою з підказки
+        let mut ctl = hb(10);
+        pass(&ctl);
+        root.add_child(&ctl);
+        let small = |f: fn()| {
+            let mut b = Button::new_alloc();
+            b.set_focus_mode(FocusMode::NONE);
+            b.add_theme_font_size_override("font_size", 20);
+            min_size(&b, 0.0, 38.0);
+            on(&b, "pressed", f);
+            b
+        };
+        let (auto, speed) = (small(battle::toggle_auto), small(battle::next_speed));
+        for (k, b) in [("b_speed", &speed), ("b_auto", &auto)] {
+            ctl.add_child(&hint(k, "", 17).0);
+            ctl.add_child(b);
+        }
+        dock(&ctl, LayoutPreset::TOP_RIGHT, 14);
+        ctl.set_h_grow_direction(GrowDirection::BEGIN);
 
         let mut info = panel(&style(rgba(0.06, 0.05, 0.05, 0.85), edge, 1, 8, 12.0));
         pass(&info);
@@ -92,7 +125,7 @@ impl Hud {
                 battle::b().paint(&mut c);
             }
         });
-        Hud { root, order, round, mana, info, iv, mode, ab: ab.unwrap(), pops: vec![], book: None }
+        Hud { root, order, round, mana, info, iv, mode, ab: ab.unwrap(), auto, speed, pops: vec![], book: None }
     }
 }
 
@@ -110,11 +143,14 @@ impl Battle {
         let h = &mut self.hud;
         h.round.set_text(&format!("Раунд {}", self.round));
         h.mana.set_text(&format!("Мана {}/{}\n{life}", self.mana, g::stat("mana_max")));
+        h.auto.set_text(if self.auto { "Автобій: так" } else { "Автобій: ні" });
+        h.auto.set_modulate(if self.auto { rgb(1.0, 0.85, 0.5) } else { Color::WHITE });
+        h.speed.set_text(&format!("Швидкість ×{}", g::cfg().bspeed));
         clear_kids(&h.order);
         let line = self.cur.iter().chain(self.queue.iter()).filter(|i| self.stacks[**i].n > 0);
         for (k, i) in line.take(14).enumerate() {
             let s = &self.stacks[*i];
-            let mut c = card(&s.id, s.n, if k == 0 { 52.0 } else { 36.0 }, false);
+            let mut c = card_r(&s.id, s.n, s.rank, if k == 0 { 52.0 } else { 36.0 }, false);
             c.set_v_size_flags(SizeFlags::SHRINK_CENTER);
             if s.side == 1 {
                 c.set_modulate(rgb(1.0, 0.82, 0.78));
@@ -138,7 +174,8 @@ impl Battle {
         let act = self.player_turn && !self.busy;
         let (t, c) = match self.mode {
             Mode::Abil if act => (format!("{}: обери ціль", self.stacks[self.me()].abil().unwrap().name), GOLD),
-            Mode::Spell(s) if act => (format!("{}: обери ціль", db::spell(&s).name), db::spell(&s).col),
+            Mode::Spell(s) if act => (format!("{}: обери {}", db::spell(&s).name, if db::spell(&s).target == Kind::Cell { "вільний гекс" } else { "ціль" }), db::spell(&s).col),
+            Mode::Hop(_) if act => ("Перехід: обери вільний гекс".into(), db::spell("hop").col),
             _ => (String::new(), GOLD),
         };
         self.hud.mode.set_text(&t);
@@ -151,6 +188,11 @@ impl Battle {
         clear_kids(v);
         let mine = s.side == 0;
         v.add_child(&title(&if s.n0 == 1 { s.u.name.clone() } else { format!("{}: {}", s.u.name, s.n) }, 25, if mine { GOLD } else { rgb(1.0, 0.55, 0.35) }));
+        if s.rank > 0 {
+            v.add_child(&starred(s.rank, db::RANKS[s.rank as usize].0, 18, GOLD));
+        } else if s.guest {
+            v.add_child(&strong("Прикликані на цей бій", 18, DIM));
+        }
         let plus = |k: &str| if mine { g::stat(k) } else { 0 };
         v.add_child(&label(&format!("Здоров'я {}/{}   Атака {}   Захист {}", s.top, s.u.hp, s.u.atk + plus("atk"), s.u.def + plus("def")), 19, TEXT));
         let shots = if s.u.shots > 0 { format!("   Пострілів {}", s.shots) } else { String::new() };
@@ -164,8 +206,12 @@ impl Battle {
             };
             v.add_child(&strong(&format!("{}{st}", a.name), 18, if s.cd == 0 { GOLD } else { DIM }));
         }
-        let stone = format!("шкода -{}%", s.stone);
-        let ef: Vec<&str> = [(s.guard, "захист"), (s.spears, "стіна списів"), (s.sweep, "готує замах"), (s.weak > 0, "налякані виттям"), (s.rage > 0, "натхнені наказом"), (s.slow, "приголомшені"), (s.stone > 0, &stone), (!s.retal, "уже відповідав")].into_iter().filter(|q| q.0).map(|q| q.1).collect();
+        let stone = format!("шкода по них -{}%", s.stone);
+        let curse = format!("прокляті +{}%", s.curse.0 + s.mark);
+        let fury = format!("лють +{}%", s.fury.0);
+        let wind = format!("вітер +{}", s.wind.0);
+        let sick = format!("отрута {} на раунд", s.poison.0);
+        let ef: Vec<&str> = [(s.guard, "захист"), (s.spears, "стіна списів"), (s.sweep, "готує замах"), (s.weak > 0, "налякані"), (s.rage > 0, "натхнені"), (s.frozen, "скуті кригою"), (s.curse.0 + s.mark > 0, &curse), (s.fury.0 > 0, &fury), (s.wind.0 > 0, &wind), (s.poison.1 > 0, &sick), (s.slow, "приголомшені"), (s.stone > 0, &stone), (!s.retal, "уже відповідав")].into_iter().filter(|q| q.0).map(|q| q.1).collect();
         if !ef.is_empty() {
             v.add_child(&label(&format!("Стан: {}", ef.join(", ")), 18, rgb(0.7, 0.85, 1.0)));
         }
@@ -173,17 +219,11 @@ impl Battle {
     }
     pub fn pop(&mut self, s: usize, t: &str, c: Color) {
         let s = &self.stacks[s];
-        let h = match s.id.s() {
-            "yetis" => 3.4,
-            "ice_giant" => 5.4,
-            _ if s.u.beast => 1.7,
-            _ => 2.3 * s.u.looks[0].size(),
-        };
-        let p = s.pos() + v3(0.0, h, 0.0);
+        let p = s.pos() + v3(0.0, s.u.height() + 0.3, 0.0);
         self.pop_at(p, t, c);
     }
     pub fn pop_at(&mut self, p: Vector3, t: &str, c: Color) {
-        self.hud.pops.push((p, t.into(), c, 0.0));
+        self.hud.pops.push((p, g::call(t), c, 0.0));
     }
     pub fn tick_pops(&mut self, dt: f32) {
         let k = dt * self.fast;
@@ -205,14 +245,7 @@ impl Battle {
         l.sort_by(|a, b| eye.distance_squared_to(self.stacks[*b].pos()).total_cmp(&eye.distance_squared_to(self.stacks[*a].pos())));
         for i in l {
             let s = &self.stacks[i];
-            let h = match s.id.s() {
-                "yetis" => 3.2,
-                "ice_giant" => 5.2,
-                "bulls" => 2.2,
-                _ if s.u.beast => 1.25,
-                _ => 2.0 * s.u.looks[0].size(),
-            };
-            let wp = s.pos() + v3(0.0, h, 0.0);
+            let wp = s.pos() + v3(0.0, s.u.height(), 0.0);
             if cam.is_position_behind(wp) {
                 continue;
             }
@@ -234,6 +267,15 @@ impl Battle {
             let life = s.top as f32 / s.u.hp as f32;
             c.draw_rect(Rect2::new(p + v2(-w, -4.0), v2(w * 2.0, 4.0)), rgba(0.0, 0.0, 0.0, 0.7));
             c.draw_rect(Rect2::new(p + v2(-w, -4.0), v2(w * 2.0 * life, 4.0)), if mine { rgb(0.5, 0.85, 0.35) } else { rgb(0.95, 0.45, 0.2) });
+            for k in 0..s.rank {
+                c.draw_circle(p + v2(-w + 6.0 + k as f32 * 9.0, -39.0), 3.6, rgb(0.1, 0.06, 0.03));
+                c.draw_circle(p + v2(-w + 6.0 + k as f32 * 9.0, -39.0), 2.8, GOLD);
+            }
+            // кольорові крапки станів праворуч від прапорця
+            let marks = [(s.frozen, rgb(0.5, 0.9, 1.0)), (s.poison.1 > 0, rgb(0.5, 1.0, 0.35)), (s.curse.0 + s.mark > 0, rgb(0.8, 0.45, 1.0)), (s.fury.0 > 0 || s.rage > 0, rgb(1.0, 0.45, 0.25)), (s.wind.0 > 0, rgb(0.75, 1.0, 0.9))];
+            for (k, m) in marks.iter().filter(|m| m.0).enumerate() {
+                c.draw_circle(p + v2(w + 12.0 + (k / 2) as f32 * 11.0, -6.0 + (k % 2) as f32 * 11.0), 4.5, m.1);
+            }
             if s.guard || s.stone > 0 {
                 c.draw_circle(p + v2(w + 12.0, -20.0), 7.0, if s.guard { rgb(0.6, 0.8, 1.0) } else { rgb(0.65, 0.75, 0.5) });
             }
@@ -264,11 +306,54 @@ impl Battle {
         }
     }
     pub fn open_book(&mut self) {
+        let mana = format!("Мана {}/{}", self.mana, g::stat("mana_max"));
+        let note = if self.casts_left() { "" } else { "Цього раунду закляття вже використано." };
+        let l: Vec<Leaf> = db()
+            .m
+            .spells
+            .iter()
+            .filter(|(id, _)| g::knows(id))
+            .map(|(id, d)| Leaf {
+                id: *id,
+                icon: d.icon,
+                col: d.col,
+                name: format!("{} {}", d.name, "I".repeat(spell_level(id) as usize)),
+                sub: format!("{}, мана {}", d.school, spell_cost(id)),
+                text: d.text.replace("%d", &spell_power(id).to_string()).replace("%%", "%"),
+                on: self.can_cast(id),
+            })
+            .collect();
+        self.sheet("Книга заклять", &mana, note, l, |id| {
+            let mut x = bm();
+            x.close_book();
+            x.mode = Mode::Spell(id);
+            x.snap_target();
+            x.aim();
+            x.refresh();
+        });
+    }
+    /// Список бойових дій героїні.
+    pub fn open_acts(&mut self) {
+        let l: Vec<Leaf> = g::acts()
+            .into_iter()
+            .map(|id| {
+                let a = &db().m.acts[&id];
+                let n = battle::act_wait(self, &id);
+                Leaf { id, icon: a.icon, col: GOLD, name: a.name.clone(), sub: if n > 0 { format!("Буде готове через {n} р.") } else { "Готове".into() }, text: a.text.clone(), on: n == 0 }
+            })
+            .collect();
+        self.sheet("Уміння героїні", "", "", l, |id| {
+            bm().close_book();
+            battle::pick_act(id);
+        });
+    }
+    /// Вікно з картками: ліворуч сітка, праворуч опис вибраної.
+    fn sheet(&mut self, head: &str, side: &str, note: &str, l: Vec<Leaf>, go: impl Fn(Id) + Copy + 'static) {
         self.close_book();
         snd::play("open", 0.8);
         let mut bg = ColorRect::new_alloc();
         bg.set_color(rgba(0.0, 0.0, 0.0, 0.45));
-        self.hud.root.add_child(&bg);
+        crate::game::ui_root().add_child(&bg);
         fill(&bg);
         let mut cc = CenterContainer::new_alloc();
         bg.add_child(&cc);
@@ -279,60 +364,63 @@ impl Battle {
         p.add_child(&v);
         let mut h = hb(10);
         v.add_child(&h);
-        h.add_child(&title("Книга заклять", 34, GOLD));
-        let mut m = label(&format!("Мана {}/{}", self.mana, g::stat("mana_max")), 22, rgb(0.6, 0.8, 1.0));
+        h.add_child(&title(head, 34, GOLD));
+        let mut m = label(side, 22, rgb(0.6, 0.8, 1.0));
         expand(&m);
         m.set_horizontal_alignment(HorizontalAlignment::RIGHT);
         h.add_child(&m);
-        if !self.casts_left() {
-            v.add_child(&label("Цього раунду закляття вже використано.", 20, rgb(1.0, 0.7, 0.5)));
+        if !note.is_empty() {
+            v.add_child(&label(note, 20, rgb(1.0, 0.7, 0.5)));
         }
-        let mut row = hb(14);
+        let mut row = hb(18);
         v.add_child(&row);
+        let mut gr = grid(3, 10, 10);
+        row.add_child(&gr);
+        let mut info = vb(8);
+        min_size(&info, 300.0, 250.0);
+        row.add_child(&info);
         let mut first: Option<Gd<Button>> = None;
-        for (id, d) in &db().m.spells {
-            let id: Id = *id;
-            let mut bt = button("", 290.0, move || {
-                let mut x = bm();
-                x.close_book();
-                x.mode = Mode::Spell(id);
-                x.snap_target();
-                x.aim();
-                x.refresh();
-            });
-            min_size(&bt, 290.0, 236.0);
-            row.add_child(&bt);
-            let mut c = vb(6);
+        for q in l {
+            let id = q.id;
+            let mut bt = button("", 0.0, move || go(id));
+            min_size(&bt, 218.0, 78.0);
+            gr.add_child(&bt);
+            let mut c = hb(10);
             bt.add_child(&c);
-            dock(&c, LayoutPreset::FULL_RECT, 16);
+            dock(&c, LayoutPreset::FULL_RECT, 9);
             pass(&c);
-            let gem = gap(0.0, 50.0);
-            let (mut g2, col) = (gem.clone(), d.col);
-            now_on(&gem, "draw", move || {
-                let o = v2(g2.get_size().x * 0.5, 25.0);
-                g2.draw_circle(o, 24.0, col.with_alpha(0.25));
-                g2.draw_circle(o, 16.0, col);
-                g2.draw_circle(o - v2(5.0, 5.0), 5.0, rgba(1.0, 1.0, 1.0, 0.5));
+            c.add_child(&icon(&q.icon, 44.0, q.col));
+            let mut t = vb(0);
+            t.set_alignment(AlignmentMode::CENTER);
+            pass(&t);
+            c.add_child(&t);
+            t.add_child(&title(&q.name, 20, TEXT));
+            t.add_child(&label(&q.sub, 16, DIM));
+            let (mut inf, on) = (info.clone(), q.on);
+            now_on(&bt, "focus_entered", move || {
+                clear_kids(&inf);
+                inf.add_child(&title(&q.name, 26, q.col.lightened(0.2)));
+                inf.add_child(&strong(&q.sub, 19, DIM));
+                inf.add_child(&wrap(&q.text, 300.0, 21, TEXT));
             });
-            c.add_child(&gem);
-            let lv = g().spells[&id] as usize;
-            let mut a = title(&format!("{} {}", d.name, "I".repeat(lv)), 24, TEXT);
-            let mut e = strong(&format!("Школа: {}. Мана: {}", d.school, spell_cost(&id)), 18, d.col);
-            let mut t = wrap(&d.text.replace("%d", &spell_power(&id).to_string()).replace("%%", "%"), 250.0, 19, DIM);
-            for x in [&mut a, &mut e, &mut t] {
-                center(x);
-                c.add_child(&*x);
-            }
-            if !self.can_cast(&id) {
-                bt.set_disabled(true);
+            if !on {
                 bt.set_modulate(rgba(1.0, 1.0, 1.0, 0.5));
+                bt.set_disabled(true);
+                // опис видно й тоді, коли закляття зараз недоступне
+                let mut b2 = bt.clone();
+                now_on(&bt, "mouse_entered", move || {
+                    b2.emit_signal("focus_entered", &[]);
+                });
             } else if first.is_none() {
                 first = Some(bt);
             }
         }
         v.add_child(&hint("b_back", "Закрити", 19).0);
-        if let Some(mut f) = first {
-            f.grab_focus();
+        match first {
+            Some(mut f) => f.grab_focus(),
+            None => {
+                info.add_child(&wrap("Зараз нічого не можна застосувати.", 300.0, 21, DIM));
+            }
         }
         bg.set_mouse_filter(MouseFilter::STOP);
         self.hud.book = Some(bg);
@@ -343,6 +431,14 @@ impl Battle {
             return;
         }
         let l: Vec<usize> = match self.mode {
+            Mode::Spell(s) if db::spell(&s).target == Kind::Cell => {
+                // вільний гекс біля найближчого ворога
+                let me = self.stacks[self.hs].cell;
+                if let Some(c) = (0..self.cells.len() as i32).filter(|c| self.vacant(*c)).min_by_key(|c| battle::dist(*c, me)) {
+                    self.cursor = c;
+                }
+                return;
+            }
             Mode::Spell(s) => self.alive(if db::spell(&s).target == Kind::Enemy { 1 } else { 0 }),
             _ => (0..self.stacks.len()).filter(|i| self.stacks[*i].n > 0 && self.abil_ok(self.me(), *i)).collect(),
         };

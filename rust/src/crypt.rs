@@ -54,6 +54,7 @@ impl World {
         self.plates();
         self.teleports();
         self.crypt_dress();
+        self.crypt_far();
         self.finds();
     }
     /// Стіна кімнати, лицем усередину, з отвором посередині або без нього.
@@ -79,7 +80,26 @@ impl World {
         self.add(&merged(&l, TONE));
     }
     fn rooms(&mut self) {
-        for (x, z0, z1) in [(8.0, 22.0, 36.0), (12.0, 0.0, 22.0), (14.0, -52.0, 0.0), (18.0, -90.0, -52.0)] {
+        // бічні зали: костниця праворуч, архів ліворуч
+        for s in [-1.0, 1.0] {
+            self.side((s * 18.0, -90.0), (s * 18.0, -52.0), -90.0 * s, true);
+            let (a, b) = (18.0 * s, 78.0 * s);
+            self.side((a, -48.0), (b, -48.0), 180.0, false);
+            self.side((a, -94.0), (b, -94.0), 0.0, false);
+            self.side((b, -94.0), (b, -48.0), -90.0 * s, false);
+            self.side((a, -52.0), (a, -48.0), 90.0 * s, false);
+            self.side((a, -94.0), (a, -90.0), 90.0 * s, false);
+            self.side((s * 38.0, -156.0), (s * 38.0, -94.0), -90.0 * s, false);
+            self.side((a, -94.6), (s * 38.0, -94.6), 180.0, false);
+            for (x, z) in [(24.0, -49.0), (52.0, -49.0), (24.0, -93.0), (52.0, -93.0), (76.0, -58.0), (76.0, -84.0), (35.0, -104.0), (35.0, -124.0), (35.0, -146.0)] {
+                let p = v3(s * x, 2.4, z);
+                self.far_lamp(if s > 0.0 { rgb(1.0, 0.62, 0.3) } else { rgb(0.45, 0.7, 1.0) }, 4.0, 15.0, p, 50.0);
+                self.glow(p, if s > 0.0 { rgb(1.0, 0.55, 0.2) } else { rgb(0.4, 0.65, 1.0) }, 1.5);
+            }
+        }
+        // глибока зала за вівтарем
+        self.side((-38.0, -156.0), (38.0, -156.0), 0.0, false);
+        for (x, z0, z1) in [(8.0, 22.0, 36.0), (12.0, 0.0, 22.0), (14.0, -52.0, 0.0)] {
             self.side((-x, z0), (-x, z1), 90.0, false);
             self.side((x, z0), (x, z1), -90.0, false);
         }
@@ -87,7 +107,7 @@ impl World {
         for (x, z) in [(12.0, 22.0), (14.0, 0.0), (18.0, -52.0)] {
             self.side((-x, z), (x, z), 0.0, true);
         }
-        self.side((-18.0, -90.0), (18.0, -90.0), 0.0, false);
+        self.side((-18.0, -90.0), (18.0, -90.0), 0.0, true);
         for (x, z) in [(-7.4, 31.0), (7.4, 27.0), (-11.4, 17.0), (11.4, 6.0), (-13.4, -5.0), (13.4, -8.0), (-13.4, -42.0), (13.4, -42.0), (-17.4, -58.0), (17.4, -58.0), (-17.4, -80.0), (17.4, -80.0)] {
             let p = v3(x, 2.2, z);
             let s: f32 = if x < 0.0 { 1.0 } else { -1.0 };
@@ -133,6 +153,41 @@ impl World {
             self.crypt.as_mut().unwrap().portals.push((p, to));
         }
         self.story_box("crypt_chest", v3(10.6, 0.0, -25.4), -30.0, 2.4, 150, "h_seven", None);
+    }
+    /// Полиці архіву, саркофаги костниці, стовпи глибокої зали.
+    fn crypt_far(&mut self) {
+        let st = mat(rgb(0.36, 0.39, 0.46), 0.95, 0.0, 0.0);
+        let wood = paint(rgb(0.24, 0.17, 0.12));
+        for i in 0..5 {
+            for z in [-52.5, -89.5] {
+                let x = 27.0 + i as f32 * 11.0;
+                // костниця
+                self.add(&mi_at(&boxed(v3(2.4, 0.9, 1.1), &st), v3(x, 0.45, z)));
+                self.add(&mi_at(&boxed(v3(2.6, 0.16, 1.3), &st), v3(x, 0.98, z)));
+                self.solid(x, z, 1.1, 1.2);
+                // архів
+                self.add(&mi_at(&boxed(v3(3.4, 2.8, 0.7), &wood), v3(-x, 1.4, z)));
+                for k in 0..3 {
+                    let c = [rgb(0.45, 0.2, 0.16), rgb(0.2, 0.3, 0.45), rgb(0.4, 0.36, 0.2)][(i + k) % 3];
+                    self.add(&mi_at(&boxed(v3(3.0, 0.5, 0.74), &paint(c)), v3(-x, 0.6 + k as f32 * 0.8, z)));
+                }
+                self.solid(-x, z, 1.4, 2.6);
+            }
+        }
+        for s in [-1.0, 1.0] {
+            for k in 0..3 {
+                let (x, z) = (s * 24.0, -104.0 - k as f32 * 20.0);
+                let mut n = node3();
+                n.set_position(v3(x, 0.0, z));
+                self.add(&n);
+                cyl(&mut n, 1.0, 0.8, 5.6, 2.8, &st);
+                cyl(&mut n, 1.3, 1.3, 0.4, 0.2, &st);
+                self.solid(x, z, 1.1, 5.0);
+            }
+        }
+        for (i, p) in self.def.pois.iter().enumerate() {
+            self.shrine(i, p);
+        }
     }
     fn crypt_dress(&mut self) {
         self.props(

@@ -1,5 +1,5 @@
 //! Вікна з живою моделлю: Ярина в повний зріст і огляд загону.
-use crate::db::{Id, Kind, abil, unit};
+use crate::db::{self, Id, Kind, abil};
 use crate::g::{self, g};
 use crate::ui::*;
 use crate::util::*;
@@ -94,8 +94,13 @@ impl UnitView {
         UnitView { node, st, col, id: None }
     }
     pub fn show(&mut self, id: Id, n: i32, foe: bool) {
+        self.show_as(id, n, 0, foe);
+    }
+    /// Загін із досвідом: показники з урахуванням звання.
+    pub fn show_as(&mut self, id: Id, n: i32, xp: i32, foe: bool) {
         clear_kids(&self.col);
-        let u = unit(&id);
+        let rank = db::rank(xp);
+        let u = db::ranked(id, rank);
         let v = &mut self.col;
         let hero = id == "hero";
         v.add_child(&title(&u.name, 28, if foe { rgb(1.0, 0.55, 0.35) } else { GOLD }));
@@ -107,6 +112,10 @@ impl UnitView {
             format!("У загоні {n}, найбільше {}", g::cap(&id))
         };
         v.add_child(&label(&sub, 20, DIM));
+        if !foe && !hero {
+            let next = db::RANKS.get(rank as usize + 1).map_or(String::new(), |q| format!(", досвід {xp}/{}", q.1));
+            v.add_child(&starred(rank, &format!("{}{next}", db::RANKS[rank as usize].0), 18, if rank > 0 { GOLD } else { DIM }));
+        }
         let mut gr = grid(4, 12, 2);
         v.add_child(&gr);
         let mut st = vec![("Здоров'я", u.hp.to_string()), ("Хід", u.spd.to_string()), ("Атака", u.atk.to_string()), ("Черга", u.init.to_string()), ("Захист", u.def.to_string()), ("Шкода", format!("{}-{}", u.dmg[0], u.dmg[1]))];
@@ -114,7 +123,7 @@ impl UnitView {
             st.extend([("Постріли", u.shots.to_string()), ("Дальність", u.range.to_string())]);
         }
         if !foe && !hero {
-            st.extend([("Лідерство", u.lead.to_string()), ("Ціна", u.cost.to_string())]);
+            st.extend([("Лідерство", u.lead.to_string()), ("Ціна", g::cost(&id).to_string())]);
         }
         for (k, x) in st {
             gr.add_child(&label(k, 19, DIM));
@@ -122,7 +131,7 @@ impl UnitView {
         }
         v.add_child(&strong(&u.trait_name, 20, TEXT));
         v.add_child(&wrap(&u.trait_text, 330.0, 18, DIM));
-        if let Some(a) = abil(&id) {
+        if let Some(a) = if hero { Some(&db::db().m.acts[&g::hero().act]) } else { abil(&id) } {
             let mut h = hb(8);
             v.add_child(&h);
             h.add_child(&icon(&a.icon, 30.0, GOLD));
@@ -145,6 +154,11 @@ impl UnitView {
         let (p, t) = match d.file.map(|f| f.s()) {
             Some("Yeti.gltf") => (v3(0.0, 1.9, 8.2) * s, v3(0.0, 1.35, 0.0) * s),
             Some("Bull.gltf") => (v3(0.0, 1.8, 7.0), v3(0.0, 0.9, 0.0)),
+            Some(f) if !["Fox.gltf", "Wolf.gltf", "Husky.gltf", "Stag.gltf"].contains(&f) => {
+                let q = art::bounds(&m);
+                let (h, c) = (q.size.y.max(q.size.x * 0.8) * s, (q.position.y + q.size.y * 0.5) * s);
+                (v3(0.0, c + h * 0.2, h * 2.7), v3(0.0, c, 0.0))
+            }
             Some(_) => (v3(0.0, 0.95, 4.2), v3(0.0, 0.55, 0.0)),
             None => (v3(0.0, 1.25, 4.6) * s, v3(0.0, 0.95, 0.0) * s),
         };

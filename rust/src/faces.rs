@@ -84,6 +84,11 @@ pub async fn make(mut host: Gd<Node>, only: Option<&str>) {
         let (p, t) = match d.file.map(|f| f.s()) {
             Some("Yeti.gltf") => (v3(0.0, 1.9, 9.0) * s, v3(0.0, 1.75, 0.0) * s),
             Some("Bull.gltf") => (v3(0.0, 2.2, 7.0), v3(-0.6, 1.5, 0.0)),
+            Some(f) if !["Fox.gltf", "Wolf.gltf", "Husky.gltf", "Stag.gltf"].contains(&f) => {
+                let q = art::bounds(&n);
+                let (h, c) = (q.size.y.max(q.size.x * 0.6) * s, (q.position.y + q.size.y * 0.55) * s);
+                (v3(0.0, c + h * 0.15, h * 2.6), v3(0.0, c, 0.0))
+            }
             Some(_) => (v3(0.0, 1.0, 4.4), v3(-0.3, 0.72, 0.0)),
             None => (v3(0.0, 1.62, 2.1) * s, v3(0.0, 1.5, 0.0) * s),
         };

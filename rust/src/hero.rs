@@ -47,7 +47,8 @@ fn shirt(p: &[&str], c: Color) -> Wear {
     Wear { outfit: "Female_Peasant".into(), parts: p.iter().map(|x| Id::new(x)).collect(), tint: c, metal: false }
 }
 fn build(right: Option<Held>) -> Gd<Node3D> {
-    let linen = rgb(0.9, 0.85, 0.8);
+    let me = crate::g::hero();
+    let linen = me.tint;
     let mut l = vec![];
     for (k, plain) in [("body", Some(shirt(&["_Body", "_Legs"], linen))), ("hands", Some(shirt(&["_Arms"], linen))), ("feet", Some(shirt(&["_Feet"], Color::WHITE))), ("head", None)] {
         // чого немає на ній, те замінює проста сорочка
@@ -56,8 +57,8 @@ fn build(right: Option<Held>) -> Gd<Node3D> {
             None => plain,
         });
     }
-    let hair: &[&str] = if eq("head").is_some() { &[] } else { &["Hair_Long"] };
-    art::dressed(&l, hair, rgb(0.62, 0.24, 0.11), right)
+    let hair: &[&str] = if eq("head").is_some() { &[] } else { &[me.hair.s()] };
+    art::dressed(&l, hair, me.hair_col, right)
 }
 fn stain(n: &Gd<Node3D>, w: &Weapon) {
     if w.tint != Color::WHITE {
@@ -70,6 +71,7 @@ pub fn make_hero() -> Gd<Node3D> {
     if let Some(w) = eq("weapon").and_then(|i| item(&i).weapon.as_ref()) {
         let (at, rot) = match w.model.s() {
             "@spear" | "@staff" => (v3(-0.1, 0.05, -0.2), -28.0),
+            m if m.starts_with("!Axe") || m.starts_with("!Hammer") => (v3(-0.12, 0.1, -0.2), -35.0),
             m if m.contains("Axe") => (v3(0.0, 0.05, -0.2), 58.0),
             _ => (v3(0.16, 0.22, -0.2), 148.0),
         };
@@ -87,7 +89,7 @@ pub fn make_hero() -> Gd<Node3D> {
 }
 /// Ярина в бою: зброя в руці.
 pub fn battle_hero() -> Gd<Node3D> {
-    let held = |m: Id, s: f32| Held { model: m, pos: HAND, rot: if m.contains("Axe") { v3(0.0, -90.0, 0.0) } else { v3(90.0, 0.0, 0.0) }, scale: s };
+    let held = |m: Id, s: f32| Held { model: m, pos: HAND, rot: if m.starts_with('!') { v3(90.0, 0.0, 0.0) } else if m.contains("Axe") { v3(0.0, -90.0, 0.0) } else { v3(90.0, 0.0, 0.0) }, scale: s };
     let Some(w) = eq("weapon").and_then(|i| item(&i).weapon.as_ref()) else {
         return build(Some(held("Sword_Bronze".into(), 0.7)));
     };
