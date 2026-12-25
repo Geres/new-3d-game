@@ -91,6 +91,7 @@ func _mesh_of(path: String, h: float, sway: float, tint := Color.WHITE, flat_n :
 			m.surface_set_material(i, foliage(mt, h, sway, tint if mt.resource_name != "Flowers" else Color.WHITE, flat_n))
 		else:
 			mt = mt.duplicate(); mt.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+			if mt.resource_name == "Bark_NormalTree": mt.albedo_color = Color(0.56, 0.66, 0.68)
 			if mt.vertex_color_use_as_albedo: mt.vertex_color_use_as_albedo = false
 			m.surface_set_material(i, mt)
 	return [m, l[0][1]]

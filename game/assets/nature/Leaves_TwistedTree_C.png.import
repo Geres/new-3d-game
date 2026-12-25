@@ -3,20 +3,19 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://df1q05fl64f5l"
-path.s3tc="res://.godot/imported/Leaves_TwistedTree_C.png-872e2a5b47cfa659944020cd4b051ee4.s3tc.ctex"
+path="res://.godot/imported/Leaves_TwistedTree_C.png-872e2a5b47cfa659944020cd4b051ee4.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://assets/nature/Leaves_TwistedTree_C.png"
-dest_files=["res://.godot/imported/Leaves_TwistedTree_C.png-872e2a5b47cfa659944020cd4b051ee4.s3tc.ctex"]
+dest_files=["res://.godot/imported/Leaves_TwistedTree_C.png-872e2a5b47cfa659944020cd4b051ee4.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=0
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

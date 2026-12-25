@@ -148,8 +148,8 @@ func compare(id: String) -> bool:
 	for side in 2:
 		var c := UI.vb(8); c.size_flags_horizontal = SIZE_EXPAND_FILL; h.add_child(c)
 		var l := UI.label(["Військо Ярини", "Попільники"][side], 26, [UI.GOLD, Color(1, 0.5, 0.3)][side], UI.head); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; c.add_child(l)
-		var g := HFlowContainer.new(); g.alignment = FlowContainer.ALIGNMENT_CENTER; g.custom_minimum_size = Vector2(500, 0); c.add_child(g)
-		for a in (G.s.army if side == 0 else b.enemies): g.add_child(UI.card(a[0], a[1], 88, true))
+		var g := HFlowContainer.new(); g.alignment = FlowContainer.ALIGNMENT_CENTER; g.custom_minimum_size = Vector2(560, 0); c.add_child(g)
+		for a in (G.s.army if side == 0 else b.enemies): g.add_child(UI.card(a[0], a[1], 80, true))
 	var tot := mine + theirs
 	var br := UI.hb(0); br.custom_minimum_size.y = 16; v.add_child(br)
 	for q in [[mine, Color(0.85, 0.65, 0.3)], [theirs, Color(0.75, 0.22, 0.12)]]:

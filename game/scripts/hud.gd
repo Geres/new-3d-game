@@ -17,7 +17,7 @@ func setup(w: World, p: Player) -> void:
 	world = w; player = p
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT); mouse_filter = MOUSE_FILTER_IGNORE
 	_compass = Control.new(); _compass.custom_minimum_size = Vector2(620, 56); add_child(_compass)
-	_compass.set_anchors_and_offsets_preset(PRESET_CENTER_TOP, PRESET_MODE_MINSIZE, 14); _compass.mouse_filter = MOUSE_FILTER_IGNORE
+	_compass.set_anchors_and_offsets_preset(PRESET_CENTER_TOP); _compass.offset_left = -310; _compass.offset_right = 310; _compass.offset_top = 12; _compass.offset_bottom = 68; _compass.mouse_filter = MOUSE_FILTER_IGNORE
 	_compass.draw.connect(_draw_compass)
 	var q := PanelContainer.new(); q.add_theme_stylebox_override("panel", UI.box(Color(0.06, 0.05, 0.05, 0.6), Color(0.6, 0.42, 0.2, 0.6), 0, 6, 14)); q.mouse_filter = MOUSE_FILTER_IGNORE
 	var v := UI.vb(2); v.mouse_filter = MOUSE_FILTER_IGNORE; _q1 = UI.title("", 24); _q2 = UI.wrap("", 270, 20); v.add_child(_q1); v.add_child(_q2); q.add_child(v); add_child(q)
