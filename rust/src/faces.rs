@@ -43,6 +43,25 @@ pub fn studio(vp: &mut Gd<SubViewport>, bg: Color, rim: bool) -> Gd<Environment>
     e
 }
 
+/// Портрети зберігаються на диску: знімати їх знову треба, лише коли змінився вигляд.
+fn shelf(id: &str, d: &Look) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (crate::db::VERSION, format!("{d:?}")).hash(&mut h);
+    let dir = ProjectSettings::singleton().globalize_path("user://faces").to_string();
+    let _ = std::fs::create_dir_all(&dir);
+    format!("{dir}/{id}-{:x}.png", h.finish())
+}
+/// Прибирає портрети попередніх версій.
+fn sweep(keep: &[String]) {
+    let dir = ProjectSettings::singleton().globalize_path("user://faces").to_string();
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if !keep.iter().any(|k| k.ends_with(&*f.file_name().to_string_lossy())) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
+}
+
 /// Знімає портрети всіх загонів або лише один (`only`).
 pub async fn make(mut host: Gd<Node>, only: Option<&str>) {
     if headless() || (only.is_none() && T.with(|t| !t.borrow().is_empty())) {
@@ -59,16 +78,24 @@ pub async fn make(mut host: Gd<Node>, only: Option<&str>) {
     c.set_fov(24.0);
     vp.add_child(&c);
     let plain = Look::default();
+    let mut kept = vec![];
     let list: Vec<Id> = db().u.units.keys().copied().filter(|k| only.is_none_or(|o| *k == *o)).collect();
     for id in list {
         let hero = id == "hero";
         let d = if hero { &plain } else { &db().u.units[&id].looks[0] };
+        let file = shelf(&id, d);
+        if !hero {
+            kept.push(file.clone());
+            let ready = std::path::Path::new(&file).exists().then(|| Image::load_from_file(&file)).flatten().and_then(|i| ImageTexture::create_from_image(&i));
+            if let Some(t) = ready {
+                T.with(|x| x.borrow_mut().insert(id, t.upcast()));
+                continue;
+            }
+        }
         let mut n = if hero {
             hero::make_hero()
-        } else if d.file.is_some() {
-            art::animal(d)
         } else {
-            art::human(d)
+            art::shape(d)
         };
         vp.add_child(&n);
         n.set_rotation_degrees(v3(0.0, -28.0, 0.0));
@@ -90,6 +117,8 @@ pub async fn make(mut host: Gd<Node>, only: Option<&str>) {
                 (v3(0.0, c + h * 0.15, h * 2.6), v3(0.0, c, 0.0))
             }
             Some(_) => (v3(0.0, 1.0, 4.4), v3(-0.3, 0.72, 0.0)),
+            None if d.mount.is_some() => (v3(0.0, 2.3, 5.6), v3(0.0, 1.75, 0.0)),
+            None if d.build.is_some() => (v3(0.0, 1.6, 3.0) * s, v3(0.0, 1.35, 0.0) * s),
             None => (v3(0.0, 1.62, 2.1) * s, v3(0.0, 1.5, 0.0) * s),
         };
         c.look_at_from_position(p, t);
@@ -101,9 +130,15 @@ pub async fn make(mut host: Gd<Node>, only: Option<&str>) {
         if let Some(img) = vp.get_texture().and_then(|t| t.get_image())
             && let Some(t) = ImageTexture::create_from_image(&img)
         {
+            if !hero {
+                img.save_png(&file);
+            }
             T.with(|x| x.borrow_mut().insert(id, t.upcast()));
         }
         n.free();
     }
     vp.queue_free();
+    if only.is_none() {
+        sweep(&kept);
+    }
 }

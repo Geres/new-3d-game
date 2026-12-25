@@ -150,6 +150,7 @@ impl INode3D for PopilMain {
         faces::drop_all();
         art::drop_cache();
         snd::drop_all();
+        crate::rig::drop_all();
         crate::terrain::drop_all();
         crate::ui::drop_all();
         HOST.with(|h| *h.borrow_mut() = None);

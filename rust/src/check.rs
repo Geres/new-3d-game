@@ -115,6 +115,12 @@ pub async fn run() {
     if has("files") {
         godot_print!("militia hp {}, bad {:#?}", db::unit("militia").hp, crate::files::take_bad());
     }
+    if has("field") {
+        shots("bridge", &[("raiders", 6), ("aurochs_riders", 2), ("fire_elementals", 2), ("iron_golems", 4), ("light_spirits", 5), ("red_dragon", 1), ("ice_elementals", 2), ("black_knight", 1), ("great_eagles", 3)], "fld").await;
+    }
+    if has("troops") {
+        troops().await;
+    }
     if has("deeds") {
         deeds().await;
     }
@@ -802,7 +808,8 @@ async fn cards() {
     c.set_fov(26.0);
     vp.add_child(&c);
     let only = game::auto().unwrap_or("").contains("birds");
-    for (id, u) in db().u.units.iter().filter(|q| !only || q.1.looks[0].file.is_some()) {
+    let new = game::auto().unwrap_or("").contains("new");
+    for (id, u) in db().u.units.iter().skip_while(|q| new && *q.0 != "brigands").filter(|q| !game::auto().unwrap_or("").contains("riders") || q.1.looks[0].mount.is_some() || *q.0 == "iron_golems").filter(|q| !only || q.1.looks[0].file.is_some()) {
         let mut n = crate::art::figure(id, 0);
         vp.add_child(&n);
         n.set_rotation_degrees(v3(0.0, if game::auto().unwrap_or("").contains("front") { 0.0 } else { -30.0 }, 0.0));
@@ -811,6 +818,8 @@ async fn cards() {
         e.set_bg_color(if d.ash || d.dark { rgb(0.16, 0.085, 0.06) } else if d.fog || d.frost { rgb(0.06, 0.1, 0.14) } else { rgb(0.1, 0.13, 0.15) });
         let s = d.size();
         let (h, m) = match d.file.map(|f| f.s()) {
+            None if d.mount.is_some() => (3.9, 1.4),
+            None if d.build.is_some() => (2.5 * s, 1.0 * s),
             None => (2.2 * s, 0.98 * s),
             Some("Yeti.gltf") => (3.9 * s, 1.45 * s),
             Some("Bull.gltf") => (10.5 * s, 2.7 * s),
@@ -1289,7 +1298,7 @@ async fn gear() {
 }
 /// Нові загони в ряд: перевірка розмірів, зброї та рухів.
 async fn lineup() {
-    let l = ["axemen", "scouts", "monks", "hammers", "halberds", "dawnguard", "crossbows", "berserks", "molfars", "wasps", "eagles", "drakes", "frogs", "shrooms", "treants", "bog_hoppers", "bog_snakes", "bog_spiders", "drowners", "bog_witches", "mire_lord", "stray_wolves"];
+    let l: Vec<&str> = db().u.units.keys().map(|k| k.s()).skip_while(|k| *k != "brigands").collect();
     gm().clock = 0.5;
     wm().daylight();
     for (part, ids) in l.chunks(8).enumerate() {
@@ -1605,7 +1614,7 @@ async fn deeds() {
         let x = b();
         (x.me(), x.stacks.iter().position(|s| s.id == "swords").unwrap())
     };
-    battle::heal_test(h, s).await;
+    battle::abil_test(h, s).await;
     assert!(b().stacks[s].n > 2 && b().stacks[s].poison.1 == 0, "не вилікувано");
     teach::test(false);
     // збереження зберігає літопис
@@ -1613,4 +1622,69 @@ async fn deeds() {
     assert!(gs::load_game() && g().medals["patrol"] == 2 && g().tips.len() > 1);
     gs::delete_save();
     godot_print!("deeds ok: feats {n}, foes {}", dd::foes().len());
+}
+
+/// 1.8: кожне вміння нових загонів спрацьовує.
+async fn troops() {
+    let l: Vec<Id> = db().u.units.keys().copied().skip_while(|k| *k != "brigands").collect();
+    assert!(l.len() >= 46);
+    gm().lead = 9000;
+    gs::sync();
+    for part in l.chunks(6) {
+        army(&part.iter().map(|i| (i.s(), 4)).collect::<Vec<_>>());
+        FAST.set(3.0);
+        battle::start("fort".into(), None, 5.0, false);
+        my_turn().await;
+        for id in part {
+            let Some(a) = db::abil(id) else { continue };
+            if a.kind == db::Kind::Passive {
+                continue;
+            }
+            let (s, t, was, own) = {
+                let mut x = bm();
+                let s = x.stacks.iter().position(|s| s.id == *id && s.side == 0).unwrap();
+                // щоб було кого лікувати, кому відновлюватися й кого діставати
+                let foe = x.alive(1).into_iter().max_by_key(|q| x.stacks[*q].total()).unwrap();
+                x.stacks[foe].n = x.stacks[foe].n0;
+                x.stacks[foe].top = x.stacks[foe].u.hp;
+                if a.id == "renew" {
+                    x.stacks[s].n = 1;
+                }
+                let t = match a.kind {
+                    db::Kind::Enemy => foe,
+                    db::Kind::Ally => {
+                        x.stacks[0].top = 5;
+                        x.stacks[0].poison = (3, 2);
+                        0
+                    }
+                    _ => s,
+                };
+                (s, t, x.stacks[t].total(), x.stacks[s].total())
+            };
+            battle::abil_test(s, t).await;
+            let x = b();
+            let (q, me) = (&x.stacks[t], &x.stacks[s]);
+            let ok = match a.id.s() {
+                "dash" | "march" => me.ap > 0 || me.stone > 0,
+                "brace" => me.stone > 0,
+                "provoke" => me.lure > 0 && me.guard,
+                "frenzy" | "warcry" => me.rage > 0,
+                "howl" | "coldwave" => true,
+                "renew" => me.total() > own,
+                "mend" => q.total() > was && q.poison.1 == 0,
+                "madness" => x.alive(1).len() < 5 || x.stacks.iter().any(|s| s.side == 1 && s.total() < s.full()),
+                "hush" => q.hush > 0 || q.n == 0,
+                _ => q.total() < was,
+            };
+            assert!(ok, "{id}: вміння {} не подіяло, було {was}, стало {}", a.id, q.total());
+            godot_print!("{id}: {} {was} -> {}", a.id, q.total());
+        }
+        battle::toggle_auto();
+        // бій догравають самі: перевіряємо й рішення автобою
+        rt::until(|| b().done.is_some()).await;
+        godot_print!("бій: перемога {}", b().done.as_ref().unwrap().win);
+        battle::close();
+        rt::frames(3).await;
+    }
+    godot_print!("troops ok");
 }

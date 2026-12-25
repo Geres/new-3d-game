@@ -211,7 +211,7 @@ impl Battle {
         let fury = format!("лють +{}%", s.fury.0);
         let wind = format!("вітер +{}", s.wind.0);
         let sick = format!("отрута {} на раунд", s.poison.0);
-        let ef: Vec<&str> = [(s.guard, "захист"), (s.spears, "стіна списів"), (s.sweep, "готує замах"), (s.weak > 0, "налякані"), (s.rage > 0, "натхнені"), (s.frozen, "скуті кригою"), (s.curse.0 + s.mark > 0, &curse), (s.fury.0 > 0, &fury), (s.wind.0 > 0, &wind), (s.poison.1 > 0, &sick), (s.slow, "приголомшені"), (s.stone > 0, &stone), (!s.retal, "уже відповідав")].into_iter().filter(|q| q.0).map(|q| q.1).collect();
+        let ef: Vec<&str> = [(s.guard, "захист"), (s.lure > 0, "кличуть ворогів на себе"), (s.hush > 0, "німота: без умінь"), (s.spears, "стіна списів"), (s.sweep, "готує замах"), (s.weak > 0, "налякані"), (s.rage > 0, "натхнені"), (s.frozen, "скуті кригою"), (s.curse.0 + s.mark > 0, &curse), (s.fury.0 > 0, &fury), (s.wind.0 > 0, &wind), (s.poison.1 > 0, &sick), (s.slow, "приголомшені"), (s.stone > 0, &stone), (!s.retal, "уже відповідав")].into_iter().filter(|q| q.0).map(|q| q.1).collect();
         if !ef.is_empty() {
             v.add_child(&label(&format!("Стан: {}", ef.join(", ")), 18, rgb(0.7, 0.85, 1.0)));
         }

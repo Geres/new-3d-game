@@ -317,11 +317,21 @@ pub fn start_with(hero: &str, class: &str, army: &[(Id, i32)]) {
         s.spells.insert(k, 1);
     }
     s.hpoints += c.hpoints;
+    fill_stock(&mut s);
     *gm() = s;
     // зайві воїни вишколу чекають у резерві, повідомляти про це ще нікому
     fit();
     TOASTS.with(|q| q.borrow_mut().clear());
     sync();
+}
+/// Скільки воїнів кожного загону чекає у вербувальників; нові загони з'являються й у старих збереженнях.
+fn fill_stock(s: &mut State) {
+    let u = &db().u;
+    for l in [&u.recruits, &u.recruits_city, &u.recruits_snow, &u.recruits_camp, &u.recruits_bog, &u.recruits_sand] {
+        for i in l {
+            s.stock.entry(*i).or_insert((360 / db::unit(i).lead).clamp(1, 24));
+        }
+    }
 }
 pub fn hero() -> &'static db::HeroDef {
     &db().m.heroes[&g().hero]
@@ -402,6 +412,7 @@ pub fn load_text(t: &str) -> bool {
         s.tally.insert("wins".into(), w);
         s.tally.insert("chests".into(), f);
     }
+    fill_stock(&mut gm());
     if old10 {
         migrate_1_0();
     }

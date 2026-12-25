@@ -117,6 +117,13 @@ pub fn make_horse() -> Gd<Node3D> {
     tack(&h);
     h
 }
+/// Кінь загону: своя масть і просте сідло.
+pub fn plain_horse(paint_: &[[f32; 4]]) -> Gd<Node3D> {
+    let mut h = art::animal(&Look { file: Some("horse.glb".into()), paint: paint_.to_vec(), ..Look::default() });
+    h.add_child(&mi_at(&boxed(v3(0.5, 0.08, 0.6), &paint(rgb(0.35, 0.2, 0.12))), v3(0.0, 1.5, 0.16)));
+    h.add_child(&mi_at(&boxed(v3(0.62, 0.03, 0.9), &paint(rgb(0.45, 0.13, 0.1))), v3(0.0, 1.47, 0.12)));
+    h
+}
 /// Сідло й попона: видно те, що вдягнено на коня.
 pub fn tack(h: &Gd<Node3D>) {
     let mut h = h.clone();

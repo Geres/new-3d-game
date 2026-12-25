@@ -133,6 +133,18 @@ pub struct Look {
     pub fog: bool,
     pub frost: bool,
     pub dark: bool,
+    /// Істота, збудована кодом: clay, iron, bronze, first, stone, fire, ice, wind, light, dark.
+    pub build: Option<Id>,
+    /// Під вершником: модель, розмір, місце сідла (висота, вперед).
+    pub mount: Option<Mount>,
+}
+#[derive(Deserialize, Clone, Debug)]
+pub struct Mount {
+    pub file: Id,
+    pub scale: f32,
+    pub seat: [f32; 2],
+    #[serde(default)]
+    pub paint: Vec<[f32; 4]>,
 }
 impl Look {
     pub fn size(&self) -> f32 {
@@ -277,6 +289,12 @@ pub struct Abil {
     pub ranged: bool,
     #[serde(default)]
     pub reach: Option<i32>,
+    /// Сила: відсоток шкоди удару або здоров'я за одного воїна.
+    #[serde(default = "full")]
+    pub n: i32,
+}
+fn full() -> i32 {
+    100
 }
 
 #[derive(Deserialize, Debug)]

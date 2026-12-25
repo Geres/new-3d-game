@@ -41,6 +41,9 @@ pub struct Stack {
     pub cd: i32,
     pub sweep: bool,
     pub spears: bool,
+    /// Скільки раундів загін приймає удари на себе і скільки не може вжити вміння.
+    pub lure: i32,
+    pub hush: i32,
     pub weak: i32,
     pub rage: i32,
     pub slow: bool,
@@ -779,11 +782,14 @@ impl Battle {
     }
     pub fn abil_ready(&self, s: usize) -> bool {
         let x = &self.stacks[s];
-        x.abil().is_some_and(|a| a.kind != Kind::Passive && x.cd == 0 && (!a.ranged || self.can_shoot(s)))
+        x.abil().is_some_and(|a| a.kind != Kind::Passive && x.cd == 0 && x.hush == 0 && (!a.ranged || self.can_shoot(s)))
     }
     pub fn abil_ok(&self, s: usize, t: usize) -> bool {
         let (x, q) = (&self.stacks[s], &self.stacks[t]);
         let Some(a) = x.abil() else { return false };
+        if a.id == "madness" && (q.u.boss || q.total() > x.total() * 3) {
+            return false;
+        }
         if a.kind == Kind::Enemy {
             return q.side != x.side && dist(x.cell, q.cell) <= a.reach.unwrap_or(99);
         }
@@ -833,6 +839,7 @@ impl Battle {
             k(dist(a.cell, d.cell) > self.range_of(ai), 0.5);
             k(self.high(ai, di), 1.2);
             k(d.u.ghost, 0.75);
+            k(d.u.is("solid") && !a.u.magic, 0.65);
             k(self.cover(ai, di), 0.7);
         } else {
             k(a.u.shots > 0, 0.5);
@@ -924,7 +931,7 @@ impl Battle {
     fn after_hit(&mut self, a: usize, d: usize, n: i32) {
         let u = self.stacks[a].u;
         let up = self.stacks[d].n > 0;
-        if up && u.is("poison") {
+        if up && u.is("poison") && !self.stacks[d].u.is("solid") {
             let p = (self.stacks[a].n * (u.dmg[0] + u.dmg[1]) / 2) * 3 / 10;
             let e = &mut self.stacks[d];
             e.poison = (e.poison.0.max(p.max(1)), if e.u.is("calm") { 1 } else { 2 });
@@ -963,7 +970,7 @@ impl Battle {
     }
     fn heal_power(&self, s: usize) -> i32 {
         let x = &self.stacks[s];
-        ((x.n * if x.id == "molfars" { 18 } else { 10 }) as f32 * if x.side == 0 { 1.0 + g::skp("d_heal") } else { 1.0 }) as i32
+        ((x.n * x.abil().map_or(10, |a| a.n)) as f32 * if x.side == 0 { 1.0 + g::skp("d_heal") } else { 1.0 }) as i32
     }
     /// Чи б'є загін так, що ціль не відповідає.
     fn sly(&self, s: usize) -> bool {
@@ -1436,7 +1443,7 @@ fn shot_of(u: &Unit, side: i32) -> Shot {
 #[allow(clippy::too_many_arguments)]
 fn stack(id: Id, u: &'static Unit, side: i32, n: i32, slot: i32, cell: i32, node: Gd<Node3D>, face: f32) -> Stack {
     let shots = if u.shots > 0 && side == 0 && g::rank_of("s_range") > 0 { u.shots + 3 } else { u.shots };
-    Stack { id, u, side, n, n0: n, top: u.hp, slot, cd: 0, sweep: false, spears: false, weak: 0, rage: 0, slow: false, cell, node, figs: vec![], shots, ap: 0, retal: true, waited: false, guard: false, stone: 0, stone_t: 0, curse: (0, 0), fury: (0, 0), wind: (0, 0), poison: (0, 0), frozen: false, mark: 0, rank: 0, act: None, way: 0, guest: false, face, flash: 0.0 }
+    Stack { id, u, side, n, n0: n, top: u.hp, slot, cd: 0, sweep: false, spears: false, lure: 0, hush: 0, weak: 0, rage: 0, slow: false, cell, node, figs: vec![], shots, ap: 0, retal: true, waited: false, guard: false, stone: 0, stone_t: 0, curse: (0, 0), fury: (0, 0), wind: (0, 0), poison: (0, 0), frozen: false, mark: 0, rank: 0, act: None, way: 0, guest: false, face, flash: 0.0 }
 }
 /// Додає постаті, поки їх не стане стільки, скільки треба для кількості воїнів.
 fn fill_figs(s: &mut Stack) {
@@ -1582,6 +1589,8 @@ fn new_round() {
         s.rage = 0;
         s.mark = 0;
         s.cd = (s.cd - 1).max(0);
+        s.lure = (s.lure - 1).max(0);
+        s.hush = (s.hush - 1).max(0);
         if s.stone_t > 0 {
             s.stone_t -= 1;
             if s.stone_t == 0 {
@@ -1801,8 +1810,56 @@ fn fire_abil(cur: usize) {
     });
 }
 
+/// Стрибок до цілі з ударом без відповіді; `home` — повернутися на своє місце.
+async fn leap(s: usize, t: usize, k: f32, home: bool) {
+    let (from, near, spot) = {
+        let mut x = bm();
+        let (a, z) = (x.stacks[s].pos(), x.stacks[t].pos());
+        x.turn_to(s, z);
+        x.anim(s, &x.stacks[s].u.walk, 1.6);
+        let tc = x.stacks[t].cell;
+        let me = x.stacks[s].cell;
+        let spot = if home { None } else { nbrs(tc).filter(|c| x.vacant(*c)).min_by_key(|c| dist(*c, me)) };
+        (a, z + (a - z).normalized_or_zero() * 1.5, spot)
+    };
+    let (quick, fast) = { let x = b(); (x.fast > 5.0, x.fast) };
+    if !quick {
+        slide(&b().stacks[s].node, "position", near, 0.32 / fast);
+    }
+    snd::play("cloth", 0.6);
+    wait(0.32).await;
+    {
+        let x = b();
+        x.anim(s, &x.stacks[s].u.hit, 1.3);
+    }
+    wait(0.35).await;
+    snd::play("blade", 0.8);
+    let d = b().damage(s, t, false, false);
+    {
+        let mut x = bm();
+        let n = ((roll(d) as f32 * k) as i32).max(1).min(x.stacks[t].total());
+        x.hurt(t, n);
+        x.after_hit(s, t, n);
+    }
+    wait(0.4).await;
+    let end = {
+        let mut x = bm();
+        if let Some(c) = spot {
+            x.stacks[s].cell = c;
+        }
+        x.c(x.stacks[s].cell).pos
+    };
+    let end = if spot.is_none() { from } else { end };
+    if quick {
+        b().stacks[s].node.clone().set_position(end);
+    } else {
+        slide(&b().stacks[s].node, "position", end, 0.35 / fast);
+    }
+    wait(0.35).await;
+    b().idle(s);
+}
 /// Для перевірок: лікування без наведення.
-pub async fn heal_test(s: usize, t: usize) {
+pub async fn abil_test(s: usize, t: usize) {
     use_abil(s, t).await;
 }
 async fn use_abil(s: usize, t: usize) {
@@ -2156,6 +2213,207 @@ async fn use_abil(s: usize, t: usize) {
             }
             wait(0.45).await;
             b().idle(s);
+        }
+        id @ ("strike" | "shadow" | "blink" | "sunder" | "plague" | "execute") => {
+            let weak = {
+                let x = b();
+                x.stacks[t].total() * 2 < x.stacks[t].full()
+            };
+            let k = a.n as f32 / 100.0 * if id == "execute" && weak { 2.0 } else { 1.0 };
+            leap(s, t, k, id != "blink").await;
+            let mut x = bm();
+            if x.stacks[t].n > 0 {
+                let poison = (x.stacks[s].n * x.stacks[s].u.dmg[0] / 4).max(1);
+                let solid = x.stacks[t].u.is("solid");
+                let e = &mut x.stacks[t];
+                if ["shadow", "plague"].contains(&id) && !solid {
+                    e.poison = (e.poison.0.max(poison), 2);
+                }
+                if ["sunder", "plague"].contains(&id) {
+                    e.curse = (e.curse.0.max(25), 2);
+                }
+                if id == "plague" {
+                    e.weak = e.weak.max(25);
+                }
+                x.refresh();
+            }
+        }
+        "line" => {
+            let hits: Vec<usize> = {
+                let mut x = bm();
+                let z = x.stacks[t].pos();
+                x.turn_to(s, z);
+                x.anim(s, &x.stacks[s].u.hit, 1.0);
+                let dir = flat(z - p).normalized_or_zero();
+                let far = flat(z - p).length() + 4.0;
+                x.alive(1 - side).into_iter().filter(|q| {
+                    let d = flat(x.stacks[*q].pos() - p);
+                    let l = d.dot(dir);
+                    *q == t || (l > 0.0 && l <= far && (d - dir * l).length() < 1.1)
+                }).collect()
+            };
+            wait(0.35).await;
+            snd::play("fire", 0.9);
+            let hot = b().stacks[s].u.is("poison");
+            for q in hits {
+                let d = b().damage(s, q, false, false);
+                let mut x = bm();
+                let c = x.stacks[q].pos() + v3(0.0, 0.8, 0.0);
+                x.burst(c, if hot { rgb(1.0, 0.45, 0.1) } else { rgb(0.6, 0.95, 1.0) }, 34, 0.16, 4.0, 0.8);
+                let n = ((roll(d) * a.n / 100).max(1)).min(x.stacks[q].total());
+                x.hurt(q, n);
+                x.after_hit(s, q, n);
+                drop(x);
+                wait(0.15).await;
+            }
+            wait(0.45).await;
+            b().idle(s);
+        }
+        "coldwave" => {
+            snd::pitched("magic", 0.9, 0.7);
+            {
+                let mut x = bm();
+                x.anim(s, &x.stacks[s].u.hit, 1.0);
+                x.burst(up(0.9), rgb(0.6, 0.9, 1.0), 60, 0.16, 6.5, 0.9);
+                x.blink(up(1.0), rgb(0.5, 0.8, 1.0));
+            }
+            wait(0.35).await;
+            let l: Vec<usize> = {
+                let x = b();
+                x.alive(1 - side).into_iter().filter(|q| dist(x.stacks[*q].cell, cell) <= 2).collect()
+            };
+            for q in l {
+                let d = b().damage(s, q, false, false);
+                let mut x = bm();
+                x.hurt(q, (roll(d) * a.n / 100).max(1));
+                if x.stacks[q].n > 0 {
+                    x.stacks[q].slow = true;
+                    x.pop(q, "Мерзне", rgb(0.6, 0.85, 1.0));
+                }
+            }
+            wait(0.4).await;
+            b().idle(s);
+        }
+        id @ ("smite" | "storm" | "hush") => {
+            let (hit, far) = {
+                let mut x = bm();
+                let z = x.stacks[t].pos();
+                x.turn_to(s, z);
+                x.anim(s, &x.stacks[s].u.shoot.unwrap_or(x.stacks[s].u.hit), 1.2);
+                let l: Vec<usize> = if id == "storm" { let q = &x.stacks[t]; std::iter::once(t).chain(x.around(q.cell, q.side)).collect() } else { vec![t] };
+                (l, 0.3 + p.distance_to(z) * 0.018)
+            };
+            snd::play("magic", 0.9);
+            wait(0.4).await;
+            if id != "storm" {
+                let mut x = bm();
+                if x.fast <= 5.0 {
+                    let z = x.stacks[t].pos() + v3(0.0, 1.0, 0.0);
+                    x.missile(up(1.5), z, far, Shot::Magic(if id == "hush" { rgb(0.7, 0.3, 1.0) } else { rgb(1.0, 0.85, 0.4) }, 0.14));
+                }
+            }
+            wait(far).await;
+            for q in hit {
+                let d = b().damage(s, q, true, false);
+                let mut x = bm();
+                let c = x.stacks[q].pos();
+                if id == "storm" {
+                    x.arc(c + v3(0.0, 9.0, 0.0), c + v3(0.0, 0.8, 0.0), rgb(0.7, 0.85, 1.0));
+                }
+                x.hurt(q, (roll(d) * a.n / 100).max(1));
+                let e = &mut x.stacks[q];
+                if e.n > 0 {
+                    if id == "hush" {
+                        e.hush = 3;
+                        e.curse = (e.curse.0.max(30), 2);
+                        x.pop(q, "Німота", rgb(0.8, 0.5, 1.0));
+                    } else {
+                        e.slow = true;
+                    }
+                }
+            }
+            snd::play("fire", 0.7);
+            wait(0.5).await;
+            b().idle(s);
+        }
+        "barb" => {
+            shoot(s, t, a.n as f32 / 100.0).await;
+            let mut x = bm();
+            let bleed = (x.stacks[s].n * x.stacks[s].u.dmg[0] / 3).max(1);
+            let e = &mut x.stacks[t];
+            if e.n > 0 && !e.u.is("solid") {
+                e.poison = (e.poison.0.max(bleed), 2);
+                x.pop(t, &format!("Рана: {bleed} на раунд"), rgb(1.0, 0.5, 0.4));
+            }
+        }
+        "triple" => {
+            for _ in 0..3 {
+                if b().stacks[t].n > 0 {
+                    shoot(s, t, a.n as f32 / 100.0).await;
+                    bm().stacks[s].shots += 1;
+                }
+            }
+            bm().stacks[s].shots -= 1;
+        }
+        "madness" => {
+            snd::pitched("magic", 0.8, 0.6);
+            let prey = {
+                let mut x = bm();
+                let z = x.stacks[t].pos();
+                x.turn_to(s, z);
+                x.anim(s, "Spell_Simple_Shoot", 1.1);
+                x.burst(z + v3(0.0, 1.6, 0.0), rgb(0.7, 0.3, 1.0), 40, 0.12, 2.6, 1.0);
+                x.pop(t, "Нестяма", rgb(0.8, 0.5, 1.0));
+                let q = &x.stacks[t];
+                x.around(q.cell, q.side).into_iter().max_by_key(|q| x.stacks[*q].total())
+            };
+            wait(0.6).await;
+            match prey {
+                Some(q) => strike(t, q, false).await,
+                None => {
+                    let d = b().damage(t, t, false, false);
+                    bm().hurt(t, (roll(d) / 2).max(1));
+                }
+            }
+            b().idle(s);
+        }
+        "provoke" => {
+            snd::pitched("horn", 0.7, 0.8);
+            let mut x = bm();
+            x.stacks[s].lure = 2;
+            x.stacks[s].guard = true;
+            x.burst(up(1.3), rgb(1.0, 0.45, 0.25), 36, 0.13, 4.5, 0.8);
+        }
+        "brace" => {
+            let mut x = bm();
+            let q = &mut x.stacks[s];
+            (q.stone, q.stone_t) = (q.stone.max(a.n), 2);
+            x.pop(s, &format!("Шкода -{}%", a.n), blue);
+            snd::play("wood", 0.7);
+        }
+        "march" => {
+            let mut x = bm();
+            let q = &mut x.stacks[s];
+            q.ap += 2;
+            q.slow = false;
+            (q.stone, q.stone_t) = (q.stone.max(20), 2);
+            snd::play("step", 0.8);
+        }
+        "warcry" => {
+            snd::play("horn", 0.7);
+            let mut x = bm();
+            x.burst(up(1.3), rgb(1.0, 0.35, 0.15), 36, 0.13, 4.5, 0.8);
+            for q in near.into_iter().chain([s]) {
+                x.stacks[q].rage = x.stacks[q].rage.max(a.n);
+                x.pop(q, &format!("Шкода +{}%", a.n), rgb(1.0, 0.7, 0.4));
+            }
+        }
+        "renew" => {
+            snd::play("ok", 0.6);
+            let mut x = bm();
+            let h = x.stacks[s].full() * a.n / 100;
+            x.burst(up(1.0), rgb(0.7, 1.0, 0.8), 40, 0.14, 3.4, 1.0);
+            x.restore(s, h);
         }
         _ => {}
     }
@@ -2579,12 +2837,26 @@ async fn think(c: usize) {
     let plan = {
         let x = b();
         let me = &x.stacks[c];
-        let foes = x.alive(1 - me.side);
+        // той, хто викликав на себе, забирає увагу ворогів поруч
+        let all = x.alive(1 - me.side);
+        let lured: Vec<usize> = all.iter().copied().filter(|q| x.stacks[*q].lure > 0 && dist(x.stacks[*q].cell, me.cell) <= 6).collect();
+        let foes = if lured.is_empty() { all } else { lured };
         let ready = x.abil_ready(c);
+        let near = |r: i32| foes.iter().any(|q| dist(x.stacks[*q].cell, me.cell) <= r);
+        let special = me.abil().filter(|_| ready && !hero).and_then(|a| match a.id.s() {
+            "provoke" if near(3) => Some(c),
+            "coldwave" if near(2) => Some(c),
+            "warcry" if near(3) => Some(c),
+            "renew" if me.total() * 2 < me.full() => Some(c),
+            "strike" | "shadow" | "blink" | "sunder" | "plague" | "execute" | "line" | "madness" | "hush" | "smite" | "storm" | "barb" | "triple" | "daze_near" => {
+                foes.iter().copied().filter(|q| x.abil_ok(c, *q)).max_by(|p, q| x.value(c, *p, false).total_cmp(&x.value(c, *q, false)))
+            }
+            _ => None,
+        });
         let route = |to: i32| path_to(to, &x.prev);
         let best = |l: Vec<(usize, i32)>, rg: bool| l.into_iter().map(|q| (x.value(c, q.0, rg), q)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|q| q.1);
         let mend = (me.side == 0 && ready && me.has_abil("mend")).then(|| x.alive(0).into_iter().filter(|q| x.abil_ok(c, *q) && x.stacks[*q].n < x.stacks[*q].n0).max_by_key(|q| x.stacks[*q].full() - x.stacks[*q].total())).flatten();
-        if let Some(q) = mend {
+        if let Some(q) = mend.or(special) {
             Plan::Abil(q)
         } else if x.can_shoot(c) {
             let fastest = foes.iter().copied().max_by_key(|i| x.stacks[*i].u.spd);
@@ -2610,7 +2882,7 @@ async fn think(c: usize) {
     if matches!(plan, Plan::Melee(..) | Plan::Shoot(_)) && !hero {
         let own = {
             let x = b();
-            x.abil_ready(c) && ["frenzy", "sweep"].contains(&x.stacks[c].abil().unwrap().id.s())
+            x.abil_ready(c) && ["frenzy", "sweep", "brace", "march"].contains(&x.stacks[c].abil().unwrap().id.s())
         };
         if own {
             use_abil(c, c).await;

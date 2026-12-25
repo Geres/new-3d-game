@@ -34,6 +34,7 @@ mod files;
 mod deeds;
 mod teach;
 mod annals;
+mod rig;
 
 struct Popil;
 #[gdextension]

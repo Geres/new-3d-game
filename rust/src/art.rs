@@ -63,7 +63,7 @@ pub fn meshes<T: Inherits<Node> + GodotClass>(n: &Gd<T>) -> Vec<Gd<MeshInstance3
 }
 
 /// Спільна бібліотека рухів (Universal Animation Library), зведена до наших скелетів.
-fn lib() -> Gd<AnimationLibrary> {
+pub fn lib() -> Gd<AnimationLibrary> {
     if let Some(l) = A.with(|a| a.borrow().lib.clone()) {
         return l;
     }
@@ -401,7 +401,28 @@ pub fn figure(id: &str, k: usize) -> Gd<Node3D> {
     }
     let l = &db::unit(id).looks;
     let d = &l[k % l.len()];
-    if d.file.is_some() { animal(d) } else { human(d) }
+    shape(d)
+}
+/// Вигляд за описом: звір, збудована істота, вершник або людина.
+pub fn shape(d: &Look) -> Gd<Node3D> {
+    if d.file.is_some() {
+        return animal(d);
+    }
+    if d.build.is_some() {
+        return crate::rig::build(d);
+    }
+    let Some(m) = &d.mount else { return human(d) };
+    // спершу звір: рух загону грає він, а вершник сидить у сідлі
+    let mut root = node3();
+    let mut a = if m.file == "horse.glb" { crate::hero::plain_horse(&m.paint) } else { animal(&Look { file: Some(m.file), paint: m.paint.clone(), ..Look::default() }) };
+    a.set_scale(Vector3::ONE * m.scale);
+    root.add_child(&a);
+    let mut h = human(d);
+    h.set_position(v3(0.0, m.seat[0], m.seat[1]));
+    root.add_child(&h);
+    crate::hero::add_rider(&h, true);
+    play(&h, "Driving", 0.0, 1.0);
+    root
 }
 
 pub fn player_of(n: &Gd<Node3D>) -> Option<Gd<AnimationPlayer>> {
