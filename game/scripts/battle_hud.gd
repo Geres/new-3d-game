@@ -34,7 +34,7 @@ func setup(bt: Battle) -> void:
 
 func refresh() -> void:
 	_round.text = "Раунд %d" % b.round_n
-	_mana.text = "Мана %d/%d%s" % [b.mana, G.s.mana_max, "\nЗакляття використано" if not b.casts_left() else ""]
+	_mana.text = "Мана %d/%d%s" % [b.mana, G.stat("mana_max"), "\nЗакляття використано" if not b.casts_left() else ""]
 	for c in _order.get_children(): c.queue_free()
 	var l: Array = []
 	if b.cur and b.cur.n > 0: l.append(b.cur)
@@ -61,7 +61,7 @@ func hover() -> void:
 	if not _info.visible: return
 	for c in _iv.get_children(): _iv.remove_child(c); c.queue_free()
 	_iv.add_child(UI.label("%s: %d" % [s.u.name, s.n], 25, UI.GOLD if s.side == 0 else Color(1, 0.55, 0.35), UI.head))
-	var A: int = s.u.atk + (G.s.atk if s.side == 0 else 0); var D: int = s.u.def + (G.s.def if s.side == 0 else 0)
+	var A: int = s.u.atk + (G.stat("atk") if s.side == 0 else 0); var D: int = s.u.def + (G.stat("def") if s.side == 0 else 0)
 	_iv.add_child(UI.label("Здоров'я %d/%d   Атака %d   Захист %d" % [s.top, s.u.hp, A, D], 19))
 	_iv.add_child(UI.label("Шкода %d-%d   Хід %d%s" % [s.u.dmg[0], s.u.dmg[1], s.u.spd, "   Пострілів %d" % s.shots if s.u.has("shots") else ""], 19))
 	_iv.add_child(UI.wrap("%s: %s" % [s.u.trait_name, s.u.trait_text], 330, 18, UI.DIM))
@@ -135,7 +135,7 @@ func open_book() -> void:
 	_book = ColorRect.new(); _book.color = Color(0, 0, 0, 0.45); _book.set_anchors_and_offsets_preset(PRESET_FULL_RECT); add_child(_book)
 	var cc := CenterContainer.new(); cc.set_anchors_and_offsets_preset(PRESET_FULL_RECT); _book.add_child(cc)
 	var p := PanelContainer.new(); cc.add_child(p); var v := UI.vb(12); p.add_child(v)
-	var h := UI.hb(); v.add_child(h); h.add_child(UI.title("Книга заклять")); var m := UI.label("Мана %d/%d" % [b.mana, G.s.mana_max], 22, Color(0.6, 0.8, 1)); m.size_flags_horizontal = SIZE_EXPAND_FILL; m.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; h.add_child(m)
+	var h := UI.hb(); v.add_child(h); h.add_child(UI.title("Книга заклять")); var m := UI.label("Мана %d/%d" % [b.mana, G.stat("mana_max")], 22, Color(0.6, 0.8, 1)); m.size_flags_horizontal = SIZE_EXPAND_FILL; m.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; h.add_child(m)
 	if not b.casts_left(): v.add_child(UI.label("Цього раунду закляття вже використано.", 20, Color(1, 0.7, 0.5)))
 	var row := UI.hb(14); v.add_child(row)
 	var first: Button = null

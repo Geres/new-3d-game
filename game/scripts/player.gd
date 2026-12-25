@@ -26,7 +26,7 @@ func setup(w: World) -> void:
 	_col.shape = c; _col.position.y = 0.9; add_child(_col)
 	floor_max_angle = deg_to_rad(48); floor_snap_length = 0.6
 	vis = Node3D.new(); add_child(vis)
-	hero = Art.human(hero_look()); vis.add_child(hero)
+	hero = make_hero(); vis.add_child(hero)
 	var md := RiderPose.new(); md.name = "Rider"; md.active = false
 	hero.get_node("Skeleton3D").add_child(md)
 	horse = Art.animal({file = "horse.glb"}); w.add_child(horse)
@@ -36,19 +36,46 @@ func setup(w: World) -> void:
 			if mt.resource_name == "horse_coat":
 				mt = mt.duplicate(); mt.albedo_texture = load("res://assets/animals/horse_coat.jpg"); m.set_surface_override_material(i, mt)
 	_saddle()
+	if world.land != "home":
+		# ліхтарик на поясі: тепле світло навколо Ярини вночі й під землею
+		var l := OmniLight3D.new(); l.light_color = Color(1.0, 0.8, 0.55); l.light_energy = 1.5; l.omni_range = 8.0; l.position = Vector3(0.7, 2.1, 1.3); vis.add_child(l); l.rotation = Vector3.ZERO
+		var k := OmniLight3D.new(); k.light_color = Color(0.7, 0.8, 1.0); k.light_energy = 0.9; k.omni_range = 5.0; k.position = Vector3(-0.8, 2.3, -1.6); vis.add_child(k)
 	cam = Camera3D.new(); cam.fov = 62; cam.far = 420; cam.near = 0.15
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	w.add_child(cam)
 	position = Vector3(G.s.pos[0], w.y(G.s.pos[0], G.s.pos[1]) + 0.1, G.s.pos[1])
-	if absf(position.x - 18) < 2.5 and position.z > -33 and position.z < -8: position.y = 1.7
+	if world.land == "home" and absf(position.x - 18) < 2.5 and position.z > -33 and position.z < -8: position.y = 1.7
+	horse.visible = world.riding
 	yaw = G.s.yaw; _face = yaw + PI; vis.rotation.y = _face
 	horse.position = Vector3(G.s.horse[0], w.y(G.s.horse[0], G.s.horse[1]), G.s.horse[1]); horse.rotation.y = 0.6
 	_play("Idle"); _hplay("Graze")
 	snap()
 
-static func hero_look() -> Dictionary:
-	return {body = "Female_Ranger", hide = ["Hood"], hair = ["Hair_Long"], hair_col = Color(0.62, 0.24, 0.11), tint = Color(1.0, 0.55, 0.5),
-		back = ["Sword_Bronze", Vector3(0.16, 0.22, -0.2), Vector3(0, 0, 148)]}
+## Ярина в поточному спорядженні. Чого немає на ній, те замінює проста сорочка.
+static func make_hero(extra := {}) -> Node3D:
+	var eq: Dictionary = G.s.eq; var l := []
+	for q in [["body", ["Female_Peasant", ["_Body", "_Legs"], Color(0.9, 0.85, 0.8), false]], ["hands", ["Female_Peasant", ["_Arms"], Color(0.9, 0.85, 0.8), false]], ["feet", ["Female_Peasant", ["_Feet"], Color.WHITE, false]], ["head", null]]:
+		var lk = Db.items[eq[q[0]]].get("look") if eq.has(q[0]) else q[1]
+		if lk != null: l.append(lk)
+	var hood: bool = eq.has("head")
+	var n := Art.dressed(l, [] if hood else ["Hair_Long"], Color(0.62, 0.24, 0.11), extra)
+	if eq.has("weapon") and not extra.has("right"):
+		var w: Array = Db.items[eq.weapon].look
+		var at := Vector3(0.16, 0.22, -0.2); var rot := Vector3(0, 0, 148)
+		if w[0] in ["@spear", "@staff"]: at = Vector3(-0.1, 0.05, -0.2); rot = Vector3(0, 0, -28)
+		elif "Axe" in w[0]: at = Vector3(0.0, 0.05, -0.2); rot = Vector3(0, 0, 58)
+		var b := BoneAttachment3D.new(); n.get_node("Skeleton3D").add_child(b); b.bone_name = "spine_03"
+		var o: Node3D = Art.call(w[0].substr(1)) if w[0].begins_with("@") else Art.inst("res://assets/props/" + w[0] + ".gltf")
+		b.add_child(o); o.position = at; o.rotation_degrees = rot; o.scale = Vector3.ONE * w[2]
+		if w[1] != Color.WHITE:
+			for m in Art.meshes(o): Art.tint(m, w[1])
+	return n
+
+func redress() -> void:
+	var par := hero.get_parent(); var tr := hero.transform; hero.queue_free()
+	hero = make_hero(); par.add_child(hero); hero.transform = tr
+	var md := RiderPose.new(); md.name = "Rider"; md.active = mounted; hero.get_node("Skeleton3D").add_child(md)
+	_anim = ""; _play("Driving" if mounted else "Idle")
 
 func _saddle() -> void:
 	var bx := BoxMesh.new(); bx.size = Vector3(0.44, 0.07, 0.5); bx.material = Art.mat(Color(0.28, 0.13, 0.08))
@@ -78,6 +105,7 @@ func _look(dx: float, dy: float) -> void:
 	pitch = clampf(pitch + dy * G.cfg.sens * (-1.0 if G.cfg.invert else 1.0), -1.15, 0.45)
 
 func toggle_mount() -> void:
+	if not mounted and not world.riding: Snd.play("error", 0.4); G.toast.emit("Тут верхи не проїхати"); return
 	if mounted:
 		mounted = false
 		hero.reparent(vis, false); hero.transform = Transform3D()
@@ -117,7 +145,7 @@ func _physics_process(dt: float) -> void:
 	var hv := Vector3(velocity.x, 0, velocity.z).move_toward(want, dt * (14.0 if mounted else 26.0))
 	# глибока вода
 	var nx := position + hv.normalized() * 0.9
-	if hv.length() > 0.1 and position.y < 1.2 and world.y(nx.x, nx.z) < Terrain.WATER - 0.55:
+	if hv.length() > 0.1 and world.blocked(position, nx):
 		hv = Vector3.ZERO
 	if maxf(absf(nx.x), absf(nx.z)) > 118: hv = Vector3.ZERO
 	velocity.x = hv.x; velocity.z = hv.z

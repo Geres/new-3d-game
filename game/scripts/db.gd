@@ -1,7 +1,7 @@
 extends Node
 ## Дані гри: загони, заклинання, бої, діалоги.
 
-const VERSION := "1.1.1"
+const VERSION := "1.2.0"
 const MAX_STACK := 10    # найбільше воїнів в одному загоні
 const HERO := "Ярина Гарт"
 
@@ -88,8 +88,32 @@ var units := {
 		trait_name = "Жар під бронею", trait_text = "Коли залишається менше половини здоров'я, б'є на 30% сильніше.", col = Color(1.0, 0.45, 0.1),
 		looks = [{body = "Male_Knight_Cloth", ash = true, right = ["Sword_Bronze", HAND, G90, 1.4], left = ["Shield_Wooden", Vector3(0, 0.05, 0), GL, 1.3], scale = 1.55}],
 		idle = "Sword_Idle", walk = "Walk", hit = "Sword_Regular_C"},
+	# ---- друга земля ----
+	"lampers": {name = "Ліхтарники", hp = 40, atk = 7, def = 6, dmg = [6, 9], spd = 3, init = 4, lead = 26, cost = 70,
+		trait_name = "Світло в руках", trait_text = "Гартовані нічною вартою в Сутіні.", col = Color(1.0, 0.85, 0.45),
+		looks = [{body = "Male_Noble", parts = ["Male_Noble_Body", "Male_Noble_Arms", "Male_Noble_Legs", "Male_Noble_Feet"], hide = ["Guards"], hair = ["Hair_Beard", "Hair_Buzzed"], hair_col = Color(0.2, 0.15, 0.12), tint = Color(0.6, 0.62, 0.75), right = ["Torch_Metal", HAND, G90, 1.2], left = SHIELD}],
+		idle = "Idle_Torch", walk = "Jog_Fwd", hit = "Sword_Regular_B"},
+	"stags": {name = "Лісові олені", hp = 62, atk = 8, def = 5, dmg = [9, 13], spd = 5, init = 6, lead = 42, cost = 120,
+		trait_name = "Могутні роги", trait_text = "Швидкі та витривалі. Їх мало, зате кожен вартий трьох.", col = Color(0.75, 0.55, 0.35),
+		looks = [{file = "Stag.gltf", scale = 0.42}], idle = "Idle", walk = "Gallop", hit = "Attack_Headbutt", beast = true},
+	"shades": {name = "Тіні", hp = 24, atk = 4, def = 2, dmg = [3, 5], spd = 4, init = 5, lead = 16, cost = 0, ghost = true,
+		trait_name = "Безтілесні", trait_text = "Постріли завдають їм на 25% менше шкоди.", col = Color(0.4, 0.75, 0.85),
+		looks = [{body = "Male_Peasant", fog = true, hair = ["Hair_Buzzed"]}, {body = "Female_Peasant", fog = true, hair = ["Hair_Long"]}], idle = "Zombie_Idle", walk = "Walk", hit = "Zombie_Scratch"},
+	"fog_hounds": {name = "Мряки", hp = 26, atk = 6, def = 2, dmg = [4, 7], spd = 5, init = 7, lead = 22, cost = 0, ghost = true,
+		trait_name = "Наскок", trait_text = "На їхню атаку не можна відповісти.", col = Color(0.35, 0.65, 0.8),
+		looks = [{file = "Wolf.gltf", scale = 0.42, fog = true}], idle = "Idle", walk = "Gallop", hit = "Attack", beast = true},
+	"weavers": {name = "Ткалі туману", hp = 26, atk = 6, def = 3, dmg = [4, 7], spd = 2, init = 4, lead = 30, cost = 0, shots = 8, range = 6, magic = true,
+		trait_name = "Нитки мряки", trait_text = "Їхні чари не зважають на захист.", col = Color(0.55, 0.6, 0.95),
+		looks = [{body = "Female_Ranger", fog = true}], idle = "Idle", walk = "Walk", hit = "Punch_Cross", shoot = "Spell_Simple_Shoot"},
+	"fog_guards": {name = "Сутінна варта", hp = 64, atk = 9, def = 9, dmg = [9, 13], spd = 3, init = 3, lead = 60, cost = 0,
+		trait_name = "Іржаві щити", trait_text = "Стріли завдають їм на 35% менше шкоди.", col = Color(0.45, 0.6, 0.75),
+		looks = [{body = "Male_Knight_Cloth", fog = true, right = SWORD, left = SHIELD}], idle = "Idle_Shield", walk = "Walk", hit = "Sword_Regular_A"},
+	"fog_lady": {name = "Пані Сутінь", hp = 300, atk = 10, def = 6, dmg = [16, 24], spd = 3, init = 6, lead = 400, cost = 0, boss = true, regen = 18,
+		trait_name = "Живиться туманом", trait_text = "Щораунду відновлює 18 здоров'я.", col = Color(0.6, 0.8, 1.0),
+		looks = [{body = "Female_Ranger", hide = ["Pauldrons"], fog = true, right = ["@staff", HAND, G90, 1.25], scale = 1.5}], idle = "Idle", walk = "Walk", hit = "Sword_Regular_C"},
 }
 var recruits := ["reapers", "slingers", "foxes", "healers", "militia", "wolves", "archers", "swords", "runists"]
+var recruits_city := ["reapers", "slingers", "healers", "militia", "lampers", "stags", "archers", "swords", "runists"]
 
 # Активні вміння: kind — self/enemy/ally, cd — раундів до повторення, fin — чи завершує хід
 var abil := {
@@ -102,6 +126,9 @@ var abil := {
 	"archers": {id = "volley", name = "Залп", icon = "bow", kind = "enemy", cd = 3, fin = true, ranged = true, text = "Стріли накривають ціль і всіх ворогів поруч із нею: 65% шкоди кожному."},
 	"swords": {id = "wall", name = "Зімкнути щити", icon = "shield", kind = "self", cd = 3, fin = true, text = "Загін і союзники поруч стають у захист."},
 	"runists": {id = "ward", name = "Оберіг", icon = "puzzle", kind = "ally", cd = 3, fin = true, reach = 7, text = "Союзник на 2 раунди отримує на 30% менше шкоди."},
+	"lampers": {id = "flash", name = "Спалах", icon = "campfire", kind = "self", cd = 3, fin = false, text = "Вороги поруч засліплені: б'ють на 20% слабше, а в наступний хід ідуть удвічі менше."},
+	"stags": {id = "dash", name = "Розгін", icon = "arrow_clockwise", kind = "self", cd = 3, fin = false, text = "Загін отримує ще 3 кроки цього ходу."},
+	"weavers": {id = "daze", name = "Сповити", icon = "hourglass", kind = "enemy", cd = 4, fin = true, ranged = true, text = "70% шкоди, і ціль у наступний хід проходить удвічі менше."},
 	"ash_archers": {id = "volley", name = "Залп", icon = "bow", kind = "enemy", cd = 4, fin = true, ranged = true, text = "Стріли накривають ціль і всіх поруч із нею."},
 	"ash_lord": {id = "cleave", name = "Жаринний замах", icon = "fire", kind = "passive", cd = 0, fin = false, text = "Кожен удар обпікає всіх поруч із воєводою: 40% шкоди."},
 }
@@ -151,15 +178,27 @@ var battles := {
 		army = [["reapers", 6], ["slingers", 5], ["foxes", 4], ["healers", 3]],
 		intro = "Військо для навчання дає двір, твої воїни відпочивають. Втрат не буде.",
 		shape = [[6, 6, 4.6, 6.2], [3, 8, 3.2, 3.2]], block = [[5, 5, "fence"], [6, 5, "fence"], [9, 7, "dummy"], [2, 6, "barrel"]]},
-	"farm": {name = "Старий хутір", enemies = [["cinders", 6], ["embers", 5], ["cinders", 6]], gold = 200, xp = 110,
+	"farm": {name = "Старий хутір", enemies = [["cinders", 6], ["embers", 5], ["cinders", 6]], gold = 200, xp = 110, loot = "g_brac",
 		intro = "На полі біля згорілого хутора никають тліючі. Колись це були місцеві косарі.",
 		shape = [[6, 9, 5.6, 3.6], [8.5, 4.5, 4.2, 4.6], [3, 6, 3.4, 2.6]], block = [[6, 6, "wagon"], [7, 7, "hay"], [4, 5, "hay"], [9, 5, "hay"], [10, 7, "tree"], [8, 3, "hay"], [3, 8, "fence"], [2, 8, "fence"], [6, 9, "hay"]]},
-	"bridge": {name = "Міст через Вільшу", enemies = [["cinders", 8], ["ash_slingers", 5], ["embers", 6], ["ash_walkers", 6]], gold = 300, xp = 170,
+	"bridge": {name = "Міст через Вільшу", enemies = [["cinders", 8], ["ash_slingers", 5], ["embers", 6], ["ash_walkers", 6]], gold = 300, xp = 170, loot = "h_hood",
 		intro = "Попільні пращники тримають північний берег. Без моста до застави не дістатися.",
 		shape = [[6, 10.5, 3.4, 2.6], [3.6, 7, 3.6, 3.4], [8.6, 7, 3.6, 3.2], [6, 2.6, 5.4, 2.8]], block = [[6, 6, "rock"], [6, 7, "rock"], [5, 6, "rock"], [2, 5, "tree"], [9, 6, "log"], [10, 8, "rock"], [4, 3, "rock"], [8, 3, "log"]]},
-	"fort": {name = "Сьома застава", enemies = [["ash_knights", 2], ["ash_archers", 3], ["ash_lord", 1], ["ash_walkers", 6], ["embers", 6]], gold = 600, xp = 320,
+	"fort": {name = "Сьома застава", enemies = [["ash_knights", 2], ["ash_archers", 3], ["ash_lord", 1], ["ash_walkers", 6], ["embers", 6]], gold = 600, xp = 320, loot = "b_seven",
 		intro = "Твоя застава. Твої мури. І той, хто тепер стоїть у брамі у твоєму обладунку.",
 		shape = [[6, 9.5, 5.2, 3.4], [6, 6, 3.2, 3.0], [6, 2.8, 6.4, 3.2]], block = [[3, 6, "wall"], [4, 6, "wall"], [9, 6, "wall"], [8, 6, "wall"], [6, 5, "barrel"], [2, 3, "crate"], [10, 3, "crate"], [3, 9, "rock"], [9, 9, "barrel"]]},
+	"c_gate": {name = "Південна брама", land = "city", enemies = [["shades", 5], ["fog_hounds", 3], ["shades", 5]], gold = 320, xp = 160, loot = "f_iron",
+		intro = "Тіні городян досі стоять у черзі до брами. Вони не знають, що місто вже впало.",
+		shape = [[6, 9.5, 4.6, 3.6], [6, 3, 5.6, 3.4], [4, 6, 3.0, 2.6]], block = [[6, 6, "wagon"], [7, 6, "crate"], [3, 9, "barrel"], [9, 3, "crate"], [4, 3, "wall"], [8, 9, "crate"]]},
+	"c_stairs": {name = "Сходи ткачів", land = "city", enemies = [["weavers", 3], ["shades", 6], ["weavers", 3], ["fog_guards", 2]], gold = 380, xp = 200, loot = "g_seven",
+		intro = "Ткалі стоять на верхній терасі й бачать усе внизу. Нагору ведуть лише сходи.",
+		shape = [[6, 6, 7.2, 7.4]], block = [[4, 10, "crate"], [8, 10, "barrel"], [6, 9, "wagon"], [2, 3, "barrel"], [10, 3, "crate"]]},
+	"c_crypt": {name = "Зала Ліхтаря", land = "crypt", enemies = [["fog_guards", 3], ["weavers", 3], ["shades", 7]], gold = 300, xp = 200, loot = "a_lamp",
+		intro = "Ліхтар сходу ще жевріє. Його стережуть ті, хто колись запалював.",
+		shape = [[6, 6, 5.0, 6.6]], block = [[4, 6, "pillar"], [8, 6, "pillar"], [4, 3, "pillar"], [8, 9, "pillar"]]},
+	"c_lady": {name = "Верхня площа", land = "city", enemies = [["fog_guards", 3], ["weavers", 4], ["fog_lady", 1], ["fog_hounds", 5], ["shades", 7]], gold = 800, xp = 360, loot = "w_fog",
+		intro = "Вона ткала туман, щоб сховати місто від вогню. А потім забула, як зупинитися.",
+		shape = [[6, 9.6, 5.6, 3.4], [6, 3.6, 6.4, 4.0], [2.6, 6.5, 2.4, 3.0], [9.6, 6.5, 2.4, 3.0]], block = [[6, 6, "fountain"], [5, 6, "rock"], [7, 6, "rock"], [3, 3, "pillar"], [9, 3, "pillar"], [3, 9, "crate"], [9, 9, "barrel"]]},
 }
 
 # Записки: назва, текст
@@ -169,8 +208,53 @@ var notes := [
 	["Наказ по Сьомій заставі", "«Ворота після заходу сонця не відчиняти нікому. Навіть якщо стукає хтось свій. Особливо якщо стукає хтось свій. Капітанка Гарт.»"],
 	["Лист без підпису", "«Воєвода не помер у вогні. Він розмовляв із ним. Я чув, як вогонь відповідав.»"],
 	["Дитячий малюнок", "Рудий кінь, жінка з мечем і напис кривими літерами: «Ярина прийде»."],
+	["Оголошення на брамі", "«Через туман браму зачинено до ранку.» Нижче іншою рукою: «Якого саме ранку?»"],
+	["Рахунок ткачихи", "«Сувій мряки, один. Сувій мряки, сто. Сувій мряки, скільки треба.»"],
+	["Лист до доньки", "«Не бійся тіней у вікнах. То сусіди. Вони просто забули, як заходити додому.»"],
+	["Заповіт ліхтарника", "«Плити пам'ятають порядок, у якому ми гасили світло: вогонь, щит, корона, череп.»"],
+	["Нотатки каменяра", "«Синій веде до фіалкового. Червоний веде до скарбу. Зелений веде до лайки.»"],
 	["Рецепт Оляни", "«Полин, деревій і трохи меду. Від ран допомагає, від суму ні.»"],
 ]
+
+# ---------- спорядження ----------
+const SLOTS := {weapon = "Зброя", head = "Голова", body = "Обладунок", hands = "Руки", feet = "Взуття", ring = "Перстень", amulet = "Амулет"}
+const RARITY := [["звичайне", Color(0.8, 0.78, 0.74)], ["добре", Color(0.45, 0.8, 0.45)], ["рідкісне", Color(0.4, 0.65, 1.0)], ["легендарне", Color(1.0, 0.65, 0.25)]]
+const STAT_NAMES := {atk = "Атака", def = "Захист", magic = "Магія", mana_max = "Мана", lead = "Лідерство"}
+# look: outfit + частини + колір + metal; для зброї — модель, колір, масштаб
+var items := {
+	"w_captain": {name = "Меч капітанки", slot = "weapon", rar = 0, price = 60, icon = "sword", stats = {atk = 1}, look = ["Sword_Bronze", Color.WHITE, 1.0]},
+	"w_axe": {name = "Сокира лісоруба", slot = "weapon", rar = 0, price = 160, icon = "sword", stats = {atk = 3}, look = ["Axe_Bronze", Color.WHITE, 1.0]},
+	"w_spear": {name = "Спис дозорця", slot = "weapon", rar = 1, price = 210, icon = "sword", stats = {atk = 2, def = 2}, look = ["@spear", Color.WHITE, 1.0]},
+	"w_staff": {name = "Посох відуна", slot = "weapon", rar = 1, price = 260, icon = "puzzle", stats = {magic = 2, mana_max = 4}, look = ["@staff", Color.WHITE, 1.0]},
+	"w_seven": {name = "Меч Сьомої застави", slot = "weapon", rar = 2, price = 420, icon = "sword", set = "seven", stats = {atk = 4, lead = 5}, look = ["Sword_Bronze", Color(1.0, 0.72, 0.6), 1.15]},
+	"w_fog": {name = "Клинок Сутіні", slot = "weapon", rar = 3, price = 700, icon = "sword", set = "fog", stats = {atk = 5, magic = 2}, look = ["Sword_Bronze", Color(0.5, 0.8, 1.3), 1.2], text = "Холодний на дотик. Туман розступається перед ним."},
+	"h_hood": {name = "Лісовий каптур", slot = "head", rar = 0, price = 70, icon = "crown_b", stats = {def = 1}, look = ["Female_Ranger", ["Hood"], Color(0.75, 0.7, 0.5), false]},
+	"h_seven": {name = "Каптур застави", slot = "head", rar = 2, price = 300, icon = "crown_b", set = "seven", stats = {def = 2, lead = 4}, look = ["Female_Ranger", ["Hood"], Color(1.0, 0.4, 0.35), false]},
+	"h_fog": {name = "Серпанок", slot = "head", rar = 2, price = 320, icon = "crown_b", set = "fog", stats = {magic = 2, mana_max = 3}, look = ["Female_Ranger", ["Hood"], Color(0.5, 0.7, 1.2), false]},
+	"b_leather": {name = "Шкірянка капітанки", slot = "body", rar = 0, price = 60, icon = "shield", stats = {def = 1}, look = ["Female_Ranger", ["_Body", "_Legs", "Pauldrons"], Color(1.0, 0.55, 0.5), false]},
+	"b_mail": {name = "Кольчуга Кременя", slot = "body", rar = 1, price = 280, icon = "shield", stats = {def = 3}, look = ["Female_Ranger", ["_Body", "_Legs", "Pauldrons"], Color(1.5, 1.35, 1.6), true]},
+	"b_guard": {name = "Броня нічної варти", slot = "body", rar = 2, price = 460, icon = "shield", stats = {def = 5}, look = ["Female_Ranger", ["_Body", "_Legs", "Pauldrons"], Color(0.6, 0.8, 1.6), true]},
+	"b_seven": {name = "Обладунок Сьомої застави", slot = "body", rar = 2, price = 480, icon = "shield", set = "seven", stats = {def = 4, lead = 6}, look = ["Female_Ranger", ["_Body", "_Legs", "Pauldrons"], Color(1.9, 1.0, 0.75), true]},
+	"g_brac": {name = "Кріплені наручі", slot = "hands", rar = 0, price = 110, icon = "hand", stats = {atk = 1, def = 1}, look = ["Female_Ranger", ["_Arms"], Color(0.9, 0.75, 0.6), false]},
+	"g_seven": {name = "Наручі застави", slot = "hands", rar = 2, price = 300, icon = "hand", set = "seven", stats = {atk = 2, lead = 4}, look = ["Female_Ranger", ["_Arms"], Color(1.9, 1.0, 0.75), true]},
+	"g_fog": {name = "Рукавиці ткалі", slot = "hands", rar = 2, price = 310, icon = "hand", set = "fog", stats = {magic = 2, mana_max = 2}, look = ["Female_Ranger", ["_Arms"], Color(0.5, 0.7, 1.4), false]},
+	"f_boots": {name = "Дорожні чоботи", slot = "feet", rar = 0, price = 40, icon = "chess_knight", stats = {}, look = ["Female_Ranger", ["_Feet"], Color(1.0, 0.55, 0.5), false], text = "Пройшли з Яриною від застави."},
+	"f_iron": {name = "Окуті чоботи", slot = "feet", rar = 1, price = 220, icon = "chess_knight", stats = {def = 2}, look = ["Female_Ranger", ["_Feet"], Color(1.4, 1.3, 1.6), true]},
+	"r_moon": {name = "Місячний перстень", slot = "ring", rar = 1, price = 190, icon = "flask_half", stats = {mana_max = 5}},
+	"r_blood": {name = "Перстень найманки", slot = "ring", rar = 2, price = 330, icon = "skull", stats = {atk = 3}},
+	"a_ember": {name = "Жарина на шнурку", slot = "amulet", rar = 1, price = 240, icon = "fire", stats = {magic = 1, atk = 1}},
+	"a_oath": {name = "Присяжний знак", slot = "amulet", rar = 2, price = 360, icon = "award", set = "seven", stats = {lead = 10}},
+	"a_lamp": {name = "Ліхтар сходу", slot = "amulet", rar = 3, price = 600, icon = "campfire", set = "fog", stats = {magic = 2, lead = 8}, text = "Поки він горить, туман тримається на відстані."},
+}
+var sets := {
+	"seven": {name = "Сьома застава", bonus = {2: {def = 1, lead = 4}, 4: {atk = 3, lead = 8}}},
+	"fog": {name = "Туман Сутіні", bonus = {2: {mana_max = 4}, 4: {magic = 3, mana_max = 6}}},
+}
+
+func stat_text(st: Dictionary) -> String:
+	var o := []
+	for k in st: o.append("%s +%d" % [STAT_NAMES[k], st[k]])
+	return ", ".join(o)
 
 func power(id: String, n: int) -> float:
 	var u: Dictionary = units[id]

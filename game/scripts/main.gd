@@ -74,27 +74,57 @@ func new_game() -> void:
 
 func start() -> void:
 	if _menu: _menu.queue_free(); _menu = null
+	await _load_land(true)
+	if G.s.stage == 0 and G.s.time < 1.0:
+		G.s.time = 1.0
+		if auto == "": _intro()
+
+## Завантажує землю G.s.land. Попередня звільняється.
+func _load_land(first := false) -> void:
+	_lock = true
+	if player: player.active = false
 	var ld := Control.new(); ld.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); root.add_child(ld); ld.add_child(_backdrop())
-	var v := UI.vb(10); ld.add_child(v); var l := UI.title("Готую портрети", 28); UI.outline(l); v.add_child(l)
+	var v := UI.vb(10); ld.add_child(v); var l := UI.title("Готую портрети" if first else "Дорога між землями", 28); UI.outline(l); v.add_child(l)
 	var b := UI.bar(0, 1, Color(0.85, 0.5, 0.2), Vector2(520, 14)); v.add_child(b)
 	v.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 60); v.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	await get_tree().process_frame; await get_tree().process_frame
-	await Faces.make(self)
+	if hud: hud.queue_free(); hud = null
+	if player: player.queue_free(); player = null
+	if world: world.queue_free(); world = null
+	await get_tree().process_frame
+	if first: await Faces.make(self)
 	b.value = 0.12; l.text = "Креслю землю"
 	await get_tree().process_frame; await get_tree().process_frame
-	world = World.new(); add_child(world)
+	world = City.new() if G.s.land == "city" else (Crypt.new() if G.s.land == "crypt" else World.new()); add_child(world)
 	await world.build(func(p: float, t: String): b.value = p; l.text = t; await get_tree().process_frame; await get_tree().process_frame)
 	player = Player.new(); player.active = false; add_child(player); player.setup(world); player.cam.current = true
 	screens.world = world; screens.player = player; screens.travel = travel
 	hud = Hud.new(); root.add_child(hud); root.move_child(hud, 0); hud.setup(world, player)
 	await get_tree().process_frame; await get_tree().process_frame
 	ld.queue_free()
-	Snd.music("map1")
-	_pts = G.s.points
-	_resume()
-	if G.s.stage == 0 and G.s.time < 1.0:
-		G.s.time = 1.0
-		if auto == "": _intro()
+	Snd.music(world.music)
+	_pts = G.s.points; _near = {}
+	if not G.dressed.is_connected(_redress): G.dressed.connect(_redress)
+	_lock = false; _resume()
+	if not first: G.toast.emit(world.title)
+
+func _redress() -> void:
+	if player: player.redress()
+	await Faces.make(self, "hero")
+
+const SPAWNS := {home = [-22.0, -92.5, 0.0], city = [1.0, 73.0, 0.0], crypt = [0.0, 31.0, 0.0]}
+func go_land(to: String, from := "") -> void:
+	Snd.play("magic", 0.9)
+	var sp: Array = SPAWNS[to]
+	if to == "city" and from == "crypt": sp = [30.0, -28.0, PI]
+	G.s.land = to; G.s.pos = [sp[0], sp[1]]; G.s.yaw = sp[2]; G.s.horse = [sp[0] + 3.0, sp[1] - 1.0]
+	await _load_land()
+	if to == "city" and G.s.city == 0:
+		G.s.city = 1; G.changed.emit()
+		_lock = true; player.active = false
+		await screens.talk(Db.HERO, "Туман такий густий, що чути, як він дихає. І десь угорі горить один ліхтар. Отже, хтось живий.")
+		_lock = false; _resume()
+	G.save_soft(player)
 
 func _intro() -> void:
 	player.active = false
@@ -120,10 +150,11 @@ func _process(dt: float) -> void:
 	_near = {}
 	var best := 99.0
 	for u in world.uses:
-		if u.id == "chest" and G.s.chest: continue
+		if (u.id == "chest" and G.s.chest) or (u.id == "box" and u.key in G.s.found) or (u.id == "gate" and u.to == "city" and world.land == "home" and G.s.stage < 4): continue
 		var d: float = Vector2(u.pos.x - player.position.x, u.pos.z - player.position.z).length()
 		if d < u.r + (1.0 if player.mounted else 0.0) and d < best: best = d; _near = u
 	hud.prompt(_near.get("label", ""))
+	world.tick(player)
 	# межа бою
 	for id in world.sites:
 		var s: Dictionary = world.sites[id]
@@ -137,6 +168,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e.is_action_pressed("horse"): player.toggle_mount()
 	elif e.is_action_pressed("army"): Snd.play("open", 0.6); _wrap(screens.army)
 	elif e.is_action_pressed("map"): Snd.play("page", 0.8); _wrap(screens.map)
+	elif e.is_action_pressed("gear"): Snd.play("cloth", 0.7); _wrap(screens.gear)
 	elif e.is_action_pressed("talents"): Snd.play("open", 0.6); _wrap(screens.talents)
 	elif e.is_action_pressed("pause"): _wrap(func(): await pause(true))
 
@@ -161,24 +193,35 @@ func use(n: Dictionary) -> void:
 			if G.s.stage == 0: await screens.talk("Богдан Кремінь", "Капітанко! Живі... Люди готові стати під твій стяг. Лідерство рахуй на кожен загін: що сильніший воїн, то менше їх за тобою піде.")
 			await screens.recruit()
 			G.save_soft(player)
-		"seller": await screens.talk("Оляна", ["Кажуть, під червоним деревом на заході заставники ховали скриню. Я б сама сходила, та хто яблука стерегтиме?", "Знайшла скриню? То ж казали правду!"][1 if G.s.chest else 0], ["Бувай"])
+		"seller":
+			await screens.talk("Оляна", ["Кажуть, під червоним деревом на заході заставники ховали скриню. А доки не знайшла, глянь, що є в мене.", "Знайшла скриню? То ж казали правду! Ось крам, вибирай."][1 if G.s.chest else 0], ["Показуй"])
+			await screens.shop("Оляна", "olana"); G.save_soft(player)
+		"pylyp": await pylyp()
+		"gate":
+			if n.to == "crypt" and G.s.city < 3: await screens.talk(Db.HERO, "Двері під каплицею тримає туман. Спершу треба звільнити браму й сходи.", ["Далі"]); return
+			await go_land(n.to, world.land)
+		"sign": Snd.play("page"); await screens.talk(n.title, n.text, ["Далі"])
+		"box":
+			Snd.play("chest", 0.9); world.open_chest(); G.s.found.append(n.key); await get_tree().create_timer(0.9).timeout
+			Snd.play("coins"); G.s.gold += n.gold; G.gain(n.item)
+			await screens.talk("Скриня", "%d золота і річ: %s (%s)." % [n.gold, Db.items[n.item].name, Db.stat_text(Db.items[n.item].stats)], ["Далі"]); G.save_soft(player)
 		"chest": await open_chest()
 		"find": await find(n)
 		"drill": await drill()
 		"stone":
-			if not n.k in G.s.stones:
-				G.s.stones.append(n.k); world.light_stone(n.k); Snd.play("magic"); G.toast.emit("Камінь мандрів прокинувся: %s" % World.STONES[n.k][2]); G.save_soft(player)
+			if not (n.k + world.stone_base) in G.s.stones:
+				G.s.stones.append(n.k + world.stone_base); world.light_stone(n.k); Snd.play("magic"); G.toast.emit("Камінь мандрів прокинувся: %s" % world.stones_def[n.k][2]); G.save_soft(player)
 			else: await screens.map()
 
 func travel(k: int) -> void:
-	var s: Array = World.STONES[k]
+	var s: Array = world.stones_def[k]
 	if player.mounted: player.toggle_mount()
 	player.position = Vector3(s[0] + 1.8, world.y(s[0] + 1.8, s[1] + 1.8) + 0.2, s[1] + 1.8)
 	player.horse.position = Vector3(s[0] + 4.0, world.y(s[0] + 4.0, s[1] + 3.0), s[1] + 3.0)
 	player.snap(); Snd.play("magic", 0.9); G.save_soft(player)
 
 func find(n: Dictionary) -> void:
-	world.take_find(n.k); G.s.found.append("f%d" % n.k)
+	world.take_find(n.k); G.s.found.append(world.pref + str(n.k))
 	match n.kind:
 		"sack":
 			var g: int = 12 + (int(n.k) * 7) % 19; G.s.gold += g; Snd.play("coins", 0.8); G.toast.emit("Знайдено: %d золота" % g)
@@ -220,6 +263,27 @@ func open_chest() -> void:
 	await screens.talk("Скриня заставників", "300 золота і сувій. Закляття «Вогняна стріла» тепер рівня II.", ["Далі"])
 	G.save_soft(player)
 
+func pylyp() -> void:
+	match int(G.s.city):
+		0, 1:
+			await screens.talk("Пилип-ліхтарник", "Жива? Дай руку... тепла. Вибач, капітанко, тут треба перевіряти.")
+			var a := await screens.talk("Пилип-ліхтарник", "Коли вогонь ішов на місто, Пані Сутінь зіткала туман, щоб нас сховати. Вогонь минув, а туман лишився, і люди в ньому розтанули. Я запалюю ліхтарі, вона гасить. Допоможеш?", ["Розкажи, з чого почати.", "Ліхтарями туман не проженеш."])
+			await screens.talk("Пилип-ліхтарник", ("Звільни" if a == 0 else "Твоя правда. Тому й треба Ліхтар сходу, він у підземеллі під каплицею. Але спершу звільни") + " Південну браму та Сходи ткачів. Ткалі стріляють згори, тож шукай другі сходи збоку. Я маю людей і крам.")
+			G.s.city = 2; G.toast.emit("Нове завдання: Ліхтар Сутіні"); Snd.play("page"); G.changed.emit()
+		5:
+			await screens.talk("Пилип-ліхтарник", "Світає. Я вже й забув, якого воно кольору.")
+			var a := await screens.talk("Пилип-ліхтарник", "Її веретено ще тепле. Його можна зламати, щоб туман не повернувся ніколи. Або забрати із собою й навчитися ткати самій. Вирішуй.", ["Зламати веретено (шлях Сили)", "Забрати веретено (шлях Майстерності)"])
+			if a == 0: G.s.paths.power += 1; G.s.atk += 2; await screens.talk("Пилип-ліхтарник", "Тріснуло, як суха гілка. Атака +2.")
+			else: G.s.paths.mastery += 1; G.s.magic += 2; G.s.mana_max += 4; await screens.talk("Пилип-ліхтарник", "Тримай його подалі від вікон. Магія +2, мана +4.")
+			G.s.city = 6; Snd.play("ok"); G.changed.emit(); G.save_soft(player)
+			await screens.talk("Кінець другої частини", "Сутінь дихає вільно. Це версія %s, далі буде. Обидві землі лишаються відкритими." % Db.VERSION)
+	while true:
+		match await screens.talk("Пилип-ліхтарник", "Чим допомогти?" if G.s.city < 6 else "Гарного ранку, капітанко.", ["Найняти військо", "Подивитися крам", "Бувай"]):
+			0: await screens.recruit("Військо Пилипа-ліхтарника", Db.recruits_city)
+			1: await screens.shop("Пилип-ліхтарник", "pylyp")
+			_: break
+	G.save_soft(player)
+
 func elder() -> void:
 	match int(G.s.stage):
 		0:
@@ -233,23 +297,24 @@ func elder() -> void:
 			await screens.talk("Маркіян", "Дим над заставою розвіявся. Ти зробила те, на що ми вже й не сподівалися.")
 			var a := await screens.talk("Маркіян", "Громада хоче, щоб ти склала присягу знову, на попелі застави, перед усіма. Або бери скарбницю й лишайся вільною. Що скажеш?", ["Скласти присягу (шлях Порядку)", "Взяти скарбницю, 400 золота (шлях Анархії)"])
 			if a == 0:
-				G.s.choice = "order"; G.s.paths.order += 1; G.s.lead += 20
-				await screens.talk("Маркіян", "Чуєте, люди? Сьома застава стоїть! Лідерство +20.")
+				G.s.choice = "order"; G.s.paths.order += 1; G.s.lead += 20; G.gain("a_oath")
+				await screens.talk("Маркіян", "Чуєте, люди? Сьома застава стоїть! Лідерство +20, і ось твій Присяжний знак.")
 			else:
 				G.s.choice = "anarchy"; G.s.paths.anarchy += 1; G.s.gold += 400
 				await screens.talk("Маркіян", "Чесно. Вільна капітанка теж краще, ніж жодної.")
-			G.s.stage = 4; Snd.play("ok"); G.changed.emit(); G.save_soft(player)
-			await screens.talk("Кінець першої частини", "Дякую за гру! Це версія %s, далі буде більше земель, ворогів і таємниць. Можна й далі мандрувати Вільшанкою." % Db.VERSION)
+			G.s.stage = 4; Snd.play("ok")
+			for q in world.find_children("Swirl", "", true, false): q.visible = true
+			G.changed.emit(); G.save_soft(player)
+			await screens.talk("Кінець першої частини", "За Сьомою заставою ожив портал. Кажуть, він веде до міста, якого вже немає на картах: до Сутіні.")
 		_: await screens.talk("Маркіян", "Вільшанка спить спокійно. Завдяки тобі." if G.s.choice == "order" else "Скарбниця порожня, зате двері цілі. Дякую, капітанко.", ["Бувай"])
 
+func _back(id: String) -> void:
+	player.position = world.retreat(id, player.position); player.snap()
+
 func enter(id: String) -> void:
-	var s: Dictionary = world.sites[id]
-	if not await screens.compare(id):
-		var o: Vector3 = player.position - s.pos; o.y = 0
-		var p: Vector3 = s.pos + o.normalized() * (s.r + 2.5)
-		if id == "bridge" and p.z > -31.0 and absf(p.x - 18.0) < 9.0: p = Vector3(18, 1.7, -27.0)
-		else: p.y = world.y(p.x, p.z) + 0.2
-		player.position = p; player.snap(); return
+	if id == "c_lady" and G.s.city < 4:
+		await screens.talk(Db.HERO, "Туман тут тримає, наче стіна. Без Ліхтаря сходу далі не пройти.", ["Далі"]); _back(id); return
+	if not await screens.compare(id): _back(id); return
 	player.store()
 	while true:
 		var r: Dictionary = await fight(id)
@@ -258,23 +323,18 @@ func enter(id: String) -> void:
 		G.s.gold += 100; G.add_xp(40)
 		var again := await screens.result(false, Db.battles[id], [], 0)
 		await spend(); G.save_soft(player)
-		if again == 0:
-			var o: Vector3 = player.position - s.pos; o.y = 0
-			var p: Vector3 = s.pos + o.normalized() * (s.r + 3.0)
-			if id == "bridge" and p.z > -31.0 and absf(p.x - 18.0) < 9.0: p = Vector3(18, 1.7, -27.0)
-			else: p.y = world.y(p.x, p.z) + 0.2
-			player.position = p; player.snap(); return
+		if again == 0: _back(id); return
 
 func fight(id: String) -> Dictionary:
 	if player.mounted: player.toggle_mount()
 	hud.visible = false; player.visible = false; player.horse.visible = false; world.sites[id].node.visible = false
 	battle = Battle.new(); add_child(battle)
-	Snd.music("battle2" if id == "fort" else "battle1")
+	Snd.music("boss" if id == "c_lady" else ("battle2" if id in ["fort", "c_crypt"] else "battle1"))
 	battle.start(world, id, root, self)
 	var r: Dictionary = await battle.finished
 	battle.queue_free(); battle = null
-	player.cam.current = true; hud.visible = true; player.visible = true; player.horse.visible = true; world.sites[id].node.visible = true
-	Snd.music("map1")
+	player.cam.current = true; hud.visible = true; player.visible = true; player.horse.visible = world.riding; world.sites[id].node.visible = true
+	Snd.music(world.music)
 	return r
 
 func won(id: String, r: Dictionary) -> void:
@@ -289,12 +349,17 @@ func won(id: String, r: Dictionary) -> void:
 	G.s.army = army
 	var gold: int = int(b.gold * (1.25 if G.has("a1") else 1.0))
 	G.s.gold += gold; G.s.won.append(id); world.clear_site(id)
-	for k in G.s.stock: G.s.stock[k] += {reapers = 8, slingers = 6, foxes = 5, healers = 3, militia = 6, swords = 3, archers = 4, wolves = 3, runists = 2}[k]
+	for k in G.s.stock: G.s.stock[k] += {reapers = 8, slingers = 6, foxes = 5, healers = 3, militia = 6, swords = 3, archers = 4, wolves = 3, runists = 2, lampers = 3, stags = 2}[k]
 	Snd.play("ok")
-	await screens.result(true, b, lost, gold)
+	var loot: String = b.get("loot", ""); if loot != "": G.gain(loot)
+	await screens.result(true, b, lost, gold, loot)
 	G.add_xp(b.xp)
 	await spend()
-	if G.s.won.size() >= 3 and G.s.stage in [1, 2]:
+	if id.begins_with("c_"):
+		if G.s.city == 2 and "c_gate" in G.s.won and "c_stairs" in G.s.won: G.s.city = 3; G.toast.emit("Туман відступив від каплиці. Спустися в підземелля")
+		elif id == "c_crypt" and G.s.city < 4: G.s.city = 4; G.toast.emit("Ліхтар сходу твій. Пані Сутінь чекає на верхній площі")
+		elif id == "c_lady": G.s.city = 5; G.toast.emit("Туман розходиться. Повернися до Пилипа")
+	elif G.s.won.size() >= 3 and G.s.stage in [1, 2]:
 		G.s.stage = 3; G.toast.emit("Попільників розбито. Повернися до старости Маркіяна")
 	elif G.s.stage == 2: G.toast.emit("Місце вільне: %d із 3" % G.s.won.size())
 	G.changed.emit(); G.save_soft(player)

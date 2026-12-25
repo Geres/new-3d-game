@@ -1,6 +1,15 @@
 shader_type spatial;
 uniform sampler2D noise : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform float paved = 0.0;
 varying vec3 wp;
+vec2 h2(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+vec3 cobble(vec2 p){
+	vec2 i = floor(p); vec2 f = fract(p); float d1 = 9.0; float d2 = 9.0; float id = 0.0;
+	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){
+		vec2 g = vec2(float(x), float(y)); vec2 o = h2(i + g) * 0.55 + 0.22; float d = length(g + o - f);
+		if (d < d1){ d2 = d1; d1 = d; id = h2(i + g + 3.0).x; } else if (d < d2) d2 = d; }
+	return vec3(d2 - d1, id, d1);
+}
 varying vec3 wn;
 void vertex(){ wp = VERTEX; wn = NORMAL; }
 void fragment(){
@@ -20,6 +29,12 @@ void fragment(){
 	vec3 col = grass;
 	col = mix(col, dirt * 0.95, smoothstep(0.35, 0.75, COLOR.a + edge * 0.8));
 	col = mix(col, ashc, smoothstep(0.3, 0.62, COLOR.g + edge * 0.6));
+	if (paved > 0.5){
+		vec3 k = cobble(p * 2.5); float gap = smoothstep(0.04, 0.17, k.x);
+		vec3 st = mix(vec3(0.2, 0.215, 0.24), vec3(0.37, 0.375, 0.39), k.y) * (0.8 + 0.4 * c) * (1.0 - 0.25 * k.z);
+		dirt = mix(vec3(0.07, 0.075, 0.075), st, gap);
+		col = mix(col * vec3(0.7, 0.75, 0.8), vec3(0.15, 0.14, 0.13), 0.35);
+	}
 	col = mix(col, mix(dirt, ashc, COLOR.g * 0.8), smoothstep(0.35, 0.65, COLOR.r + edge * 0.5));
 	col = mix(col, vec3(0.36, 0.30, 0.2) * (0.75 + 0.5 * c), smoothstep(0.45, 0.8, COLOR.b + edge * 0.35));
 	float slope = 1.0 - normalize(wn).y;

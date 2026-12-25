@@ -10,7 +10,7 @@ var _id := ""
 func _init(h := 430.0) -> void:
 	add_theme_stylebox_override("panel", UI.box(Color(0.1, 0.08, 0.075, 0.95), Color(0.42, 0.31, 0.18), 1, 6, 12))
 	var row := UI.hb(14); add_child(row)
-	var c := SubViewportContainer.new(); c.stretch = true; c.custom_minimum_size = Vector2(230, h); c.mouse_filter = MOUSE_FILTER_IGNORE; row.add_child(c)
+	var c := SubViewportContainer.new(); c.stretch = true; physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF; c.custom_minimum_size = Vector2(230, h); c.mouse_filter = MOUSE_FILTER_IGNORE; row.add_child(c)
 	_vp = SubViewport.new(); _vp.own_world_3d = true; _vp.msaa_3d = Viewport.MSAA_2X; c.add_child(_vp)
 	var we := WorldEnvironment.new(); _env = Environment.new(); _env.background_mode = Environment.BG_COLOR; _env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; _env.ambient_light_color = Color(0.7, 0.78, 1.0); _env.ambient_light_energy = 0.6; _env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	we.environment = _env; _vp.add_child(we)

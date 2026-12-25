@@ -10,6 +10,7 @@ var riv := PackedFloat32Array()
 var mat: ShaderMaterial
 
 # [x, z, радіус, спад, висота]
+var kind := "home"
 const FLATS := [[-30.0, 22.0, 25.0, 16.0, 3.4], [0.0, 84.0, 9.0, 12.0, 4.0], [56.0, 46.0, 17.0, 15.0, 4.2], [-22.0, -84.0, 24.0, 24.0, 9.5], [18.0, -43.0, 13.0, 12.0, 2.0], [-86.0, -4.0, 8.0, 12.0, 6.0], [-64.0, 60.0, 17.0, 14.0, 4.4]]
 const ROADS := [[[2, 88], [-3, 66], [-8, 48], [-22, 32], [-18, 14], [2, -2], [18, -10], [18, -31], [8, -52], [-14, -64], [-22, -80]], [[-8, 48], [16, 54], [38, 48], [54, 46]], [[-22, 32], [-36, 24], [-48, 18]]]
 const RIVER := [[-140, -66], [-92, -44], [-46, -30], [-6, -25], [18, -21], [46, -14], [86, -20], [140, -36]]
@@ -42,6 +43,7 @@ func _dist(lines: Array, reach: int) -> PackedFloat32Array:
 	return out
 
 func build() -> void:
+	if kind != "home": _alt(); return
 	_n1.seed = 7; _n1.frequency = 0.011; _n1.fractal_octaves = 3
 	_n2.seed = 21; _n2.frequency = 0.06; _n2.fractal_octaves = 2
 	road = _dist(ROADS, 12)
@@ -74,6 +76,39 @@ func build() -> void:
 	_body()
 	_water()
 
+## Інші землі: місто на терасах і підземелля.
+const CITY_STEPS := [[-12.0, 2.1, [[0.0, 5.0], [12.5, 1.9], [-27.0, 3.0]]], [-38.0, 2.1, [[0.0, 5.0], [27.0, 3.0]]]]
+func _alt() -> void:
+	_n1.seed = 19; _n1.frequency = 0.014; _n2.seed = 5; _n2.frequency = 0.07
+	hm.resize(N * N); road.resize(N * N); riv.resize(N * N); riv.fill(99.0); road.fill(99.0)
+	for z in N:
+		for x in N:
+			var wx := float(x - H); var wz := float(z - H); var i := z * N + x; var h := 0.0
+			var fine := _n2.get_noise_2d(wx, wz)
+			if kind == "city":
+				h = 3.0 + fine * 0.12
+				for s in CITY_STEPS:
+					var w := 0.0
+					for c in s[2]: w = maxf(w, ss(c[1] + 0.7, c[1] - 0.3, absf(wx - c[0])))
+					var hw := lerpf(0.55, 3.8, w)
+					h += s[1] * clampf((s[0] + hw - wz) / (2.0 * hw), 0.0, 1.0)
+				var d := maxf(absf(wx) * 1.25, absf(wz)) + _n1.get_noise_2d(wx, wz) * 14.0
+				h += ss(86, 116, d) * 28.0 + ss(80, 100, d) * fine * 5.0
+				var st := absf(wx) - 5.0
+				if wz < -46.0: st = minf(st, Vector2(wx, wz + 58.0).length() - 17.0)
+				if absf(wx) < 44.0:
+					st = minf(st, absf(wz - 28.0) - 3.5); st = minf(st, absf(wz + 24.0) - 4.0)
+				if wz > 82.0: st = 9.0
+				road[i] = clampf(st + 1.6 + fine * 0.8, 0.0, 99.0)
+			else:
+				road[i] = 0.0
+				if wz < -12.0 and wz > -34.0:
+					h = -7.0
+					for c in [[-9.0, -22.0], [9.0, -24.0]]:
+						if Vector2(wx - c[0], wz - c[1]).length() < 3.6: h = 0.0
+			hm[i] = h
+	_mesh(); _body()
+
 func height(x: float, z: float) -> float:
 	var fx := clampf(x + H, 0, N - 1.001); var fz := clampf(z + H, 0, N - 1.001)
 	var ix := int(fx); var iz := int(fz)
@@ -91,6 +126,7 @@ func normal(x: float, z: float) -> Vector3:
 	return Vector3(height(x - 0.7, z) - height(x + 0.7, z), 1.4, height(x, z - 0.7) - height(x, z + 0.7)).normalized()
 
 func ash(x: float, z: float) -> float:
+	if kind != "home": return 0.0
 	var a := ss(52, 26, Vector2(x + 22, z + 84).length())
 	a = maxf(a, ss(17, 8, Vector2(x - 56, z - 46).length()) * 0.85)
 	return maxf(a, ss(14, 5, Vector2(x - 18, z + 43).length()) * 0.7)
@@ -103,6 +139,7 @@ func _mesh() -> void:
 	var fn := FastNoiseLite.new(); fn.frequency = 0.02; fn.fractal_octaves = 5
 	nt.noise = fn
 	mat.set_shader_parameter("noise", nt)
+	mat.set_shader_parameter("paved", 0.0 if kind == "home" else 1.0)
 	var C := 32
 	for cz in 8:
 		for cx in 8:
@@ -114,7 +151,7 @@ func _mesh() -> void:
 					var i := gz * N + gx
 					v.append(Vector3(wx, hm[i], wz))
 					nn.append(normal(wx, wz))
-					col.append(Color(ss(3.0, 1.2, road[i]), ash(wx, wz), ss(9.5, 6.0, riv[i]), ss(30, 14, Vector2(wx + 30, wz - 22).length()) * 0.35))
+					col.append(Color(ss(3.0, 1.2, road[i]), ash(wx, wz), ss(9.5, 6.0, riv[i]), ss(30, 14, Vector2(wx + 30, wz - 22).length()) * 0.35 if kind == "home" else 0.45))
 			for z in C:
 				for x in C:
 					var a := z * (C + 1) + x

@@ -29,7 +29,7 @@ func setup(w: World, p: Player) -> void:
 	_army = UI.hb(8); _army.alignment = BoxContainer.ALIGNMENT_CENTER; _army.mouse_filter = MOUSE_FILTER_IGNORE; bot.add_child(_army)
 	_hints = UI.hb(26); _hints.alignment = BoxContainer.ALIGNMENT_CENTER; _hints.mouse_filter = MOUSE_FILTER_IGNORE; bot.add_child(_hints)
 	var hh := UI.hint("horse", "Осідлати коня", 18); _horse_hint = hh.get_meta("text"); _hints.add_child(hh)
-	for h in [["sprint", "Швидше"], ["army", "Військо"], ["map", "Карта"], ["talents", "Таланти"], ["pause", "Меню"]]: _hints.add_child(UI.hint(h[0], h[1], 18))
+	for h in [["sprint", "Швидше"], ["army", "Військо"], ["map", "Карта"], ["talents", "Таланти"], ["gear", "Речі"], ["pause", "Меню"]]: _hints.add_child(UI.hint(h[0], h[1], 18))
 	bot.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE, PRESET_MODE_MINSIZE, 12); bot.grow_vertical = GROW_DIRECTION_BEGIN
 	_prompt = UI.hint("use", "", 25); add_child(_prompt); _prompt.visible = false
 	_prompt.set_anchors_and_offsets_preset(PRESET_CENTER, PRESET_MODE_MINSIZE); _prompt.grow_horizontal = GROW_DIRECTION_BOTH; _prompt.offset_top = 130; _prompt.offset_bottom = 170
@@ -43,7 +43,7 @@ func refresh() -> void:
 	for a in G.s.army: _army.add_child(UI.card(a[0], a[1], 68))
 	var q := G.quest(); _q1.text = q[0]; _q2.text = q[1]
 	_stats.text = "%d золота" % G.s.gold
-	_lead.text = "Рівень %d     Лідерство %d на загін%s" % [G.s.level, G.s.lead, "     Є очко талантів!" if G.s.points > 0 else ""]
+	_lead.text = "Рівень %d     Лідерство %d на загін%s" % [G.s.level, G.stat("lead"), "     Є очко талантів!" if G.s.points > 0 else ""]
 
 func prompt(t: String) -> void:
 	_prompt.visible = t != ""
@@ -57,17 +57,15 @@ func toast(t: String) -> void:
 
 func _process(_d: float) -> void:
 	if visible and player:
-		_compass.queue_redraw()
+		_compass.queue_redraw(); (_horse_hint.get_parent() as Control).visible = world.riding
 		_horse_hint.text = "Спішитися" if player.mounted else "Осідлати коня"
 
 func marks() -> Array:
 	var out := []
-	var st: int = G.s.stage
-	if st in [0, 3]: out.append([Vector3(-29, 0, 26), UI.GOLD, "!"])
-	if st == 1: out.append([Vector3(-18.6, 0, 26), UI.GOLD, "!"])
+	for q in world.marks(): out.append([q, UI.GOLD, "!"])
 	for id in world.sites:
 		if world.sites[id].live: out.append([world.sites[id].pos, Color(1, 0.36, 0.16), "×"])
-	if not player.mounted: out.append([player.horse.position, Color(0.75, 0.6, 0.4), "к"])
+	if not player.mounted and world.riding: out.append([player.horse.position, Color(0.75, 0.6, 0.4), "к"])
 	return out
 
 func _draw_compass() -> void:
@@ -91,13 +89,16 @@ func _draw_compass() -> void:
 		if q.length() > 26.0: continue
 		var e := wrapf(atan2(q.x, -q.z) - hd, -PI, PI)
 		if absf(e) < span * 0.48: c.draw_circle(Vector2(w * 0.5 + e / span * w, 22), 4.5, Color(1, 0.88, 0.5, 0.95))
-	for m in marks():
+	var used := []
+	var ms := marks(); ms.sort_custom(func(a, b): return a[0].distance_squared_to(player.position) < b[0].distance_squared_to(player.position))
+	for m in ms:
 		var o: Vector3 = m[0] - player.position
 		var d := wrapf(atan2(o.x, -o.z) - hd, -PI, PI)
 		var x := w * 0.5 + clampf(d / span, -0.485, 0.485) * w
 		c.draw_circle(Vector2(x, 22), 12, Color(0.05, 0.04, 0.04, 0.9)); c.draw_arc(Vector2(x, 22), 12, 0, TAU, 24, m[1], 2.0, true)
 		c.draw_string(f, Vector2(x - 12, 29), m[2], HORIZONTAL_ALIGNMENT_CENTER, 24, 20, m[1])
-		if absf(d) < 0.35:
+		if absf(d) < 0.35 and used.all(func(q): return absf(q - x) > 46.0):
+			used.append(x)
 			c.draw_string_outline(f, Vector2(x - 40, 54), "%d м" % int(Vector2(o.x, o.z).length()), HORIZONTAL_ALIGNMENT_CENTER, 80, 17, 6, Color(0, 0, 0, 0.8))
 			c.draw_string(f, Vector2(x - 40, 54), "%d м" % int(Vector2(o.x, o.z).length()), HORIZONTAL_ALIGNMENT_CENTER, 80, 17, UI.TEXT)
 	c.draw_colored_polygon(PackedVector2Array([Vector2(w * 0.5 - 6, 3), Vector2(w * 0.5 + 6, 3), Vector2(w * 0.5, 11)]), UI.GOLD)

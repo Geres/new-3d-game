@@ -54,7 +54,7 @@ var _hidden := []
 var stats := {dealt = 0}
 
 func start(world: World, bid: String, root: Control, m: Main) -> void:
-	w = world; id = bid; main = m; site = w.sites[bid]; mana = G.s.mana_max
+	w = world; id = bid; main = m; site = w.sites[bid]; mana = G.stat("mana_max")
 	drill = Db.battles[id].get("drill", false)
 	if not drill and G.s.herbs > 0:
 		mana += mini(12, G.s.herbs * 3); G.s.herbs = 0
@@ -64,13 +64,16 @@ func start(world: World, bid: String, root: Control, m: Main) -> void:
 		if g.visible and Vector2(g.position.x - site.pos.x, g.position.z - site.pos.z).length() < 25.0:
 			g.visible = false; _hidden.append(g)
 	_place(Db.battles[id].army if drill else G.s.army, 0); _place(Db.battles[id].enemies, 1)
-	hero = Art.human(Player.hero_look()); add_child(hero)
+	hero = Player.make_hero(); add_child(hero)
 	var hp := local(0.0, 15.2); hp.y = maxf(hp.y, 1.5 if id == "bridge" else -9.0)
 	hero.position = hp; hero.rotation.y = site.yaw + PI; Art.play(hero, "Idle_FoldArms", 0.0)
 	mesh = ImmediateMesh.new(); var mi := MeshInstance3D.new(); mi.mesh = mesh; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mt := StandardMaterial3D.new(); mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; mt.vertex_color_use_as_albedo = true; mt.vertex_color_is_srgb = true; mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mt.cull_mode = BaseMaterial3D.CULL_DISABLED; mt.render_priority = 1
 	mi.material_override = mt; add_child(mi)
 	cam = Camera3D.new(); cam.fov = 50; cam.far = 420; add_child(cam); cam.current = true
+	if w.land != "home":
+		# уночі поле бою трохи підсвічене, щоб загони було добре видно
+		var fl := DirectionalLight3D.new(); fl.rotation_degrees = Vector3(-50, rad_to_deg(site.yaw) + 20, 0); fl.light_color = Color(0.85, 0.88, 1.0); fl.light_energy = 0.7; add_child(fl)
 	c_pos = site.pos; _camera(1.0)
 	hud = BattleHud.new(); root.add_child(hud); root.move_child(hud, 0); hud.setup(self)
 	if main.auto == "": Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -108,7 +111,7 @@ func _grid() -> void:
 				for i in 12:
 					var a := TAU * i / 12.0 + PI / 6.0
 					var rr: float = R * k * (1.0 if i % 2 == 0 else 0.866)
-					var q := local(lx + cos(a) * rr, lz + sin(a) * rr); q.y += 0.07; l.append(q)
+					var q := local(lx + cos(a) * rr, lz + sin(a) * rr); q.y += 0.07 if id != "c_stairs" else 0.24; l.append(q)
 				rings.append(l)
 			cells.append({pos = p, ok = inb, inb = inb, ring = rings})
 	for o in d.block:
@@ -127,6 +130,7 @@ func _obstacle(kind: String, p: Vector3) -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = int(p.x * 31 + p.z * 17)
 	var ash: bool = id in ["farm", "fort"]
 	var tone := Color(0.5, 0.46, 0.46) if ash else Color.WHITE
+	if id.begins_with("c_"): tone = Color(0.55, 0.6, 0.72)
 	var ry := rng.randf() * 360.0; var parts := []; var dy := 0.0
 	match kind:
 		"rock": parts = [["nature/Rock_Medium_%d" % rng.randi_range(1, 3), Art.xf(0, -0.2, 0, ry, 0.72)], ["nature/Rock_Medium_1", Art.xf(0.7, -0.15, 0.5, ry * 2, 0.3)]]
@@ -140,6 +144,10 @@ func _obstacle(kind: String, p: Vector3) -> void:
 		"log": parts = [["village/Roof_Log", Art.xf(0, 0.2, 0, ry, 0.22)], ["nature/Rock_Medium_2", Art.xf(0.3, -0.15, 0.4, ry, 0.35)]]
 		"hay":
 			var h := Art.hay(); h.position = p - Vector3(0, 0.08, 0); h.rotation.y = ry; h.scale = Vector3.ONE * rng.randf_range(0.9, 1.1); add_child(h); return
+		"pillar": parts = [["village/Corner_ExteriorWide_Brick", Art.xf(0, 0, 0, 0)], ["village/Corner_ExteriorWide_Brick", Art.xf(0, 0, 0, 180)], ["village/Prop_Brick1", Art.xf(0.7, 0, 0.5, ry)]]; tone = Color(0.5, 0.54, 0.62)
+		"fountain":
+			var fn := Node3D.new(); fn.position = p; add_child(fn); var sm := Art.mat(Color(0.3, 0.33, 0.38), 0.9)
+			Art._cyl(fn, 1.25, 1.2, 0.6, 0.3, sm); Art._cyl(fn, 0.28, 0.22, 1.5, 0.75, sm); Art._cyl(fn, 0.7, 0.75, 0.16, 1.5, sm); Art._cyl(fn, 1.1, 1.1, 0.05, 0.59, Art.mat(Color(0.2, 0.55, 0.7), 0.1, 0.0, 0.6)); return
 		"tree":
 			var m := w._mesh_of("DeadTree_1" if ash else "CommonTree_1", 7.0, 0.1, Color(0.95, 0.95, 0.75), 0.35)
 			var mi := MeshInstance3D.new(); mi.mesh = m[0]; mi.transform = Transform3D(Basis(Vector3.UP, ry).scaled(Vector3.ONE * 0.5), p - Vector3(0, 0.1, 0)) * m[1]; add_child(mi); return
@@ -168,13 +176,16 @@ func _border() -> void:
 	border = MeshInstance3D.new(); border.mesh = st.commit(); border.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(border)
 
 func idx(c: int, r: int) -> int: return r * COLS + c
-func near(i: int) -> Array:
-	var r := i / COLS; var c := i % COLS
+func nbrs(i: int) -> Array:
 	var out := []
-	for d in ([[1, 0], [-1, 0], [0, -1], [1, -1], [0, 1], [1, 1]] if r & 1 else [[1, 0], [-1, 0], [-1, -1], [0, -1], [-1, 1], [0, 1]]):
-		var cc: int = c + d[0]; var rr: int = r + d[1]
-		if cc >= 0 and cc < COLS and rr >= 0 and rr < ROWS: out.append(idx(cc, rr))
+	for d in 6:
+		var j := side_of(i, d)
+		if j >= 0: out.append(j)
 	return out
+
+## Сусіди, між якими можна ступити: уступ вищий за 1.05 м непрохідний.
+func near(i: int) -> Array:
+	return nbrs(i).filter(func(j): return absf(cells[i].pos.y - cells[j].pos.y) <= 1.05)
 
 func dist(a: int, b: int) -> int:
 	var ar := a / COLS; var br := b / COLS
@@ -264,6 +275,7 @@ func _run() -> void:
 		for s in queue:
 			s.retal = true; s.waited = false; s.weak = 0
 			s.cd = maxi(0, s.cd - 1)
+			if s.u.get("regen", 0) > 0 and round_n > 1 and s.total() < s.n0 * int(s.u.hp): restore(s, s.u.regen)
 			if s.stone_t > 0:
 				s.stone_t -= 1
 				if s.stone_t == 0: s.stone = 0
@@ -427,6 +439,11 @@ func use_abil(s: Stack, t: Stack) -> void:
 				var q := at(i)
 				if q and q.side == s.side: q.guard = true; hud.pop(q, "Захист", Color(0.7, 0.85, 1.0))
 			Snd.play("wood", 0.8)
+		"flash":
+			burst(s.node.position + Vector3(0, 1.2, 0), Color(1, 0.9, 0.5), 40, 0.16, 5.0); _flash(s.node.position + Vector3(0, 1, 0), Color(1, 0.85, 0.45)); Snd.play("magic", 0.8)
+			for i in near(s.cell):
+				var q := at(i)
+				if q and q.side != s.side: q.slow = true; q.weak = maxi(q.weak, 20); hud.pop(q, "Засліплено", Color(1, 0.95, 0.6))
 		"howl":
 			Snd.play("horn", 0.4, 2.2); burst(s.node.position + Vector3(0, 1, 0), Color(0.8, 0.85, 1.0), 26, 0.12, 4.0)
 			for q in alive(1 - s.side):
@@ -466,9 +483,11 @@ func restore(t: Stack, p: int) -> void:
 		var i := t.figs.size(); var g := w.figure(t.id, i); t.node.add_child(g); g.scale *= 0.95; g.position = Vector3(FORM[i].x, 0, FORM[i].y); Art.play(g, t.u.idle); t.figs.append(g)
 	hud.pop(t, "+%d" % gain + ("   повернулося %d" % (t.n - was) if t.n > was else ""), Color(0.7, 1, 0.55))
 
+func high(a: Stack, d: Stack) -> bool: return cells[a.cell].pos.y - cells[d.cell].pos.y > 0.9
+
 ## Чи прикриває ціль від стрільця перешкода поруч.
 func cover(a: Stack, d: Stack) -> bool:
-	for i in near(d.cell):
+	for i in nbrs(d.cell):
 		if cells[i].inb and not cells[i].ok and dist(i, a.cell) < dist(d.cell, a.cell): return true
 	return false
 
@@ -488,18 +507,19 @@ func walk(s: Stack, p: Array) -> void:
 
 # ---------- шкода ----------
 func damage(a: Stack, d: Stack, ranged: bool, back := false, cell := -1) -> Array:
-	var A: float = a.u.atk + (G.s.atk if a.side == 0 else 0)
-	var D: float = d.u.def + (G.s.def if d.side == 0 else 0)
+	var A: float = a.u.atk + (G.stat("atk") if a.side == 0 else 0)
+	var D: float = d.u.def + (G.stat("def") if d.side == 0 else 0)
 	if d.guard: D = D * 1.3 + 2.0
 	if a.u.get("magic", false) and ranged: D = 0.0
 	var m := clampf(1.0 + 0.05 * (A - D), 0.3, 3.0)
 	if a.id == "militia" and a.n >= 6: m *= 1.2
 	if a.u.get("boss", false) and a.total() < a.u.hp * 0.5: m *= 1.3
 	if ranged:
-		if d.id in ["swords", "ash_knights"] and not a.u.get("magic", false): m *= 0.65
+		if d.id in ["swords", "ash_knights", "fog_guards"] and not a.u.get("magic", false): m *= 0.65
 		if dist(a.cell, d.cell) > int(a.u.get("range", 9)): m *= 0.5
-		if cells[a.cell].pos.y - cells[d.cell].pos.y > 0.7: m *= 1.15
+		if high(a, d): m *= 1.2
 	elif a.u.has("shots"): m *= 0.5
+	if ranged and d.u.get("ghost", false): m *= 0.75
 	if ranged and cover(a, d): m *= 0.7
 	if a.weak > 0: m *= 1.0 - a.weak / 100.0
 	if a.side == 0:
@@ -647,6 +667,7 @@ func forecast() -> Array:
 	var r := damage(cur, t, rg); r = [maxi(1, int(r[0] * k)), maxi(1, int(r[1] * k))]
 	var k0 := kills(t, r[0]); var k1 := kills(t, r[1])
 	out.append("Шкода %d-%d, поляже %s" % [r[0], r[1], str(k0) if k0 == k1 else "%d-%d" % [k0, k1]])
+	if rg and high(cur, t): out.append("З висоти: шкода +20%")
 	if rg and cover(cur, t): out.append("Ціль в укритті: шкода -30%")
 	if it == "melee":
 		if t.spears: out.append("Стіна списів: вдарять першими")
@@ -657,7 +678,7 @@ func forecast() -> Array:
 func spell_power(s: String) -> int:
 	var lv: int = G.s.spells[s] - 1; var p: int = Db.spells[s].power[lv]
 	if s == "stone": return p
-	var k: int = 1.0 + 0.08 * G.s.magic
+	var k: float = 1.0 + 0.08 * G.stat("magic")
 	if s == "fire" and G.has("a3"): k += 0.25
 	if s == "heal" and G.has("o3"): k += 0.3
 	return int(p * k)
@@ -722,6 +743,9 @@ func _ai() -> void:
 		for q in alive(0):
 			if abil_ok(cur, q) and q.n < q.n0: await use_abil(cur, q); busy = false; return
 	if can_shoot(cur):
+		if _abil(cur).get("id", "") == "daze" and cur.side == 1 and abil_ready(cur) and round_n > 1:
+			var tg: Array = foes.duplicate(); tg.sort_custom(func(x, y): return x.u.spd > y.u.spd)
+			await use_abil(cur, tg[0]); busy = false; return
 		if _abil(cur).get("id", "") == "volley" and abil_ready(cur):
 			for d in foes:
 				var k := 0
@@ -878,7 +902,7 @@ func _process(dt: float) -> void:
 func _step(d: Vector3) -> void:
 	if cursor < 0: cursor = cur.cell
 	var best := -1; var bs := 0.35
-	for q in near(cursor):
+	for q in nbrs(cursor):
 		var o: Vector3 = cells[q].pos - cells[cursor].pos; o.y = 0
 		var s := o.normalized().dot(d)
 		if s > bs and cells[q].inb: bs = s; best = q

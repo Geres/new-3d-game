@@ -29,6 +29,10 @@ func _ready() -> void:
 	if "balance" in what: await balance()
 	if "pad" in what: await pad()
 	if "quest" in what: await quest()
+	if "quest2" in what:
+		G.s.stage = 4; G.s.gold = 1165; G.s.won = ["drill", "farm", "bridge", "fort"]; G.s.level = 4; G.s.lead = 131; G.s.army = [["reapers", 8], ["slingers", 5], ["militia", 5], ["swords", 3], ["archers", 4]]; G.changed.emit(); _clicker(); main._lock = true; await quest2()
+	if "city" in what: await city()
+	if "gear" in what: await gear()
 	print("CHECK DONE"); get_tree().quit()
 
 func hold(a: String, sec: float) -> void:
@@ -110,7 +114,7 @@ func _clicker() -> void:
 			var bs := []; main.screens._buttons(main.screens._stack[-1], bs); bs = bs.filter(func(b): return b.text != "" or b.get_parent() is Wheel)
 			bs = bs.filter(func(b): return not b.disabled)
 			if bs.is_empty(): continue
-			var b: Button = bs[-1] if bs[0].text == "Спробувати ще раз" else bs[0]
+			var b: Button = bs[-1] if bs[0].text in ["Спробувати ще раз", "Найняти військо"] else bs[0]
 			if bs[0].get_parent() is Wheel:
 				for t in ["o1", "p1", "o2", "m1", "p2", "m2"]:
 					if G.can_learn(t): G.learn(t); print("   talent ", Db.talents[t].name); break
@@ -120,7 +124,7 @@ func _clicker() -> void:
 				var any := true
 				while any:
 					any = false
-					for id in ["swords", "swords", "archers", "wolves", "militia"]:
+					for id in (["swords", "swords", "archers", "wolves", "militia"] if main.world.land != "city" else ["swords", "archers", "lampers", "stags", "wolves", "healers", "militia"]):
 						if G.can_hire(id) > 0: G.hire(id, 1); main.screens._hired(id); any = true
 				b = bs[-1]
 			b.pressed.emit()
@@ -145,6 +149,7 @@ func quest() -> void:
 		print(id, " won ", id in G.s.won, " tries ", tries, " lvl ", G.s.level, " lead ", G.s.lead, " gold ", G.s.gold, " army ", G.s.army)
 		for a in G.s.army + G.s.reserve: assert(a[1] <= Db.MAX_STACK and a[1] > 0)
 	print("stage ", G.s.stage); await go("elder"); print("stage ", G.s.stage, " choice ", G.s.choice)
+	await quest2()
 	var a := JSON.stringify(G.s); print("save ", G.save()); G.new_game(); print("load ", G.load_game(), " same army ", JSON.stringify(G.s.army) == JSON.stringify(JSON.parse_string(a).army).replace(".0", ""), " ", G.s.army)
 	var old := {ver = "1.0.0", gold = 500, xp = 20, level = 3, lead = 660, atk = 4, def = 3, magic = 3, mana_max = 16, army = [["militia", 10], ["swords", 8], ["runists", 3]], reserve = [["wolves", 10]], stock = {militia = 5}, spells = {fire = 2, heal = 1, stone = 1}, paths = {order = 1, power = 1, anarchy = 0, mastery = 0}, stage = 2, won = ["farm"], chest = true, choice = "", pos = [0, 60], yaw = 0.0, horse = [2, 60], points = 0, time = 5.0}
 	var fl := FileAccess.open(G.SAVE, FileAccess.WRITE); fl.store_string(JSON.stringify(old)); fl.close()
@@ -226,3 +231,64 @@ func look() -> void:
 
 func s_inspect(b: Battle) -> void:
 	main.screens.inspect("ash_lord", 1, true); await get_tree().create_timer(0.3).timeout; await snap("l_inspect"); main.screens.closed.emit(0); await get_tree().process_frame
+
+
+## Друга частина: портал, місто, підземелля, повернення додому.
+func gate(to: String) -> void:
+	for u in main.world.uses:
+		if u.id == "gate" and u.to == to: await main.use(u); return
+	print("NO GATE ", to)
+
+func win(id: String) -> void:
+	var tries := 0
+	while not id in G.s.won and tries < 8:
+		tries += 1
+		await main.screens.recruit("Військо", Db.recruits_city) if main.world.land == "city" else await get_tree().process_frame
+		main.player.position = main.world.sites[id].pos + Vector3(0, 0.3, 5)
+		await main.enter(id)
+	print(id, " won ", id in G.s.won, " tries ", tries, " lvl ", G.s.level, " lead ", G.stat("lead"), " gold ", G.s.gold, " city ", G.s.city, " army ", G.s.army)
+
+func quest2() -> void:
+	await gate("city"); main._lock = true; print("land ", main.world.land, " city ", G.s.city, " y ", main.player.position.y)
+	await go("pylyp"); print("city ", G.s.city)
+	for id in ["c_gate", "c_stairs"]: await win(id)
+	await gate("crypt"); main._lock = true; print("land ", main.world.land)
+	var w := main.world as Crypt; var p := main.player
+	for ic in ["fire", "hand", "fire", "shield", "crown_a", "skull"]:
+		p.position = w.plates[Crypt.PLATES.find(ic)].pos; w.tick(p); p.position = Vector3(0, 0, 3.0); w.tick(p)
+	print("plates solved ", w.solved(), " gate off ", w.gate_col.disabled)
+	for i in [0, 3]: p.position = w.portals[i].pos; w.tick(p); print("portal -> ", p.position)
+	assert(G.s.reserve.size() <= G.RES); await go("box"); await win("c_crypt"); await gate("city"); main._lock = true; print("land ", main.world.land, " pos ", main.player.position)
+	await win("c_lady"); await go("pylyp"); print("city ", G.s.city, " items ", G.s.items, " eq ", G.s.eq)
+	await gate("home"); main._lock = true; print("land ", main.world.land)
+
+func at(x: float, z: float, yaw: float, nm: String) -> void:
+	var p := main.player; p.position = Vector3(x, main.world.y(x, z) + 0.15, z); p.yaw = yaw; p.snap(); await get_tree().create_timer(0.3).timeout; await snap(nm)
+
+func city() -> void:
+	G.s.stage = 4; G.s.city = 3; G.s.gold = 900; G.s.stones = [0, 100, 101]; main._lock = true
+	await main.go_land("city"); main._lock = true
+	await at(1, 70, 0.0, "c0"); await at(0, 30, 0.0, "c1"); await at(0, 4, 0.0, "c2"); await at(22, -24, -0.6, "c3"); await at(0, -44, 0.0, "c4")
+	main.screens.map(); await get_tree().create_timer(0.3).timeout; await snap("c5"); main.screens.closed.emit(0); await get_tree().process_frame
+	G.s.army = [["reapers", 9], ["archers", 7], ["swords", 6], ["wolves", 6], ["healers", 5]]; G.s.lead = 300
+	var f := func(): await main.fight("c_stairs")
+	f.call(); await get_tree().create_timer(1.6).timeout
+	var b := main.battle
+	while not b.player_turn: await get_tree().process_frame
+	await snap("c6"); b.fast = 20.0; b.auto = true; b.do_guard()
+	while main.battle: await get_tree().process_frame
+	await main.go_land("crypt"); main._lock = true
+	await at(0, 33, 0.0, "c7"); await at(0, 20, 0.0, "c8"); await at(0, -2.5, 0.0, "c9"); await at(0, -50, 0.0, "c10")
+
+func gear() -> void:
+	var s := main.screens
+	G.s.items.append_array(["w_seven", "h_hood", "g_brac"]); G.s.gold = 700
+	s.gear(); await get_tree().create_timer(0.4).timeout; await snap("g0")
+	for id in ["w_seven", "h_hood", "g_brac"]: G.equip(id)
+	await get_tree().create_timer(0.4).timeout; await snap("g1"); s.closed.emit(0); await get_tree().process_frame
+	s.shop("Оляна", "olana"); await get_tree().create_timer(0.4).timeout; await snap("g2"); s._alt.call(); await get_tree().create_timer(0.3).timeout; await snap("g3"); s.closed.emit(0); await get_tree().process_frame
+	await snap("g4")
+	G.s.gold = 9000; G.s.lead = 120
+	for k in 3: for id in ["reapers", "slingers", "militia", "foxes", "swords", "archers", "wolves"]: G.s.stock[id] = 20; G.hire(id, G.can_hire(id))
+	print("army ", G.s.army, " reserve ", G.s.reserve.size()); s.army(); await get_tree().create_timer(0.4).timeout; await snap("g5")
+	var n0: int = G.s.reserve.size(); G.to_reserve(0); G.from_reserve(0); print("reserve ", n0, " -> ", G.s.reserve.size()); s.closed.emit(0); await get_tree().process_frame

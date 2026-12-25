@@ -100,7 +100,26 @@ func human(d: Dictionary) -> Node3D:
 			if m is MeshInstance3D: tint(m, d.tint, true)
 	if d.get("ash", false):
 		for m in meshes(root): ashen(m)
+	if d.get("fog", false):
+		for m in meshes(root): foggy(m)
 	root.scale = Vector3.ONE * d.get("scale", 1.0)
+	return root
+
+## Одяг із шарів: [набір, частини, колір, метал] на одному скелеті.
+func dressed(layers: Array, hair: Array, hair_col: Color, extra: Dictionary) -> Node3D:
+	var d := {body = "Female_Ranger", parts = ["@none"], hair = hair, hair_col = hair_col}
+	d.merge(extra)
+	var root := human(d); var sk: Skeleton3D = root.get_node("Skeleton3D")
+	for l in layers:
+		var src := inst(CH + l[0] + ".gltf")
+		for m in meshes(src):
+			var ok := false
+			for p in l[1]:
+				if p in String(m.name): ok = true
+			if not ok: continue
+			m.get_parent().remove_child(m); m.owner = null; sk.add_child(m); m.skeleton = NodePath("..")
+			tint(m, l[2], true, l[3])
+		src.free()
 	return root
 
 func hold(sk: Skeleton3D, bone: String, w: Array) -> void:
@@ -114,14 +133,16 @@ func hold(sk: Skeleton3D, bone: String, w: Array) -> void:
 	o.rotation_degrees = w[2]
 	o.scale = Vector3.ONE * (w[3] if w.size() > 3 else 1.0)
 
-func tint(m: MeshInstance3D, c: Color, cloth := false) -> void:
+func tint(m: MeshInstance3D, c: Color, cloth := false, metal := false) -> void:
 	for i in m.mesh.get_surface_count():
 		var mt := m.get_active_material(i)
 		if cloth and not mt.resource_name in ["MI_Ranger", "MI_Peasant", "MI_Knight", "MI_Wizard", "MI_Noble"]: continue
-		var k := [mt, c]
+		var k := [mt, c, metal]
 		if not _tint_cache.has(k):
 			var n: BaseMaterial3D = mt.duplicate()
 			n.albedo_color = c
+			if metal:
+				n.metallic = 0.75; n.roughness = 0.38; n.metallic_texture = null; n.roughness_texture = null; n.orm_texture = null
 			_tint_cache[k] = n
 		m.set_surface_override_material(i, _tint_cache[k])
 
@@ -138,6 +159,17 @@ func ashen(m: MeshInstance3D) -> void:
 				s.set_shader_parameter("cut", mt.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED)
 			_ash_cache[mt] = s
 		m.set_surface_override_material(i, _ash_cache[mt])
+
+var _fog_cache := {}
+func foggy(m: MeshInstance3D) -> void:
+	for i in m.mesh.get_surface_count():
+		var mt := m.get_active_material(i)
+		if not _fog_cache.has(mt):
+			var s := ShaderMaterial.new(); s.shader = preload("res://shaders/fog_unit.gdshader")
+			if mt is BaseMaterial3D: s.set_shader_parameter("tex", mt.albedo_texture); s.set_shader_parameter("cut", mt.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED)
+			_fog_cache[mt] = s
+		m.set_surface_override_material(i, _fog_cache[mt])
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 static func mat(c: Color, rough := 0.8, metal := 0.0, emit := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -182,6 +214,16 @@ func scythe() -> Node3D:
 		last = cur
 	st.generate_normals(); st.set_material(mat(Color(0.7, 0.72, 0.74), 0.35, 0.8))
 	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); n.add_child(mi)
+	return n
+
+## Портал: кам'яне кільце з вихором.
+func portal(c: Color, s := 1.0) -> Node3D:
+	var n := Node3D.new(); var t := TorusMesh.new(); t.inner_radius = 1.15; t.outer_radius = 1.5; t.rings = 20; t.ring_segments = 6; t.material = mat(Color(0.27, 0.29, 0.34), 0.95)
+	var mi := MeshInstance3D.new(); mi.mesh = t; mi.rotation.x = PI / 2; mi.position.y = 1.45; n.add_child(mi)
+	var q := QuadMesh.new(); q.size = Vector2(2.4, 2.4); var m := ShaderMaterial.new(); m.shader = preload("res://shaders/portal.gdshader"); m.set_shader_parameter("col", c); q.material = m
+	var d := MeshInstance3D.new(); d.mesh = q; d.position.y = 1.45; d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; d.name = "Swirl"; n.add_child(d)
+	var l := OmniLight3D.new(); l.light_color = c; l.light_energy = 1.6; l.omni_range = 6.0; l.position = Vector3(0, 1.5, 0.6); l.distance_fade_enabled = true; l.distance_fade_begin = 40.0; n.add_child(l)
+	n.scale = Vector3.ONE * s
 	return n
 
 ## Камінь мандрів: гранений стовп із рунами.
@@ -265,6 +307,8 @@ func animal(d: Dictionary) -> Node3D:
 			ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
 	if d.get("ash", false):
 		for m in meshes(s): ashen(m)
+	if d.get("fog", false):
+		for m in meshes(s): foggy(m)
 	root.scale = Vector3.ONE * d.get("scale", 1.0)
 	return root
 

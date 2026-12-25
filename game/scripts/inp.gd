@@ -39,6 +39,7 @@ func _ready() -> void:
 	_k("b_info", [KEY_T], JOY_BUTTON_BACK)
 	_k("map", [KEY_M], JOY_BUTTON_BACK)
 	_k("talents", [KEY_K], JOY_BUTTON_DPAD_UP)
+	_k("gear", [KEY_U], JOY_BUTTON_DPAD_DOWN)
 	_k("b_rl", [KEY_Q]); _k("b_rr", [KEY_E])
 	_k("b_up", [], JOY_BUTTON_DPAD_UP); _k("b_dn", [], JOY_BUTTON_DPAD_DOWN)
 	_k("b_lf", [], JOY_BUTTON_DPAD_LEFT); _k("b_rt", [], JOY_BUTTON_DPAD_RIGHT)
@@ -57,7 +58,7 @@ func _input(e: InputEvent) -> void:
 		device_changed.emit()
 
 const NAMES := {use = ["E", "A"], sprint = ["Shift", "RT"], horse = ["F", "Y"], army = ["Tab", "X"], pause = ["Esc", "≡"],
-	b_ok = ["ЛКМ", "A"], b_back = ["ПКМ", "B"], b_book = ["C", "X"], b_wait = ["Пробіл", "Y"], b_def = ["F", "LB"], b_side = ["R", "LT"], b_abil = ["V", "RB"], b_info = ["T", "⧉"], map = ["M", "⧉"], talents = ["K", "↑"],
+	b_ok = ["ЛКМ", "A"], b_back = ["ПКМ", "B"], b_book = ["C", "X"], b_wait = ["Пробіл", "Y"], b_def = ["F", "LB"], b_side = ["R", "LT"], b_abil = ["V", "RB"], b_info = ["T", "⧉"], map = ["M", "⧉"], talents = ["K", "↑"], gear = ["U", "↓"],
 	ui_accept = ["Enter", "A"], ui_cancel = ["Esc", "B"]}
 
 func key(a: String) -> String:

@@ -2,11 +2,12 @@ extends Node
 ## Стан гри, збереження, налаштування.
 signal changed
 signal toast(text: String)
+signal dressed
 
 const SAVE := "user://save1.json"
 const CFG := "user://settings.cfg"
 const SLOTS := 5
-const RES := 2
+const RES := 40      # резерв: 40 загонів, у кожному до 10 воїнів незалежно від лідерства
 
 var s := {}
 var cfg := {music = 0.6, sfx = 0.8, quality = 1, full = true, sens = 1.0, invert = false}
@@ -25,10 +26,13 @@ func save_cfg() -> void:
 func new_game() -> void:
 	s = {ver = Db.VERSION, gold = 420, xp = 0, level = 1, lead = 80, atk = 1, def = 1, magic = 2, mana_max = 14,
 		army = [["reapers", 8], ["slingers", 5], ["militia", 4]], reserve = [],
-		stock = {reapers = 30, slingers = 24, foxes = 20, healers = 12, militia = 24, wolves = 12, archers = 14, swords = 10, runists = 6},
+		stock = {lampers = 8, stags = 6, reapers = 30, slingers = 24, foxes = 20, healers = 12, militia = 24, wolves = 12, archers = 14, swords = 10, runists = 6},
 		spells = {fire = 1, heal = 1, stone = 1}, paths = {order = 0, power = 0, anarchy = 0, mastery = 0}, talents = [],
 		stage = 0, won = [], chest = false, choice = "", pos = [2.0, 84.0], yaw = 0.0, horse = [6.0, 86.0], points = 0, time = 0.0,
-		found = [], stones = [], herbs = 0, pages = 0, notes = []}
+		found = [], stones = [], herbs = 0, pages = 0, notes = [],
+		items = ["w_captain", "b_leather", "f_boots"], eq = {weapon = "w_captain", body = "b_leather", feet = "f_boots"},
+		shops = {olana = ["w_axe", "w_spear", "w_staff", "h_hood", "b_mail", "g_brac", "r_moon", "a_ember"], pylyp = ["f_iron", "h_fog", "g_fog", "r_blood", "b_guard"]},
+		land = "home", city = 0, lit = 0}
 
 func has_save() -> bool:
 	return FileAccess.file_exists(SAVE)
@@ -47,12 +51,16 @@ func load_game() -> bool:
 	if not (d is Dictionary) or not d.has("army"): return false
 	new_game()
 	for k in d: s[k] = d[k]
-	for k in ["gold", "xp", "level", "lead", "atk", "def", "magic", "mana_max", "stage", "points", "herbs", "pages"]: s[k] = int(s[k])
+	for k in ["gold", "xp", "level", "lead", "atk", "def", "magic", "mana_max", "stage", "points", "herbs", "pages", "city", "lit"]: s[k] = int(s[k])
 	for l in [s.army, s.reserve]:
 		for a in l: a[1] = int(a[1])
 	for m in [s.stock, s.spells, s.paths]:
 		for k in m: m[k] = int(m[k])
 	s.stones = s.stones.map(func(v): return int(v))
+	var base_stock := {}
+	new_stock(base_stock)
+	for k in base_stock:
+		if not s.stock.has(k): s.stock[k] = base_stock[k]
 	if not d.has("talents"): _migrate()
 	return true
 
@@ -69,6 +77,46 @@ func _migrate() -> void:
 			if more > 0: l[i][1] -= more; s.gold += more * Db.units[l[i][0]].cost
 			if l[i][1] <= 0: l.remove_at(i)
 	if s.army.is_empty(): s.army = [["reapers", 8]]
+
+func new_stock(o: Dictionary) -> void:
+	for k in ["lampers", "stags"]: o[k] = 6
+
+# ---------- спорядження ----------
+func set_count(id: String) -> int:
+	var n := 0
+	for k in s.eq:
+		if Db.items[s.eq[k]].get("set", "") == id: n += 1
+	return n
+
+## Показник героїні разом зі спорядженням і комплектами.
+func stat(k: String) -> int:
+	var v: int = s[k]
+	for sl in s.eq: v += int(Db.items[s.eq[sl]].stats.get(k, 0))
+	for st in Db.sets:
+		var n := set_count(st)
+		for lv in Db.sets[st].bonus:
+			if n >= lv: v += int(Db.sets[st].bonus[lv].get(k, 0))
+	return v
+
+func equip(id: String) -> void:
+	var sl: String = Db.items[id].slot
+	if s.eq.get(sl, "") == id: s.eq.erase(sl)
+	else: s.eq[sl] = id
+	_fit(); changed.emit(); dressed.emit()
+
+## Якщо лідерство впало, зайві воїни йдуть у резерв або чекають у вербувальника.
+func _fit() -> void:
+	for a in s.army:
+		var m: int = a[1] - maxi(cap(a[0]), 1)
+		if m <= 0: continue
+		a[1] -= m; var k := mini(m, room(a[0], s.reserve, RES)); _add(a[0], k, s.reserve)
+		if m > k: s.gold += (m - k) * Db.units[a[0]].cost
+		toast.emit("Лідерства замало: %s, %d пішли в резерв" % [Db.units[a[0]].name.to_lower(), m])
+
+func gain(id: String) -> void:
+	if id in s.items: s.gold += int(Db.items[id].price * 0.4)
+	else: s.items.append(id)
+	changed.emit()
 
 func has(t: String) -> bool: return t in s.talents
 
@@ -97,36 +145,42 @@ func learn(t: String) -> void:
 
 ## Найбільше воїнів у загоні: лідерство діє на кожен загін окремо, але не більше 10.
 func cap(id: String) -> int:
-	return clampi(int(s.lead / Db.units[id].lead), 0, Db.MAX_STACK)
+	return clampi(int(stat("lead") / Db.units[id].lead), 0, Db.MAX_STACK)
 
 func power() -> float:
 	var t := 0.0
 	for a in s.army: t += Db.power(a[0], a[1])
-	return t * (1.0 + 0.04 * (s.atk + s.def)) + s.magic * 10.0
+	return t * (1.0 + 0.04 * (stat("atk") + stat("def"))) + stat("magic") * 10.0
+
+## Найбільший загін у цьому списку: у війську його обмежує лідерство, у резерві лише правило про 10.
+func top(id: String, list: Array) -> int: return Db.MAX_STACK if is_same(list, s.reserve) else cap(id)
 
 ## Скільки ще воїнів цього виду вміститься: у неповні загони та вільні слоти.
 func room(id: String, list: Array, slots: int) -> int:
-	var m: int = (slots - list.size()) * cap(id)
+	var c := top(id, list); var m: int = maxi(slots - list.size(), 0) * c
 	for a in list:
-		if a[0] == id: m += maxi(0, cap(id) - a[1])
-	return maxi(m, 0)
+		if a[0] == id: m += maxi(0, c - a[1])
+	return m
 
 func _add(id: String, n: int, list: Array) -> void:
+	var c := maxi(top(id, list), 1)
 	for a in list:
 		if a[0] == id and n > 0:
-			var k := clampi(cap(id) - a[1], 0, n); a[1] += k; n -= k
+			var k := clampi(c - a[1], 0, n); a[1] += k; n -= k
 	while n > 0:
-		var k := mini(n, maxi(cap(id), 1)); list.append([id, k]); n -= k
+		var k := mini(n, c); list.append([id, k]); n -= k
 
+## Найняти можна й понад військо: зайві стають у резерв.
 func can_hire(id: String) -> int:
 	var m: int = mini(int(s.stock.get(id, 0)), int(s.gold / Db.units[id].cost))
-	return maxi(mini(m, room(id, s.army, SLOTS)), 0)
+	return maxi(mini(m, room(id, s.army, SLOTS) + room(id, s.reserve, RES)), 0)
 
 func hire(id: String, n: int) -> void:
 	if n <= 0 or n > can_hire(id): return
 	s.gold -= Db.units[id].cost * n
 	s.stock[id] -= n
-	_add(id, n, s.army)
+	var k := mini(n, room(id, s.army, SLOTS)); _add(id, k, s.army)
+	if n > k: _add(id, n - k, s.reserve); toast.emit("У резерв: %s, %d" % [Db.units[id].name.to_lower(), n - k])
 	changed.emit()
 
 func to_reserve(i: int) -> bool:
@@ -161,12 +215,20 @@ func swap(i: int, j: int) -> void:
 	var a = s.army[i]; s.army[i] = s.army[j]; s.army[j] = a; changed.emit()
 
 func quest() -> Array:
+	if s.land != "home" or s.city > 0:
+		match int(s.city):
+			0, 1: return ["Ліхтар Сутіні", "Поговори з Пилипом-ліхтарником біля південної брами"]
+			2: return ["Ліхтар Сутіні", "Звільни браму й Сходи ткачів (%d/2)" % [int("c_gate" in s.won) + int("c_stairs" in s.won)]]
+			3: return ["Ліхтар Сутіні", "Знайди Ліхтар сходу в підземеллі під каплицею"]
+			4: return ["Ліхтар Сутіні", "Здолай Пані Сутінь на верхній площі"]
+			5: return ["Ліхтар Сутіні", "Повернися до Пилипа-ліхтарника"]
+		return ["Світанок", "Над Сутінню сходить сонце. Далі буде"]
 	match int(s.stage):
 		0: return ["Присяга на попелі", "Знайди старосту Маркіяна у Вільшанці"]
 		1: return ["Присяга на попелі", "Найми бодай один новий загін у Богдана Кременя"]
-		2: return ["Присяга на попелі", "Прожени попільників (%d/3)" % s.won.size()]
+		2: return ["Присяга на попелі", "Прожени попільників (%d/3)" % ["farm", "bridge", "fort"].filter(func(x): return x in s.won).size()]
 		3: return ["Присяга на попелі", "Повернися до старости Маркіяна"]
-	return ["Вільна дорога", "Прикордоння Вільшанки врятовано. Далі буде"]
+	return ["Ліхтар Сутіні", "За Сьомою заставою відкрився портал до міста Сутінь"]
 
 func save_soft(p: Player) -> void:
 	p.store()

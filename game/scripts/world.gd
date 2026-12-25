@@ -11,6 +11,16 @@ var body: StaticBody3D
 var grass_root: Node3D
 var chest: Node3D
 var blockers: Array = []      # [x, z, r] — перешкоди для гексів
+var land := "home"
+var title := "Вільшанське прикордоння"
+var town := ["Вільшанка", -30.0, 4.0]
+var riding := true
+var music := "map1"
+var stone_base := 0
+var pref := "f"
+var sites_def: Dictionary = SITES
+var stones_def: Array = STONES
+var finds_def: Array = FINDS
 const SITES := {"farm": [56.0, 46.0, -90.0], "bridge": [18.0, -43.5, 0.0], "fort": [-22.0, -82.0, 0.0], "drill": [-64.0, 60.0, 0.0]}
 const STONES := [[-13.0, 47.0, "Роздоріжжя"], [24.5, -5.0, "Берег Вільші"], [-30.0, -56.0, "Стежка до застави"], [-77.0, 4.0, "Червоне дерево"]]
 var finds_total := 0
@@ -30,11 +40,32 @@ func build(step: Callable) -> void:
 	_village(); _bridge(); _fort(); _farm(); _start()
 	await step.call(0.8, "Кличу людей")
 	_people()
-	_chest(); _stones(); _finds()
-	for id in SITES: _site(id)
+	_chest(); _stones(); _finds(); _gate()
+	for id in sites_def: _site(id)
 	await step.call(0.95, "Сідлаю коня")
 
 func y(x: float, z: float) -> float: return t.height(x, z)
+
+## Чи не можна сюди ступити (глибока вода, прірва).
+func blocked(from: Vector3, to: Vector3) -> bool: return from.y < 1.2 and y(to.x, to.z) < Terrain.WATER - 0.55
+
+## Куди відійти від межі бою.
+func retreat(id: String, from: Vector3) -> Vector3:
+	var s: Dictionary = sites[id]; var o: Vector3 = from - s.pos; o.y = 0
+	var p: Vector3 = s.pos + o.normalized() * (s.r + 3.0)
+	if id == "bridge" and p.z > -31.0 and absf(p.x - 18.0) < 9.0: return Vector3(18, 1.7, -27.0)
+	p.y = y(p.x, p.z) + 0.2
+	return p
+
+## Позначки завдань для компаса й карти.
+func marks() -> Array:
+	match int(G.s.stage):
+		0, 3: return [Vector3(-29, 0, 26)]
+		1: return [Vector3(-18.6, 0, 26)]
+		4: return [Vector3(-22, 0, -97)]
+	return []
+
+func tick(_p: Player) -> void: pass
 
 func _light() -> void:
 	var we := WorldEnvironment.new(); env = Environment.new(); we.environment = env
@@ -214,7 +245,7 @@ func _grass() -> void:
 	quality()
 
 ## Будинок із модулів по 2 м: стіни, вікна, двері, дах.
-func house(x: float, z: float, ry: float, w: int, d: int, floors: int, brick := true) -> void:
+func house(x: float, z: float, ry: float, w: int, d: int, floors: int, brick := true, tone := Color.WHITE, roofless := false) -> void:
 	var parts := []
 	var gy := y(x, z)
 	for q in [[-w / 2.0, -d / 2.0], [w / 2.0, -d / 2.0], [-w / 2.0, d / 2.0], [w / 2.0, d / 2.0]]:
@@ -246,11 +277,14 @@ func house(x: float, z: float, ry: float, w: int, d: int, floors: int, brick := 
 			var ct := Transform3D(Basis(Vector3.UP, deg_to_rad(90.0 * side)), Vector3.ZERO) * Transform3D(Basis(), Vector3(-ln / 2.0, fy, off))
 			parts.append(["village/Corner_Exterior_Wood", ct])
 	var top := floors * 3.0
-	parts.append(["village/Roof_RoundTiles_%dx%d" % [w, d], Art.xf(0, top, 0)])
-	parts.append(["village/Roof_Front_Brick%d" % w, Art.xf(0, top, d / 2.0)])
-	parts.append(["village/Roof_Front_Brick%d" % w, Art.xf(0, top, -d / 2.0, 180)])
-	parts.append(["village/Prop_Chimney", Art.xf(w * 0.25, top + 0.6, -d * 0.2)])
-	var m := Art.merged(parts)
+	if roofless:
+		parts = parts.filter(func(q): return not (q[1].origin.y > (floors - 1) * 3.0 - 0.1 and int(q[1].origin.x * 3.0 + q[1].origin.z * 5.0) % 3 == 0 and "Wall" in q[0]))
+	else: parts.append(["village/Roof_RoundTiles_%dx%d" % [w, d], Art.xf(0, top, 0)])
+	if not roofless:
+		parts.append(["village/Roof_Front_Brick%d" % w, Art.xf(0, top, d / 2.0)])
+		parts.append(["village/Roof_Front_Brick%d" % w, Art.xf(0, top, -d / 2.0, 180)])
+	if not roofless: parts.append(["village/Prop_Chimney", Art.xf(w * 0.25, top + 0.6, -d * 0.2)])
+	var m := Art.merged(parts, tone)
 	m.position = Vector3(x, gy, z); m.rotation_degrees.y = ry
 	add_child(m)
 	box(Vector3(x, gy + top * 0.5, z), Vector3(w + 0.3, top, d + 0.3), ry)
@@ -327,7 +361,7 @@ func _fort() -> void:
 		m.position = Vector3(c[0], y(c[0], c[1]) - 0.4, c[1]); add_child(m)
 		box(m.position + Vector3(0, 4.5, 0), Vector3(4.6, 9, 4.6))
 	props([["village/Prop_Wagon", -33, -97, 30], ["props/WeaponStand", -10, -98, 200], ["props/Barrel", -8.5, -95, 0], ["village/Prop_Crate", -36.5, -90, 15], ["village/Prop_Crate", -37, -88.4, 50, 0.8], ["props/Dummy", -7.5, -90, 270], ["village/Prop_Brick1", -12, -69, 0], ["village/Prop_Brick2", -31, -69, 40]], Color(0.4, 0.36, 0.36))
-	for f in [[-36, -96, 1.6], [-8, -76, 1.3], [-31, -66.5, 1.0], [-13, -66.5, 1.0], [-22, -100, 1.8]]:
+	for f in [[-36, -96, 1.6], [-8, -76, 1.3], [-31, -66.5, 1.0], [-13, -66.5, 1.0], [-29, -101, 1.6]]:
 		fire(Vector3(f[0], y(f[0], f[1]), f[1]), f[2], true)
 
 func _farm() -> void:
@@ -401,7 +435,7 @@ func _people() -> void:
 	uses.append({id = "elder", pos = Vector3(-29, y(-29, 26), 26), r = 3.2, label = "Поговорити: староста Маркіян"})
 	uses.append({id = "recruiter", pos = Vector3(-18.6, y(-18.6, 26), 26), r = 3.2, label = "Найняти військо: Богдан Кремінь"})
 	uses.append({id = "drill", pos = Vector3(-11, y(-11, 9), 9), r = 3.0, label = "Навчальний двір: Зоряна"})
-	uses.append({id = "seller", pos = Vector3(-26.3, y(-26.3, 15.6), 15.6), r = 2.8, label = "Поговорити: Оляна"})
+	uses.append({id = "seller", pos = Vector3(-26.3, y(-26.3, 15.6), 15.6), r = 2.8, label = "Крамниця: Оляна"})
 
 func _chest() -> void:
 	chest = Art.inst("res://assets/props/Chest_Wood.gltf")
@@ -410,21 +444,28 @@ func _chest() -> void:
 	uses.append({id = "chest", pos = chest.position, r = 2.8, label = "Відкрити скриню"})
 	if G.s.chest: open_chest(true)
 
+## Портал до Сутіні: відкривається, коли заставу звільнено й присягу вирішено.
+func _gate() -> void:
+	var p := Vector3(-22, y(-22, -97), -97)
+	var g := Art.portal(Color(0.3, 0.75, 1.0), 1.25); g.position = p; add_child(g)
+	g.get_node("Swirl").visible = G.s.stage >= 4
+	uses.append({id = "gate", to = "city", pos = p, r = 3.0, label = "Увійти в портал: місто Сутінь"})
+
 ## Камені мандрів.
 func _stones() -> void:
-	for k in STONES.size():
-		var x: float = STONES[k][0]; var z: float = STONES[k][1]; var p := Vector3(x, y(x, z), z)
+	for k in stones_def.size():
+		var x: float = stones_def[k][0]; var z: float = stones_def[k][1]; var p := Vector3(x, y(x, z), z)
 		var o := Art.monolith()
 		o.position = p; o.rotation.y = k * 1.7; add_child(o); solid(x, z, 0.8, 3.0)
-		var g := _glow(p + Vector3(0, 1.5, 0), Color(0.35, 0.8, 1.0), 1.5); g.name = "stone%d" % k; g.visible = k in G.s.stones
-		uses.append({id = "stone", k = k, pos = p, r = 2.8, label = STONES[k][2] + ": камінь мандрів"})
+		var g := _glow(p + Vector3(0, 1.5, 0), Color(0.35, 0.8, 1.0), 1.5); g.name = "stone%d" % k; g.visible = (k + stone_base) in G.s.stones
+		uses.append({id = "stone", k = k, pos = p, r = 2.8, label = stones_def[k][2] + ": камінь мандрів"})
 
 func light_stone(k: int) -> void:
 	get_node("stone%d" % k).visible = true
 
 func _glow(p: Vector3, c: Color, s: float) -> MeshInstance3D:
 	var q := QuadMesh.new(); q.size = Vector2.ONE * s; var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED; m.albedo_texture = blob(); m.albedo_color = Color(c, 0.55); q.material = m
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED; m.albedo_texture = blob(); m.albedo_color = Color(c, 0.55); m.disable_fog = true; q.material = m
 	var mi := MeshInstance3D.new(); mi.mesh = q; mi.position = p; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.visibility_range_end = 40.0; add_child(mi)
 	return mi
 
@@ -436,11 +477,11 @@ const FINDS := [["note", 9.0, 82.5], ["note", -44.0, 21.5], ["note", 63.0, 38.5]
 const FIND_NAMES := {note = "Прочитати записку", page = "Узяти сторінку закляття", sack = "Обшукати торбу", herb = "Зірвати трави"}
 
 func _finds() -> void:
-	finds_total = FINDS.size()
+	finds_total = finds_def.size()
 	var got: Array = G.s.found.map(func(v): return str(v))
-	for i in FINDS.size():
-		if "f%d" % i in got: continue
-		var f: Array = FINDS[i]; var x: float = f[1]; var z: float = f[2]; var p := Vector3(x, y(x, z), z)
+	for i in finds_def.size():
+		if pref + str(i) in got: continue
+		var f: Array = finds_def[i]; var x: float = f[1]; var z: float = f[2]; var p := Vector3(x, y(x, z), z)
 		var n: Node3D
 		match f[0]:
 			"note", "page": n = Art.merged([["props/Stool", Art.xf(0, 0, 0, i * 40)], ["props/Scroll_1", Art.xf(0, 0.5, 0, i * 70, 1.3)]])
@@ -464,6 +505,7 @@ func map_texture() -> Texture2D:
 		for i in 236:
 			var x := i - 118.0; var z := j - 118.0; var h := y(x, z)
 			var c := Color(0.56, 0.53, 0.34).lerp(Color(0.42, 0.43, 0.27), clampf(h / 10.0, 0, 1)).lerp(Color(0.62, 0.57, 0.48), smoothstep(12.0, 22.0, h))
+			if land != "home": c = Color(0.36, 0.4, 0.45).lerp(Color(0.24, 0.27, 0.33), smoothstep(12.0, 24.0, h))
 			c = c.lerp(Color(0.32, 0.29, 0.27), t.ash(x, z) * 0.75)
 			var s := clampf(1.0 + (y(x - 1.5, z - 1.5) - y(x + 1.5, z + 1.5)) * -0.13, 0.62, 1.35)
 			c = Color(c.r * s, c.g * s, c.b * s)
@@ -493,7 +535,7 @@ func open_chest(instant := false) -> void:
 		create_tween().tween_property(l, "light_energy", 0.0, 2.5)
 
 func _site(id: String) -> void:
-	var c: Array = SITES[id]
+	var c: Array = sites_def[id]
 	var root := Node3D.new(); add_child(root)
 	var st := {id = id, pos = Vector3(c[0], y(c[0], c[1]), c[1]), yaw = deg_to_rad(c[2]), r = 15.0 if id != "bridge" else 12.0, node = root, live = true}
 	sites[id] = st
