@@ -12,7 +12,7 @@ var portals := []      # {pos, to, yaw}
 var _in := -1
 
 func _init() -> void:
-	land = "crypt"; title = "Підземелля під каплицею"; music = "dark"; riding = false; stone_base = 200; pref = "k"
+	land = "crypt"; title = "Підземелля під каплицею"; music = "dark"; cycle = false; riding = false; stone_base = 200; pref = "k"
 	sites_def = {"c_crypt": [0.0, -70.0, 0.0]}; stones_def = []
 	finds_def = [["sack", -5.0, 24.5], ["herb", 9.0, 3.0], ["page", -11.5, -40.0], ["sack", 11.5, -47.0]]
 
@@ -29,6 +29,7 @@ func build(step: Callable) -> void:
 	_walls()
 	await step.call(0.7, "Вирізаю руни")
 	_plates(); _portals(); _dress(); _finds()
+	_boxes()
 	for id in sites_def: _site(id)
 	await step.call(0.95, "Гашу смолоскипи")
 
@@ -113,6 +114,7 @@ func _dress() -> void:
 
 ## Щокадру: на якій плиті стоїть Ярина і чи не зайшла вона в портал.
 func tick(p: Player) -> void:
+	p.lamp(1.0)
 	var w := -1
 	for i in portals.size():
 		if Vector2(portals[i].pos.x - p.position.x, portals[i].pos.z - p.position.z).length() < 1.0: w = i

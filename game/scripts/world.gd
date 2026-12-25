@@ -15,13 +15,33 @@ var land := "home"
 var title := "Вільшанське прикордоння"
 var town := ["Вільшанка", -30.0, 4.0]
 var riding := true
+var cycle := true          # чи йде тут зміна дня й ночі
+var _sky: ProceduralSkyMaterial
+var _lt := 0.0
+var _was_night := false
 var music := "map1"
 var stone_base := 0
 var pref := "f"
 var sites_def: Dictionary = SITES
 var stones_def: Array = STONES
 var finds_def: Array = FINDS
-const SITES := {"farm": [56.0, 46.0, -90.0], "bridge": [18.0, -43.5, 0.0], "fort": [-22.0, -82.0, 0.0], "drill": [-64.0, 60.0, 0.0]}
+const SITES := {"farm": [56.0, 46.0, -90.0], "bridge": [18.0, -43.5, 0.0], "fort": [-22.0, -82.0, 0.0], "drill": [-64.0, 60.0, 0.0], "n_field": [50.0, 8.0, 0.0], "n_wood": [-66.0, -78.0, 0.0]}
+# скрині зі спорядженням: [ключ, x, z, поворот, золото, речі]
+const TEST_GOLD := 10       # тестова збірка: у скринях удесятеро більше золота
+const BOXES := {
+	home = [["b0", 9.0, 89.0, 200, 60, ["t_belt", "p_shoes", "x_tear"]], ["b1", -22.0, 40.0, 150, 80, ["w_axe", "r_hunter", "p_bridle"]], ["b2", 23.0, 70.0, 160, 100, ["b_mail", "p_saddle2"]], ["b3", 24.5, 1.0, 200, 100, ["w_spear", "x_coin", "a_ember"]],
+		["b4", 66.0, 54.0, 250, 120, ["f_iron", "t_iron", "x_spark"]], ["b5", 57.0, 2.0, 220, 120, ["x_fang", "p_cloth"]], ["b6", -72.0, -72.0, 120, 160, ["x_glass", "r_blood", "p_bell"]], ["b7", 12.0, -80.0, 240, 150, ["w_staff", "r_moon", "p_saddle3"]]],
+	city = [["b8", -13.0, 64.0, 90, 150, ["h_fog", "g_fog"]], ["b9", -41.0, 30.0, 90, 180, ["b_guard", "p_bridle2"]], ["b10", 11.0, 3.0, 250, 160, ["x_crown", "p_shoes2"]], ["b11", -36.0, -26.0, 90, 200, ["p_cloth2", "x_feather"]]],
+	crypt = [["b12", -11.0, -46.0, 90, 150, ["t_frost", "w_seven"]]],
+	snow = [["b13", 8.0, 98.0, 210, 200, ["r_frost", "p_mane"]], ["b14", -42.0, 70.0, 120, 200, ["w_fog", "b_seven"]], ["b15", 42.0, 57.0, 270, 220, ["x_root", "a_lamp"]], ["b16", 12.0, 38.0, 230, 220, ["g_seven", "a_oath"]]]}
+
+func _boxes() -> void:
+	for q in BOXES.get(land, []):
+		var n := Art.inst("res://assets/props/Chest_Wood.gltf"); var p := Vector3(q[1], y(q[1], q[2]), q[2]); n.position = p; n.rotation_degrees.y = q[3]; add_child(n); solid(q[1], q[2], 0.7, 1.2)
+		uses.append({id = "box", key = q[0], gold = q[4] * TEST_GOLD, items = q[5], node = n, pos = p, r = 2.8, label = "Відкрити скриню"})
+		if q[0] in G.s.found: open_chest(true, n)
+		else: _glow(p + Vector3(0, 0.9, 0), Color(1.0, 0.75, 0.35), 1.6).name = "glow_" + q[0]
+const CAMPS := [[30.0, 66.0], [6.0, -76.0]]
 const STONES := [[-13.0, 47.0, "Роздоріжжя"], [24.5, -5.0, "Берег Вільші"], [-30.0, -56.0, "Стежка до застави"], [-77.0, 4.0, "Червоне дерево"]]
 var finds_total := 0
 var find_nodes := {}
@@ -41,6 +61,8 @@ func build(step: Callable) -> void:
 	await step.call(0.8, "Кличу людей")
 	_people()
 	_chest(); _stones(); _finds(); _gate()
+	camp(30, 66, 200, Color(0.75, 0.16, 0.12), Color(0.92, 0.82, 0.6)); camp(6, -76, 150, Color(0.16, 0.3, 0.55), Color(0.9, 0.8, 0.55))
+	_boxes()
 	for id in sites_def: _site(id)
 	await step.call(0.95, "Сідлаю коня")
 
@@ -65,7 +87,54 @@ func marks() -> Array:
 		4: return [Vector3(-22, 0, -97)]
 	return []
 
-func tick(_p: Player) -> void: pass
+func tick(p: Player) -> void:
+	if not cycle: p.lamp(1.0); return
+	var dt := get_process_delta_time(); var was: float = G.s.clock
+	G.s.clock = fmod(was + dt / 960.0, 1.0)
+	if was < 0.25 and G.s.clock >= 0.25: G.s.day += 1
+	_lt -= dt
+	if _lt <= 0.0: _lt = 1.5; daylight()
+	else: _sun_pos()
+	p.lamp(dark())
+	var n := G.night()
+	if n != _was_night:
+		_was_night = n; G.toast.emit("Сутеніє. Уночі на полях з'являються інші вороги" if n else "Світає. Нічні вороги розійшлися")
+	_nights(p.position)
+
+## 0 удень, 1 уночі.
+func dark() -> float: return 1.0 if not cycle else 1.0 - smoothstep(-0.14, 0.12, sin((G.s.clock - 0.25) * TAU))
+
+func _sun_pos() -> void:
+	var e := sin((G.s.clock - 0.25) * TAU)
+	if e > -0.05: sun.rotation_degrees = Vector3(-lerpf(8.0, 52.0, clampf(e, 0.0, 1.0)), lerpf(118.0, -58.0, clampf((G.s.clock - 0.25) / 0.5, 0.0, 1.0)), 0)
+	else: sun.rotation_degrees = Vector3(-42, 28, 0)
+
+## Кольори неба, сонця й туману для поточної години.
+func daylight() -> void:
+	var e := sin((G.s.clock - 0.25) * TAU); var d := dark(); var warm := smoothstep(0.62, 0.02, e) * (1.0 - d)
+	_sun_pos()
+	var c := _tones()
+	sun.light_color = Color(1.0, 0.95, 0.88).lerp(Color(1.0, 0.62, 0.36), warm).lerp(Color(0.55, 0.7, 1.0), d)
+	sun.light_energy = lerpf(1.7, 1.25, warm) * (1.0 - d) + 0.5 * d
+	if absf(e) < 0.09: sun.light_energy *= 0.35 + absf(e) * 7.0
+	_sky.sky_top_color = c[0].lerp(Color(0.2, 0.24, 0.45), warm).lerp(Color(0.012, 0.022, 0.06), d)
+	_sky.sky_horizon_color = c[1].lerp(Color(0.98, 0.58, 0.36), warm).lerp(Color(0.07, 0.11, 0.19), d)
+	_sky.ground_horizon_color = c[1].lerp(Color(0.6, 0.4, 0.33), warm).lerp(Color(0.04, 0.06, 0.1), d); _sky.ground_bottom_color = Color(0.2, 0.17, 0.15).lerp(Color(0.02, 0.025, 0.04), d)
+	env.fog_light_color = c[2].lerp(Color(0.85, 0.55, 0.42), warm).lerp(Color(0.07, 0.11, 0.19), d)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if d < 0.5 else Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.36, 0.48, 0.72); env.ambient_light_energy = lerpf(0.85, 0.3, d * 2.0) if d < 0.5 else lerpf(0.3, 0.55, d * 2.0 - 1.0)
+
+func _tones() -> Array: return [Color(0.2, 0.36, 0.62), Color(0.76, 0.72, 0.64), Color(0.76, 0.68, 0.58)]
+
+## Нічні вороги: стоять лише поночі й один раз за ніч.
+func _nights(p: Vector3) -> void:
+	for id in sites:
+		if not Db.battles[id].get("night", false): continue
+		var s: Dictionary = sites[id]
+		var on: bool = G.night() and int(G.s.nights.get(id, 0)) != _night_no()
+		if on and not s.live and Vector2(p.x - s.pos.x, p.z - s.pos.z).length() < s.r + 5.0: on = false
+		s.live = on; s.node.visible = on
+func _night_no() -> int: return G.s.day + (1 if G.s.clock > 0.5 else 0)
 
 func _light() -> void:
 	var we := WorldEnvironment.new(); env = Environment.new(); we.environment = env
@@ -74,7 +143,7 @@ func _light() -> void:
 	sm.ground_horizon_color = Color(0.7, 0.55, 0.42); sm.ground_bottom_color = Color(0.2, 0.17, 0.15)
 	sm.sky_curve = 0.11; sm.sun_angle_max = 12.0; sm.sun_curve = 0.08
 	sky.sky_material = sm; sky.radiance_size = Sky.RADIANCE_SIZE_128
-	env.background_mode = Environment.BG_SKY; env.sky = sky
+	env.background_mode = Environment.BG_SKY; env.sky = sky; _sky = sm
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.85
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES; env.tonemap_exposure = 1.12; env.tonemap_white = 5.0
 	env.fog_enabled = true; env.fog_light_color = Color(0.78, 0.63, 0.5); env.fog_density = 0.0042; env.fog_sky_affect = 0.12
@@ -89,6 +158,8 @@ func _light() -> void:
 	sun.shadow_normal_bias = 1.4
 	add_child(sun)
 	quality()
+	_was_night = G.night()
+	if cycle: daylight()
 
 func quality() -> void:
 	var q: int = G.cfg.quality
@@ -110,6 +181,11 @@ func _free_spot(x: float, z: float, road_d: float, riv_d: float) -> bool:
 	for s in STONES:
 		if Vector2(x - s[0], z - s[1]).length() < 4.0: return false
 	if Vector2(x, z - 84).length() < 9: return false
+	if Vector2(x - 50, z - 8).length() < 16 or Vector2(x + 66, z + 78).length() < 16: return false
+	for q in BOXES.home:
+		if Vector2(x - q[1], z - q[2]).length() < 3.2: return false
+	for c in CAMPS:
+		if Vector2(x - c[0], z - c[1]).length() < 9.0: return false
 	if Vector2(x + 86, z + 4).length() < 9: return false
 	return true
 
@@ -505,7 +581,8 @@ func map_texture() -> Texture2D:
 		for i in 236:
 			var x := i - 118.0; var z := j - 118.0; var h := y(x, z)
 			var c := Color(0.56, 0.53, 0.34).lerp(Color(0.42, 0.43, 0.27), clampf(h / 10.0, 0, 1)).lerp(Color(0.62, 0.57, 0.48), smoothstep(12.0, 22.0, h))
-			if land != "home": c = Color(0.36, 0.4, 0.45).lerp(Color(0.24, 0.27, 0.33), smoothstep(12.0, 24.0, h))
+			if land == "snow": c = Color(0.8, 0.84, 0.88).lerp(Color(0.52, 0.58, 0.68), smoothstep(12.0, 26.0, h))
+			elif land != "home": c = Color(0.36, 0.4, 0.45).lerp(Color(0.24, 0.27, 0.33), smoothstep(12.0, 24.0, h))
 			c = c.lerp(Color(0.32, 0.29, 0.27), t.ash(x, z) * 0.75)
 			var s := clampf(1.0 + (y(x - 1.5, z - 1.5) - y(x + 1.5, z + 1.5)) * -0.13, 0.62, 1.35)
 			c = Color(c.r * s, c.g * s, c.b * s)
@@ -523,15 +600,16 @@ func map_texture() -> Texture2D:
 	_map = ImageTexture.create_from_image(im)
 	return _map
 
-func open_chest(instant := false) -> void:
+func open_chest(instant := false, box: Node3D = null) -> void:
+	if box == null: box = chest
 	var lid: Node3D = null
-	for m in Art.meshes(chest):
+	for m in Art.meshes(box):
 		if "Lid" in m.name or "Top" in m.name: lid = m
 	if lid:
 		if instant: lid.rotation.x = -1.7
 		else: create_tween().set_trans(Tween.TRANS_BACK).tween_property(lid, "rotation:x", -1.7, 0.8)
 	if not instant:
-		var l := OmniLight3D.new(); l.light_color = Color(1, 0.8, 0.4); l.light_energy = 3.0; l.position = chest.position + Vector3(0, 0.9, 0); add_child(l)
+		var l := OmniLight3D.new(); l.light_color = Color(1, 0.8, 0.4); l.light_energy = 3.0; l.position = box.position + Vector3(0, 0.9, 0); add_child(l)
 		create_tween().tween_property(l, "light_energy", 0.0, 2.5)
 
 func _site(id: String) -> void:
@@ -541,21 +619,24 @@ func _site(id: String) -> void:
 	sites[id] = st
 	if id in G.s.won or id == "drill":
 		st.live = false; return
+	if Db.battles[id].get("night", false): st.live = false; root.visible = false; st.r = 13.0
+	if id in ["s_yard", "s_throne"]: st.live = false
 	root.add_child(ring(st.pos, st.r))
 	# вороги чекають усередині межі
 	var en: Array = Db.battles[id].enemies
 	var fw := Vector3(0, 0, -1).rotated(Vector3.UP, st.yaw); var sd := Vector3(1, 0, 0).rotated(Vector3.UP, st.yaw)
 	for i in en.size():
 		var u: Dictionary = Db.units[en[i][0]]
-		var n := 1 if u.get("boss", false) else mini(4, ceili(en[i][1] / 2.0))
+		var n := 1 if u.get("boss", false) or en.size() > 5 and i % 2 else mini(4, ceili(en[i][1] / 2.0))
 		for k in n:
-			var o := sd * ((i - (en.size() - 1) * 0.5) * 3.6 + rng.randf_range(-0.6, 0.6)) + fw * (4.0 + (k % 2) * 1.3 + rng.randf_range(-0.4, 0.4)) + sd * (k - 1) * 0.9
+			var o := sd * ((i - (en.size() - 1) * 0.5) * minf(3.6, 17.0 / en.size()) + rng.randf_range(-0.6, 0.6)) + fw * (4.0 + (k % 2) * 1.3 + rng.randf_range(-0.4, 0.4)) + sd * (k - 1) * 0.9
 			var f := figure(en[i][0], k)
 			var p: Vector3 = st.pos + o; p.y = y(p.x, p.z)
 			f.position = p; f.rotation.y = st.yaw + rng.randf_range(-0.6, 0.6)
 			root.add_child(f); Art.play(f, u.idle, 0.0); Art.player_of(f).seek(rng.randf() * 2.0)
 
 func figure(id: String, k: int) -> Node3D:
+	if id == "hero": return Player.battle_hero()
 	var u: Dictionary = Db.units[id]
 	var d: Dictionary = u.looks[k % u.looks.size()]
 	return Art.animal(d) if d.has("file") else Art.human(d)
@@ -572,6 +653,43 @@ func ring(c: Vector3, r: float) -> MeshInstance3D:
 	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
+## Табір у полі: намети, вогнище, маркітант.
+func camp(x: float, z: float, ry: float, c1: Color, c2: Color) -> void:
+	var b := Basis(Vector3.UP, deg_to_rad(ry))
+	for q in [[-3.6, -2.4, 1.0, c1, c2], [3.4, -2.8, 0.9, c2, c1], [0.2, -5.0, 1.15, c1, c2]]:
+		var p: Vector3 = Vector3(x, 0, z) + b * Vector3(q[0], 0, q[1]); p.y = y(p.x, p.z) - 0.05
+		var n := Art.tent(q[3], q[4], q[2]); n.position = p; n.rotation_degrees.y = ry + q[0] * 12.0; add_child(n); solid(p.x, p.z, 1.5 * q[2], 3.0)
+	fire(Vector3(x, y(x, z), z), 0.8, false); solid(x, z, 0.5, 0.8)
+	var m: Vector3 = Vector3(x, 0, z) + b * Vector3(1.9, 0, 0.6)
+	npc({body = "Male_Ranger" if ResourceLoader.exists("res://assets/chars/Male_Ranger.gltf") else "Female_Ranger", hair = [], tint = Color(0.9, 0.75, 0.55)}, m.x, m.z, ry + 200, "Idle_FoldArms")
+	var cp: Vector3 = Vector3(x, 0, z) + b * Vector3(-2.2, 0, 1.4)
+	props([["village/Prop_Crate", cp.x, cp.z, 20, 0.8], ["props/Barrel", cp.x - 0.9, cp.z + 0.5, 0], ["props/Bag", cp.x + 0.8, cp.z + 0.3, 40]]); solid(cp.x, cp.z, 0.8, 1.2)
+	uses.append({id = "camp", pos = Vector3(m.x, y(m.x, m.z), m.z), r = 3.2, label = "Табір: найм, крам, лікування, відпочинок"})
+
+## Мур між двома точками, з обох боків.
+func wall_line(a: Vector3, b: Vector3, floors: int, tone: Color) -> MeshInstance3D:
+	var n := maxi(1, roundi(a.distance_to(b) / 2.0)); var d := (b - a).normalized(); var ry := rad_to_deg(atan2(-d.z, d.x)); var parts := []; var gy := minf(y(a.x, a.z), y(b.x, b.z)) - 0.4
+	for i in n:
+		var c := a + d * (i * 2.0 + 1.0)
+		for f in floors:
+			for s in [0.0, 180.0]: parts.append(["village/Wall_UnevenBrick_Straight", Transform3D(Basis(Vector3.UP, deg_to_rad(ry + s)), Vector3(c.x, gy + f * 3.0, c.z))])
+		if i % 2 == 0: parts.append(["village/Corner_ExteriorWide_Brick", Transform3D(Basis().scaled(Vector3(1.4, 0.35, 1.4)), Vector3(c.x, gy + floors * 3.0, c.z))])
+	var m := Art.merged(parts, tone); add_child(m)
+	var o := (a + b) * 0.5; box(Vector3(o.x, gy + floors * 1.5, o.z), Vector3(a.distance_to(b), floors * 3.0, 0.7), ry)
+	return m
+
+func tower(x: float, z: float, floors: int, tone: Color) -> MeshInstance3D:
+	var parts := []
+	for f in floors:
+		for s in 4:
+			for i in 2: parts.append(["village/Wall_UnevenBrick_Straight" if (i + s + f) % 3 else "village/Wall_UnevenBrick_Window_Thin_Round", Transform3D(Basis(Vector3.UP, s * PI / 2), Vector3.ZERO) * Art.xf(-1.0 + 2.0 * i, f * 3.0, 2.0)])
+			parts.append(["village/Corner_Exterior_Brick", Transform3D(Basis(Vector3.UP, s * PI / 2), Vector3(0, f * 3.0, 0)) * Art.xf(2.0, 0, 2.0)])
+	parts.append(["village/Roof_Tower_RoundTiles", Art.xf(0, floors * 3.0, 0)])
+	var m := Art.merged(parts, tone); m.position = Vector3(x, y(x, z) - 0.4, z); add_child(m); box(m.position + Vector3(0, floors * 1.5, 0), Vector3(4.6, floors * 3.0, 4.6))
+	return m
+
 func clear_site(id: String) -> void:
 	sites[id].live = false
+	if Db.battles[id].get("night", false):
+		G.s.nights[id] = _night_no(); sites[id].node.visible = false; return
 	for c in sites[id].node.get_children(): c.queue_free()

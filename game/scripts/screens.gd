@@ -121,7 +121,7 @@ func army() -> void:
 	top.add_child(UI.button("Спорядження", func(): res[0] = 3; closed.emit(0), 180)); top.add_child(UI.button("Таланти" + (" (%d)" % G.s.points if G.s.points > 0 else ""), func(): res[0] = 1; closed.emit(0), 160)); top.add_child(UI.button("Карта", func(): res[0] = 2; closed.emit(0), 120))
 	var h := UI.hb(20); v.add_child(h)
 	var left := UI.vb(8); left.size_flags_horizontal = SIZE_EXPAND_FILL; h.add_child(left)
-	var hr := UI.hb(16); left.add_child(hr); hr.add_child(UI.pic("hero", 120)); var c := UI.vb(3); hr.add_child(c)
+	var hr := UI.hb(16); left.add_child(hr); hr.add_child(UI.pic("hero", 96)); var c := UI.vb(3); hr.add_child(c)
 	c.add_child(UI.label("Атака %d    Захист %d    Магія %d    Мана %d" % [G.stat("atk"), G.stat("def"), G.stat("magic"), G.stat("mana_max")], 21))
 	c.add_child(UI.label("Лідерство %d на кожен загін" % G.stat("lead"), 21, UI.GOLD))
 	c.add_child(UI.label("Досвід %d із %d    Золото %d" % [G.s.xp, G.xp_need(), G.s.gold], 20, UI.DIM))
@@ -131,17 +131,19 @@ func army() -> void:
 	c.add_child(UI.label("Трави %d (+%d мани в наступному бою)    Сторінки %d/3" % [G.s.herbs, mini(12, G.s.herbs * 3), G.s.pages], 19, UI.DIM))
 	var body := UI.vb(8); left.add_child(body)
 	var view := UnitView.new(400); h.add_child(view)
-	var hold := [-1]; var foc := [0, 0]; var rows := [null, null]
+	var hold := [-1]; var foc := [0, -1]; var rows := [null, null]
 	var build := func():
 		for x in body.get_children(): body.remove_child(x); x.queue_free()
 		for k in 2:
 			var list: Array = [G.s.army, G.s.reserve][k]
-			body.add_child(UI.label(["Військо: порядок зліва направо, як у бою", "Резерв: %d із %d" % [G.s.reserve.size(), G.RES]][k], 21, UI.GOLD, UI.bold))
+			body.add_child(UI.label(["Військо: Ярина та %d із %d загонів, порядок як у бою" % [G.s.army.size(), G.SLOTS], "Резерв: %d із %d" % [G.s.reserve.size(), G.RES]][k], 21, UI.GOLD, UI.bold))
 			var row: Container = UI.hb(8)
-			if k == 0: body.add_child(row)
+			if k == 0:
+				var g5 := GridContainer.new(); g5.columns = 5; g5.add_theme_constant_override("h_separation", 6); g5.add_theme_constant_override("v_separation", 6); row = g5; body.add_child(row)
+				row.add_child(_slot(["hero", 1], func(): res[0] = 3; closed.emit(0), func(): foc[0] = 0; foc[1] = -1; view.show_unit("hero", 1), false, 88))
 			else:
 				# резерв на 40 загонів: сітка по 8, прокручується за виділенням
-				var sc := ScrollContainer.new(); sc.custom_minimum_size = Vector2(0, 216); sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; sc.follow_focus = true; body.add_child(sc)
+				var sc := ScrollContainer.new(); sc.custom_minimum_size = Vector2(0, 144); sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; sc.follow_focus = true; body.add_child(sc)
 				var gr := GridContainer.new(); gr.columns = 8; gr.add_theme_constant_override("h_separation", 5); gr.add_theme_constant_override("v_separation", 5); row = gr; sc.add_child(gr)
 			rows[k] = row
 			for i in [G.SLOTS, G.RES][k]:
@@ -152,9 +154,9 @@ func army() -> void:
 					else:
 						if hold[0] != i: G.swap(hold[0], i)
 						hold[0] = -1
-					Snd.play("cloth", 0.5); foc[0] = 0; foc[1] = i; G.changed.emit(), func(): foc[0] = k; foc[1] = i; view.show_unit(a[0], a[1]), k == 0 and hold[0] == i, 104 if k == 0 else 67))
+					Snd.play("cloth", 0.5); foc[0] = 0; foc[1] = i; G.changed.emit(), func(): foc[0] = k; foc[1] = i; view.show_unit(a[0], a[1]), k == 0 and hold[0] == i, 88 if k == 0 else 67))
 		var rw: Node = rows[foc[0]]; var ln: int = [G.s.army, G.s.reserve][foc[0]].size()
-		var bt: Button = rw.get_child(clampi(foc[1], 0, maxi(ln - 1, 0)))
+		var bt: Button = rw.get_child(clampi(foc[1], -1, ln - 1) + 1 if foc[0] == 0 else clampi(foc[1], 0, maxi(ln - 1, 0)))
 		if bt.disabled: _focus(body)
 		else: bt.grab_focus()
 	_alt = func():
@@ -189,22 +191,23 @@ func compare(id: String) -> bool:
 	for e in b.enemies: theirs += Db.power(e[0], e[1])
 	var mine := G.power()
 	if drill:
-		mine = 0.0
+		mine = Db.power("hero", 1)
 		for e in b.army: mine += Db.power(e[0], e[1])
 	var h := UI.hb(14); h.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(h)
 	var cols := [GridContainer.new(), GridContainer.new()]
-	var view := UnitView.new(400)
+	var view := UnitView.new(370)
 	var hold := [-1]; var fc := [0]
 	for k in 2:
-		var c := UI.vb(6); c.custom_minimum_size.x = 214
+		var c := UI.vb(6); c.custom_minimum_size.x = 258
 		c.add_child(UI.label(["Твоє військо", "Вороги"][k], 24, [UI.GOLD, Color(1, 0.5, 0.3)][k], UI.head))
-		cols[k].columns = 2; cols[k].add_theme_constant_override("h_separation", 6); cols[k].add_theme_constant_override("v_separation", 6); c.add_child(cols[k])
+		cols[k].columns = 3; cols[k].add_theme_constant_override("h_separation", 6); cols[k].add_theme_constant_override("v_separation", 6); c.add_child(cols[k])
 		h.add_child(c)
 		if k == 0: h.add_child(view)
-	for e in b.enemies: cols[1].add_child(_slot(e, func(): pass, func(): view.show_unit(e[0], e[1], true)))
+	for e in b.enemies: cols[1].add_child(_slot(e, func(): pass, func(): view.show_unit(e[0], e[1], true), false, 82))
 	var build := func():
 		for x in cols[0].get_children(): cols[0].remove_child(x); x.queue_free()
 		var list: Array = b.army if drill else G.s.army
+		cols[0].add_child(_slot(["hero", 1], func(): pass, func(): view.show_unit("hero", 1), false, 82))
 		for k in list.size():
 			var a: Array = list[k]
 			cols[0].add_child(_slot(a, func():
@@ -213,8 +216,8 @@ func compare(id: String) -> bool:
 				else:
 					var o: int = hold[0]; hold[0] = -1
 					if o != k: G.swap(o, k)
-				fc[0] = k; Snd.play("cloth", 0.5); G.changed.emit(), func(): view.show_unit(a[0], a[1]), hold[0] == k))
-		if hold[0] >= 0 or fc[0] > 0: cols[0].get_child(mini(fc[0], cols[0].get_child_count() - 1)).grab_focus()
+				fc[0] = k; Snd.play("cloth", 0.5); G.changed.emit(), func(): view.show_unit(a[0], a[1]), hold[0] == k, 82))
+		if hold[0] >= 0 or fc[0] > 0: cols[0].get_child(mini(fc[0] + 1, cols[0].get_child_count() - 1)).grab_focus()
 	G.changed.connect(build); build.call()
 	var br := UI.hb(0); br.custom_minimum_size.y = 14; v.add_child(br)
 	for q in [[mine, Color(0.85, 0.65, 0.3)], [theirs, Color(0.75, 0.22, 0.12)]]:
@@ -225,7 +228,7 @@ func compare(id: String) -> bool:
 	var res := [false]
 	var go := UI.button("До бою!", func(): res[0] = true; closed.emit(1), 200); f.add_child(go); f.add_child(UI.button("Відступити", func(): closed.emit(0), 200))
 	if not drill: f.add_child(UI.hint("ui_accept", "На загоні: поміняти місцями", 18))
-	view.show_unit((b.army if drill else G.s.army)[0][0], (b.army if drill else G.s.army)[0][1])
+	view.show_unit("hero", 1)
 	go.grab_focus(); Snd.play("horn", 0.5)
 	await closed
 	G.changed.disconnect(build); _close(r)
@@ -244,7 +247,9 @@ func _item_info(v: VBoxContainer, id: String) -> void:
 	var it: Dictionary = Db.items[id]
 	v.add_child(UI.label(it.name, 26, Db.RARITY[it.rar][1], UI.head)); v.add_child(UI.label("%s, %s" % [Db.SLOTS[it.slot], Db.RARITY[it.rar][0]], 18, UI.DIM))
 	v.add_child(UI.wrap(Db.stat_text(it.stats) if it.stats.size() else "Без бонусів", 330, 21))
-	var cur: String = G.s.eq.get(it.slot, "")
+	var cur := ""
+	for q in Db.EQ:
+		if q[1] == it.slot and G.s.eq.has(q[0]) and cur == "": cur = G.s.eq[q[0]]
 	if cur != "" and cur != id: v.add_child(UI.wrap("Зараз: %s (%s)" % [Db.items[cur].name, Db.stat_text(Db.items[cur].stats) if Db.items[cur].stats.size() else "без бонусів"], 330, 18, UI.DIM))
 	if it.has("text"): v.add_child(UI.wrap(it.text, 330, 18, UI.DIM))
 	if it.has("set"):
@@ -256,30 +261,55 @@ func _list(h: Control, height := 520.0) -> VBoxContainer:
 	var sc := ScrollContainer.new(); sc.custom_minimum_size = Vector2(446, height); sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; sc.follow_focus = true; h.add_child(sc)
 	var v := UI.vb(5); v.size_flags_horizontal = SIZE_EXPAND_FILL; sc.add_child(v); return v
 
+## Спорядження: ліворуч слоти Ярини або коня, посередині вигляд, праворуч речі для вибраного слота.
 func gear() -> void:
-	var r := _open(); var v := _center(r, 1220)
-	var top := UI.hb(); v.add_child(top); var tt := UI.title("Спорядження"); tt.size_flags_horizontal = SIZE_EXPAND_FILL; top.add_child(tt); var st := UI.label("", 21, UI.GOLD, UI.bold); top.add_child(st)
+	var r := _open(); var v := _center(r, 1200)
+	var top := UI.hb(); v.add_child(top); var tt := UI.title(""); tt.size_flags_horizontal = SIZE_EXPAND_FILL; top.add_child(tt); var st := UI.label("", 20, UI.GOLD, UI.bold); top.add_child(st)
 	var h := UI.hb(16); v.add_child(h)
-	var list := _list(h, 530); var view := HeroView.new(Vector2(330, 530)); h.add_child(view); var info := UI.vb(6); info.custom_minimum_size.x = 340; h.add_child(info)
-	var last := [""]
+	var slots := UI.vb(3); slots.custom_minimum_size = Vector2(330, 530); h.add_child(slots)
+	var view := HeroView.new(Vector2(290, 530)); h.add_child(view)
+	var side := UI.vb(8); h.add_child(side); var bag := _list(side, 270); var info := UI.vb(4); info.custom_minimum_size = Vector2(446, 250); side.add_child(info)
+	var pg := [0]; var sel := ["weapon"]; var back := [false]; var hx := [null]
+	var fill := func(q: Array):
+		sel[0] = q[0]
+		for x in bag.get_children(): bag.remove_child(x); x.queue_free()
+		for x in info.get_children(): info.remove_child(x); x.queue_free()
+		var on: String = G.s.eq.get(q[0], "")
+		if on != "":
+			_item_info(info, on)
+			var off := UI.button("Зняти: " + Db.items[on].name, func(): back[0] = true; Snd.play("cloth", 0.6); G.put(q[0], ""), 430); bag.add_child(off)
+		for id in G.s.items:
+			if Db.items[id].slot != q[1] or id == on: continue
+			var used = G.s.eq.find_key(id)
+			bag.add_child(_item_row(id, "" if used == null else "в іншому слоті", func(): back[0] = true; Snd.play("cloth", 0.7); G.put(q[0], id), func(): _item_info(info, id)))
+		if bag.get_child_count() == 0: bag.add_child(UI.wrap("Для цього слота речей ще немає. Шукай у крамницях, скринях і після боїв.", 420, 19, UI.DIM))
 	var build := func():
-		for x in list.get_children(): list.remove_child(x); x.queue_free()
-		st.text = "Атака %d   Захист %d   Магія %d   Мана %d   Лідерство %d" % [G.stat("atk"), G.stat("def"), G.stat("magic"), G.stat("mana_max"), G.stat("lead")]
+		for x in slots.get_children(): slots.remove_child(x); x.queue_free()
+		tt.text = ["Спорядження Ярини", "Спорядження коня"][pg[0]]
+		st.text = "Удар %d-%d  Здоров'я %d  Атака %d  Захист %d  Магія %d  Мана %d  Лідерство %d" % [Db.units.hero.dmg[0], Db.units.hero.dmg[1], Db.units.hero.hp, G.stat("atk"), G.stat("def"), G.stat("magic"), G.stat("mana_max"), G.stat("lead")] if pg[0] == 0 else "Швидкість коня +%d%%  Лідерство %d" % [G.stat("ride"), G.stat("lead")]
+		if hx[0]: (hx[0].get_meta("text") as Label).text = ["Слоти коня", "Слоти Ярини"][pg[0]]
 		var foc: Button = null
-		for sl in Db.SLOTS:
-			for id in G.s.items:
-				if Db.items[id].slot != sl: continue
-				var on: bool = G.s.eq.get(sl, "") == id
-				var b := _item_row(id, "вдягнено" if on else Db.SLOTS[sl].to_lower(), func(): last[0] = id; Snd.play("cloth", 0.7); G.equip(id), func(): _item_info(info, id))
-				if on: b.add_theme_stylebox_override("normal", UI.box(Color(0.22, 0.17, 0.09), UI.GOLD, 2, 5, 4))
-				list.add_child(b)
-				if foc == null or id == last[0]: foc = b
-		view.redress()
-		if foc: foc.grab_focus()
-	G.dressed.connect(build); build.call()
-	var f := UI.hb(24); v.add_child(f); f.add_child(UI.hint("ui_accept", "Вдягнути або зняти", 19)); var sp := Control.new(); sp.size_flags_horizontal = SIZE_EXPAND_FILL; f.add_child(sp); f.add_child(UI.button("Закрити", func(): closed.emit(0), 160))
+		for q in Db.EQ:
+			if q[3] != pg[0]: continue
+			var id: String = G.s.eq.get(q[0], ""); var b := Button.new(); b.custom_minimum_size = Vector2(330, 41); b.mouse_entered.connect(b.grab_focus)
+			var hb := UI.hb(8); hb.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 5); hb.mouse_filter = MOUSE_FILTER_IGNORE; b.add_child(hb)
+			var t := TextureRect.new(); t.texture = load("res://assets/icons/%s.png" % (Db.items[id].icon if id != "" else q[4])); t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; t.custom_minimum_size = Vector2(28, 28); t.modulate = Db.RARITY[Db.items[id].rar][1] if id != "" else Color(1, 1, 1, 0.22); t.mouse_filter = MOUSE_FILTER_IGNORE; hb.add_child(t)
+			hb.add_child(UI.label(Db.items[id].name if id != "" else q[2], 19, Db.RARITY[Db.items[id].rar][1] if id != "" else UI.DIM, UI.head))
+			b.focus_entered.connect(func(): Snd.play("move", 0.2); fill.call(q))
+			b.pressed.connect(func():
+				for x in bag.get_children():
+					if x is Button: x.grab_focus(); return
+				Snd.play("error", 0.4))
+			slots.add_child(b)
+			if foc == null or q[0] == sel[0]: foc = b
+		view.redress(pg[0] == 1)
+		foc.grab_focus()
+	G.dressed.connect(build)
+	var f := UI.hb(24); v.add_child(f); f.add_child(UI.hint("ui_accept", "Вибрати слот, потім річ", 19)); hx[0] = UI.hint("army", "", 19); f.add_child(hx[0]); var sp := Control.new(); sp.size_flags_horizontal = SIZE_EXPAND_FILL; f.add_child(sp); f.add_child(UI.button("Закрити", func(): closed.emit(0), 160))
+	_alt = func(): pg[0] = 1 - pg[0]; sel[0] = ["weapon", "h_saddle"][pg[0]]; Snd.play("page", 0.6); build.call()
+	build.call()
 	await closed
-	G.dressed.disconnect(build); _close(r)
+	_alt = Callable(); G.dressed.disconnect(build); _close(r)
 
 const GOODS := {herb = ["Цілющі трави", 18, "flask_half", "+3 мани в наступному бою"], page = ["Сторінка закляття", 70, "book_open", "Три сторінки посилюють закляття"]}
 func shop(who: String, key: String) -> void:

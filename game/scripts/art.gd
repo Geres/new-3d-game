@@ -102,6 +102,8 @@ func human(d: Dictionary) -> Node3D:
 		for m in meshes(root): ashen(m)
 	if d.get("fog", false):
 		for m in meshes(root): foggy(m)
+	if d.get("frost", false):
+		for m in meshes(root): frosty(m)
 	root.scale = Vector3.ONE * d.get("scale", 1.0)
 	return root
 
@@ -160,6 +162,14 @@ func ashen(m: MeshInstance3D) -> void:
 			_ash_cache[mt] = s
 		m.set_surface_override_material(i, _ash_cache[mt])
 
+var _overs := {}
+func _over(c: Color, rim: float) -> ShaderMaterial:
+	if not _overs.has([c, rim]):
+		var s := ShaderMaterial.new(); s.shader = preload("res://shaders/frost.gdshader"); s.set_shader_parameter("col", c); s.set_shader_parameter("rim", rim); _overs[[c, rim]] = s
+	return _overs[[c, rim]]
+## Крижана кірка поверх моделі.
+func frosty(m: MeshInstance3D) -> void: m.material_overlay = _over(Color(0.42, 0.72, 0.95, 0.62), 1.0)
+
 var _fog_cache := {}
 func foggy(m: MeshInstance3D) -> void:
 	for i in m.mesh.get_surface_count():
@@ -214,6 +224,24 @@ func scythe() -> Node3D:
 		last = cur
 	st.generate_normals(); st.set_material(mat(Color(0.7, 0.72, 0.74), 0.35, 0.8))
 	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); n.add_child(mi)
+	return n
+
+## Намет у смужку: шатро з невисокими стінками та прапорцем.
+func tent(c1: Color, c2: Color, s := 1.0) -> Node3D:
+	var n := Node3D.new(); var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var K := 12
+	for i in K:
+		var c := c1 if i % 2 else c2
+		if i == 0: c = Color(0.06, 0.04, 0.03)
+		var a := TAU * (i - 0.5) / K; var b := TAU * (i + 0.5) / K; var p := []
+		for q in [[1.75, 0.0], [1.7, 1.25], [1.95, 1.2], [0.75, 2.1], [0.0, 2.9]]: p.append([Vector3(sin(a) * q[0], q[1], cos(a) * q[0]), Vector3(sin(b) * q[0], q[1], cos(b) * q[0])])
+		for k in [0, 2, 3]:
+			st.set_color(c if k == 0 or i != 0 else c2)
+			for v in [p[k][0], p[k + 1][0], p[k][1], p[k][1], p[k + 1][0], p[k + 1][1]]: st.add_vertex(v)
+	st.generate_normals(); var m := mat(Color.WHITE, 0.9); m.vertex_color_use_as_albedo = true; m.vertex_color_is_srgb = true; m.cull_mode = BaseMaterial3D.CULL_DISABLED; st.set_material(m)
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); n.add_child(mi)
+	_cyl(n, 0.03, 0.03, 0.9, 3.2, mat(Color(0.35, 0.22, 0.12)))
+	var fl := PrismMesh.new(); fl.size = Vector3(0.3, 0.6, 0.02); fl.material = mat(c1); var f := MeshInstance3D.new(); f.mesh = fl; f.position = Vector3(0.32, 3.5, 0); f.rotation.z = -PI / 2; n.add_child(f)
+	n.scale = Vector3.ONE * s
 	return n
 
 ## Портал: кам'яне кільце з вихором.
@@ -303,12 +331,16 @@ func animal(d: Dictionary) -> Node3D:
 	root.add_child(s)
 	var ap: AnimationPlayer = find(s, "AnimationPlayer")
 	for nm in ap.get_animation_list():
-		if nm.get_slice("|", nm.get_slice_count("|") - 1) in ["Idle", "Idle_2", "Walk", "Gallop", "Canter", "Trot", "Graze", "Eating"]:
+		if nm.get_slice("|", nm.get_slice_count("|") - 1) in ["Idle", "Idle_2", "Walk", "Gallop", "Canter", "Trot", "Graze", "Eating", "Run"]:
 			ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
 	if d.get("ash", false):
 		for m in meshes(s): ashen(m)
 	if d.get("fog", false):
 		for m in meshes(s): foggy(m)
+	if d.get("frost", false):
+		for m in meshes(s): frosty(m)
+	if d.get("dark", false):
+		for m in meshes(s): m.material_overlay = _over(Color(0.03, 0.02, 0.05, 0.72), 0.0)
 	root.scale = Vector3.ONE * d.get("scale", 1.0)
 	return root
 

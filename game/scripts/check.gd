@@ -31,6 +31,38 @@ func _ready() -> void:
 	if "quest" in what: await quest()
 	if "quest2" in what:
 		G.s.stage = 4; G.s.gold = 1165; G.s.won = ["drill", "farm", "bridge", "fort"]; G.s.level = 4; G.s.lead = 131; G.s.army = [["reapers", 8], ["slingers", 5], ["militia", 5], ["swords", 3], ["archers", 4]]; G.changed.emit(); _clicker(); main._lock = true; await quest2()
+	if "quest3" in what:
+		G.s.stage = 4; G.s.city = 6; G.s.gold = 2500; G.s.won = ["farm"]; G.s.level = 6; G.s.lead = 185; G.s.atk = 5; G.s.def = 4; G.sync(); G.s.army = [["swords", 5], ["archers", 6], ["militia", 9], ["wolves", 6], ["lampers", 5], ["healers", 6]]; G.changed.emit(); _clicker(); main._lock = true; await quest3()
+	if "snow" in what: await snow()
+	if "night" in what: await night()
+	if "boxes" in what:
+		_clicker(); main._lock = true; var n0: int = G.s.items.size()
+		for l in ["home", "city", "crypt", "snow"]:
+			if l != "home": await main.go_land(l); main._lock = true
+			for u in main.world.uses.duplicate():
+				if u.id == "box" and u.key.begins_with("b"):
+					await main.use(u)
+					var bad := []
+					for q in main.world.blockers:
+						var d := Vector2(q[0] - u.pos.x, q[1] - u.pos.z).length()
+						if d > 0.05 and d < q[2] + 1.0: bad.append(q)
+					print("BOX ", u.key, " h ", snappedf(u.pos.y, 0.1), " items ", G.s.items.size() - n0, " gold ", G.s.gold, " crowded " if bad.size() else "", bad)
+	if "grid" in what:
+		G.s.city = 3; G.s.snow = 2; G.s.stage = 4
+		# у кожному бою має бути повноцінне поле, а кожен загін на своєму гексі
+		for l in [["home", ["drill", "farm", "bridge", "fort", "n_field", "n_wood"]], ["city", ["c_gate", "c_stairs", "c_lady"]], ["crypt", ["c_crypt"]], ["snow", ["s_pass", "s_lake", "s_wall", "s_yard", "s_throne"]]]:
+			if l[0] != "home": main._lock = true; await main.go_land(l[0]); main._lock = true
+			G.s.army = [["reapers", 8], ["slingers", 5], ["militia", 4], ["foxes", 5], ["wolves", 3], ["healers", 3], ["archers", 3], ["swords", 2], ["reapers", 4]]
+			for id in l[1]:
+				var f := func(): await main.fight(id)
+				f.call(); await get_tree().create_timer(0.3).timeout
+				var b := main.battle; var u := {}
+				for s in b.stacks: u[s.cell] = true
+				var ok := b.cells.filter(func(q): return q.ok).size()
+				print("GRID %s cells %d stacks %d apart %s%s" % [id, ok, b.stacks.size(), u.size() == b.stacks.size() and not u.has(-1), "" if ok > 60 else "  TOO SMALL"])
+				b.auto = true; b.fast = 20.0
+				if b.player_turn: b.do_guard()
+				while main.battle: await get_tree().process_frame
 	if "city" in what: await city()
 	if "gear" in what: await gear()
 	print("CHECK DONE"); get_tree().quit()
@@ -124,14 +156,14 @@ func _clicker() -> void:
 				var any := true
 				while any:
 					any = false
-					for id in (["swords", "swords", "archers", "wolves", "militia"] if main.world.land != "city" else ["swords", "archers", "lampers", "stags", "wolves", "healers", "militia"]):
+					for id in (["swords", "swords", "archers", "wolves", "militia"] if main.world.land == "home" else ["yetis", "bulls", "huskies", "swords", "archers"] if main.world.land == "snow" else ["swords", "archers", "lampers", "stags", "wolves", "healers", "militia"]):
 						if G.can_hire(id) > 0: G.hire(id, 1); main.screens._hired(id); any = true
 				b = bs[-1]
 			b.pressed.emit()
 
 func go(id: String) -> void:
-	for u in main.world.uses:
-		if u.id == id: await main.use(u)
+	for u in main.world.uses.duplicate():
+		if u.id == id: var g0: int = G.s.gold; await main.use(u); if id == "box": print("  box ", u.key, " +", G.s.gold - g0)
 
 func quest() -> void:
 	G.new_game()
@@ -150,6 +182,7 @@ func quest() -> void:
 		for a in G.s.army + G.s.reserve: assert(a[1] <= Db.MAX_STACK and a[1] > 0)
 	print("stage ", G.s.stage); await go("elder"); print("stage ", G.s.stage, " choice ", G.s.choice)
 	await quest2()
+	await main.go_land("city"); main._lock = true; await quest3()
 	var a := JSON.stringify(G.s); print("save ", G.save()); G.new_game(); print("load ", G.load_game(), " same army ", JSON.stringify(G.s.army) == JSON.stringify(JSON.parse_string(a).army).replace(".0", ""), " ", G.s.army)
 	var old := {ver = "1.0.0", gold = 500, xp = 20, level = 3, lead = 660, atk = 4, def = 3, magic = 3, mana_max = 16, army = [["militia", 10], ["swords", 8], ["runists", 3]], reserve = [["wolves", 10]], stock = {militia = 5}, spells = {fire = 2, heal = 1, stone = 1}, paths = {order = 1, power = 1, anarchy = 0, mastery = 0}, stage = 2, won = ["farm"], chest = true, choice = "", pos = [0, 60], yaw = 0.0, horse = [2, 60], points = 0, time = 5.0}
 	var fl := FileAccess.open(G.SAVE, FileAccess.WRITE); fl.store_string(JSON.stringify(old)); fl.close()
@@ -243,7 +276,7 @@ func win(id: String) -> void:
 	var tries := 0
 	while not id in G.s.won and tries < 8:
 		tries += 1
-		await main.screens.recruit("Військо", Db.recruits_city) if main.world.land == "city" else await get_tree().process_frame
+		await main.screens.recruit("Військо", Db.recruits_city if main.world.land == "city" else Db.recruits_snow) if main.world.land in ["city", "snow"] else await get_tree().process_frame
 		main.player.position = main.world.sites[id].pos + Vector3(0, 0.3, 5)
 		await main.enter(id)
 	print(id, " won ", id in G.s.won, " tries ", tries, " lvl ", G.s.level, " lead ", G.stat("lead"), " gold ", G.s.gold, " city ", G.s.city, " army ", G.s.army)
@@ -282,13 +315,67 @@ func city() -> void:
 
 func gear() -> void:
 	var s := main.screens
-	G.s.items.append_array(["w_seven", "h_hood", "g_brac"]); G.s.gold = 700
-	s.gear(); await get_tree().create_timer(0.4).timeout; await snap("g0")
-	for id in ["w_seven", "h_hood", "g_brac"]: G.equip(id)
-	await get_tree().create_timer(0.4).timeout; await snap("g1"); s.closed.emit(0); await get_tree().process_frame
-	s.shop("Оляна", "olana"); await get_tree().create_timer(0.4).timeout; await snap("g2"); s._alt.call(); await get_tree().create_timer(0.3).timeout; await snap("g3"); s.closed.emit(0); await get_tree().process_frame
-	await snap("g4")
-	G.s.gold = 9000; G.s.lead = 120
-	for k in 3: for id in ["reapers", "slingers", "militia", "foxes", "swords", "archers", "wolves"]: G.s.stock[id] = 20; G.hire(id, G.can_hire(id))
-	print("army ", G.s.army, " reserve ", G.s.reserve.size()); s.army(); await get_tree().create_timer(0.4).timeout; await snap("g5")
-	var n0: int = G.s.reserve.size(); G.to_reserve(0); G.from_reserve(0); print("reserve ", n0, " -> ", G.s.reserve.size()); s.closed.emit(0); await get_tree().process_frame
+	G.s.items.append_array(["w_seven", "h_hood", "g_brac", "x_root", "x_feather", "x_spark", "t_iron", "r_moon", "p_cloth", "p_shoes", "p_bridle"]); G.s.gold = 700
+	for id in ["w_seven", "h_hood", "g_brac", "x_root", "x_feather", "t_iron", "r_moon", "p_cloth", "p_shoes"]: G.equip(id)
+	s.gear(); await get_tree().create_timer(0.4).timeout; await snap("g0"); s._alt.call(); await get_tree().create_timer(0.4).timeout; await snap("g1"); s.closed.emit(0); await get_tree().process_frame
+	G.s.gold = 9000; G.s.lead = 160
+	for id in ["reapers", "slingers", "militia", "foxes", "swords", "archers", "wolves", "healers", "bulls", "yetis", "huskies"]: G.s.stock[id] = 20; G.hire(id, mini(5, G.can_hire(id)))
+	print("army ", G.s.army, " reserve ", G.s.reserve); s.army(); await get_tree().create_timer(0.4).timeout; await snap("g2"); s.closed.emit(0); await get_tree().process_frame
+	s.compare("fort"); await get_tree().create_timer(0.4).timeout; await snap("g3"); s.closed.emit(0); await get_tree().process_frame
+	G.s.army = [["yetis", 1], ["bulls", 2], ["huskies", 6], ["swords", 4], ["archers", 5], ["militia", 9], ["healers", 5], ["wolves", 5], ["runists", 2]]
+	var f := func(): var r = await main.fight("fort"); print("r ", r)
+	f.call(); await get_tree().create_timer(1.6).timeout
+	var b := main.battle
+	while not (b.player_turn and b.cur == b.hs): 
+		if b.player_turn: b.do_guard()
+		await get_tree().process_frame
+	await snap("g4"); b.fast = 20.0; b.auto = true; b.do_guard()
+	while main.battle: await get_tree().process_frame
+
+## Третя частина: гори, лінзи, штурм. І нічний бій із відпочинком у таборі.
+func quest3() -> void:
+	if main.world.land != "city": await main.go_land("city"); main._lock = true
+	await gate("snow"); main._lock = true; print("land ", main.world.land, " snow ", G.s.snow)
+	await go("horytsvita"); print("snow ", G.s.snow)
+	for id in ["s_pass", "s_lake"]: await win(id)
+	print("snow ", G.s.snow, " fallen ", G.s.fallen, " cost ", G.heal_cost()); G.heal()
+	for k in 4:
+		while G.s.lens[k] != [2, 0, 6, 4][k]: main.world.turn_lens(k)
+	print("lens ", "lens" in G.s.found, " snow ", G.s.snow); await go("box")
+	var tries := 0
+	while not "s_throne" in G.s.won and tries < 5:
+		tries += 1; await main.screens.recruit("Військо", Db.recruits_snow); await main.enter("s_wall")
+	print("castle tries ", tries, " snow ", G.s.snow, " army ", G.s.army, " gold ", G.s.gold, " lvl ", G.s.level)
+	await go("horytsvita"); print("snow ", G.s.snow, " items ", G.s.items.size())
+	await main.go_land("home"); main._lock = true
+	G.s.clock = 0.86; main.player.position = Vector3(0, main.world.y(0, 60), 60); main.world.tick(main.player); print("night live ", main.world.sites.n_field.live, " ", main.world.sites.n_wood.live)
+	await main.enter("n_field"); main.world.tick(main.player); print("after ", main.world.sites.n_field.live, " nights ", G.s.nights, " in won ", "n_field" in G.s.won)
+
+func snow() -> void:
+	G.s.stage = 4; G.s.city = 6; G.s.snow = 4; G.s.gold = 900; G.s.stones = [300, 301]; G.s.clock = 0.42; main._lock = true
+	await main.go_land("snow"); main._lock = true
+	await at(0, 88, 0.0, "s0"); await at(-14, 66, 0.9, "s1"); await at(0, 47, 0.0, "s2"); await at(-39, -4, 1.5, "s3")
+	G.s.lens = [2, 0, 6, 4]; main.world._trace(true); await at(50, 13, -0.4, "s4"); await at(0, -8, 0.0, "s5"); await at(0, -50, 0.0, "s6"); await at(36, 70, 0.0, "s7")
+	G.s.clock = 0.9; main.world.daylight(); main.world._was_night = true; main.world.tick(main.player); await at(-10, 60, 1.4, "s8")
+	G.s.clock = 0.42; main.world.daylight(); G.s.army = [["yetis", 1], ["bulls", 2], ["huskies", 7], ["swords", 5], ["archers", 7], ["lampers", 6]]; G.s.lead = 260; G.s.level = 7; G.sync()
+	if true:
+		await main.go_land("crypt"); main._lock = true
+		var fc := func(): await main.fight("c_crypt")
+		fc.call(); await get_tree().create_timer(1.6).timeout
+		while not main.battle.player_turn: await get_tree().process_frame
+		await snap("s11"); main.battle.fast = 20.0; main.battle.auto = true; main.battle.do_guard()
+		while main.battle: await get_tree().process_frame
+		await main.go_land("snow"); main._lock = true
+	for id in ["s_lake"]:
+		var f := func(): await main.fight(id)
+		f.call(); await get_tree().create_timer(1.6).timeout
+		var b := main.battle
+		while not b.player_turn: await get_tree().process_frame
+		await snap("s9" if id == "s_lake" else "s10"); b.fast = 20.0; b.auto = true; b.do_guard()
+		while main.battle: await get_tree().process_frame
+
+func night() -> void:
+	main._lock = true; var i := 0
+	if main.world.land != "home": await main.go_land("home"); main._lock = true
+	for c in [0.27, 0.5, 0.72, 0.9]:
+		G.s.clock = c; main.world.daylight(); main.world.tick(main.player); await at([-8, -8, 24, 50][i], [48, 48, 74, 30][i], [0.9, 0.9, -0.6, 0.0][i], "n%d" % i); i += 1

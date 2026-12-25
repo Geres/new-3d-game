@@ -23,12 +23,13 @@ func show_unit(id: String, n: int, foe := false) -> void:
 	for x in _v.get_children(): _v.remove_child(x); x.queue_free()
 	var u: Dictionary = Db.units[id]
 	_v.add_child(UI.label(u.name, 28, Color(1, 0.55, 0.35) if foe else UI.GOLD, UI.head))
-	if foe: _v.add_child(UI.label("У загоні %d" % n, 20, UI.DIM))
+	if id == "hero": _v.add_child(UI.label("Десятий слот, рівень %d" % G.s.level, 20, UI.DIM))
+	elif foe: _v.add_child(UI.label("У загоні %d" % n, 20, UI.DIM))
 	else: _v.add_child(UI.label("У загоні %d, найбільше %d" % [n, G.cap(id)], 20, UI.DIM))
 	var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 12); g.add_theme_constant_override("v_separation", 2); _v.add_child(g)
 	var st := [["Здоров'я", str(u.hp)], ["Хід", str(u.spd)], ["Атака", str(u.atk)], ["Черга", str(u.init)], ["Захист", str(u.def)], ["Шкода", "%d-%d" % u.dmg]]
 	if u.has("shots"): st += [["Постріли", str(u.shots)], ["Дальність", str(u.range)]]
-	if not foe: st += [["Лідерство", str(u.lead)], ["Ціна", str(u.cost)]]
+	if not foe and id != "hero": st += [["Лідерство", str(u.lead)], ["Ціна", str(u.cost)]]
 	for q in st: g.add_child(UI.label(q[0], 19, UI.DIM)); g.add_child(UI.label(q[1], 20, UI.TEXT, UI.bold))
 	_v.add_child(UI.label(u.trait_name, 20, UI.TEXT, UI.bold)); _v.add_child(UI.wrap(u.trait_text, 330, 18, UI.DIM))
 	if Db.abil.has(id):
@@ -37,15 +38,17 @@ func show_unit(id: String, n: int, foe := false) -> void:
 		var t := TextureRect.new(); t.texture = load("res://assets/icons/%s.png" % a.icon); t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; t.custom_minimum_size = Vector2(30, 30); t.modulate = UI.GOLD; h.add_child(t)
 		h.add_child(UI.label("%s%s" % [a.name, "" if a.kind == "passive" else " (раз на %d раунди)" % a.cd], 20, UI.GOLD, UI.bold))
 		_v.add_child(UI.wrap(a.text, 330, 18, UI.DIM))
-	if id == _id: return
+	if id == _id and id != "hero": return
 	_id = id
 	for x in _pivot.get_children(): _pivot.remove_child(x); x.queue_free()
 	var d: Dictionary = u.looks[0]
-	var m: Node3D = Art.animal(d) if d.has("file") else Art.human(d)
+	var m: Node3D = Player.battle_hero() if id == "hero" else Art.animal(d) if d.has("file") else Art.human(d)
 	_pivot.add_child(m); Art.play(m, u.idle, 0.0); _pivot.rotation.y = -0.5
 	_env.background_color = Color(0.17, 0.085, 0.055) if foe else Color(0.09, 0.115, 0.135)
 	var s: float = d.get("scale", 1.0)
-	if d.has("file"): _cam.position = Vector3(0, 0.95, 4.2); _cam.look_at_from_position(_cam.position, Vector3(0, 0.55, 0))
+	if d.get("file", "") == "Yeti.gltf": _cam.look_at_from_position(Vector3(0, 1.9, 8.2) * s, Vector3(0, 1.35, 0) * s)
+	elif d.get("file", "") == "Bull.gltf": _cam.look_at_from_position(Vector3(0, 1.8, 7.0), Vector3(0, 0.9, 0))
+	elif d.has("file"): _cam.position = Vector3(0, 0.95, 4.2); _cam.look_at_from_position(_cam.position, Vector3(0, 0.55, 0))
 	else: _cam.look_at_from_position(Vector3(0, 1.25, 4.6) * s, Vector3(0, 0.95, 0) * s)
 
 func _process(dt: float) -> void:

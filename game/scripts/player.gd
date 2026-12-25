@@ -29,17 +29,12 @@ func setup(w: World) -> void:
 	hero = make_hero(); vis.add_child(hero)
 	var md := RiderPose.new(); md.name = "Rider"; md.active = false
 	hero.get_node("Skeleton3D").add_child(md)
-	horse = Art.animal({file = "horse.glb"}); w.add_child(horse)
-	for m in Art.meshes(horse):
-		for i in m.mesh.get_surface_count():
-			var mt: Material = m.get_active_material(i)
-			if mt.resource_name == "horse_coat":
-				mt = mt.duplicate(); mt.albedo_texture = load("res://assets/animals/horse_coat.jpg"); m.set_surface_override_material(i, mt)
-	_saddle()
-	if world.land != "home":
+	horse = make_horse(); w.add_child(horse)
+	if true:
 		# ліхтарик на поясі: тепле світло навколо Ярини вночі й під землею
 		var l := OmniLight3D.new(); l.light_color = Color(1.0, 0.8, 0.55); l.light_energy = 1.5; l.omni_range = 8.0; l.position = Vector3(0.7, 2.1, 1.3); vis.add_child(l); l.rotation = Vector3.ZERO
 		var k := OmniLight3D.new(); k.light_color = Color(0.7, 0.8, 1.0); k.light_energy = 0.9; k.omni_range = 5.0; k.position = Vector3(-0.8, 2.3, -1.6); vis.add_child(k)
+		_lamps = [[l, 1.5], [k, 0.9]]
 	cam = Camera3D.new(); cam.fov = 62; cam.far = 420; cam.near = 0.15
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	w.add_child(cam)
@@ -71,17 +66,52 @@ static func make_hero(extra := {}) -> Node3D:
 			for m in Art.meshes(o): Art.tint(m, w[1])
 	return n
 
+## Ярина в бою: зброя в руці.
+static func battle_hero() -> Node3D:
+	if not G.s.eq.has("weapon"): return make_hero({right = ["Sword_Bronze", Db.HAND, Db.G90, 0.7]})
+	var w: Array = Db.items[G.s.eq.weapon].look
+	var n := make_hero({right = [w[0], Db.HAND, Vector3(0, -90, 0) if "Axe" in w[0] else Db.G90, w[2]]})
+	if w[1] != Color.WHITE:
+		for b in n.get_node("Skeleton3D").get_children():
+			if b is BoneAttachment3D:
+				for m in Art.meshes(b): Art.tint(m, w[1])
+	return n
+
+var _lamps := []
+func lamp(d: float) -> void:
+	for q in _lamps: q[0].light_energy = q[1] * d; q[0].visible = d > 0.02
+
 func redress() -> void:
 	var par := hero.get_parent(); var tr := hero.transform; hero.queue_free()
 	hero = make_hero(); par.add_child(hero); hero.transform = tr
 	var md := RiderPose.new(); md.name = "Rider"; md.active = mounted; hero.get_node("Skeleton3D").add_child(md)
 	_anim = ""; _play("Driving" if mounted else "Idle")
+	_tack(horse)
 
-func _saddle() -> void:
-	var bx := BoxMesh.new(); bx.size = Vector3(0.44, 0.07, 0.5); bx.material = Art.mat(Color(0.28, 0.13, 0.08))
-	var cl := BoxMesh.new(); cl.size = Vector3(0.56, 0.03, 0.62); cl.material = Art.mat(Color(0.5, 0.12, 0.1))
-	for q in [[cl, 1.5], [bx, 1.54]]:
-		var m := MeshInstance3D.new(); m.mesh = q[0]; m.position = Vector3(0, q[1] - 0.03, 0.16); horse.add_child(m)
+static func make_horse() -> Node3D:
+	var h := Art.animal({file = "horse.glb"})
+	for m in Art.meshes(h):
+		for i in m.mesh.get_surface_count():
+			var mt: Material = m.get_active_material(i)
+			if mt.resource_name == "horse_coat":
+				mt = mt.duplicate(); mt.albedo_texture = load("res://assets/animals/horse_coat.jpg"); m.set_surface_override_material(i, mt)
+	_tack(h); return h
+
+## Сідло, попона, підкови: видно те, що вдягнено на коня.
+static func _tack(h: Node3D) -> void:
+	var old := h.get_node_or_null("Tack")
+	if old: h.remove_child(old); old.free()
+	var root := Node3D.new(); root.name = "Tack"; h.add_child(root); var eq: Dictionary = G.s.eq; var list := []
+	if eq.has("h_cloth"):
+		var c: Color = Db.items[eq.h_cloth].col
+		for q in [[Vector3(0.66, 0.03, 1.15), Vector3(0, 1.46, 0.1)], [Vector3(0.03, 0.5, 1.15), Vector3(0.335, 1.22, 0.1)], [Vector3(0.03, 0.5, 1.15), Vector3(-0.335, 1.22, 0.1)]]: list.append([q[0], q[1], Art.mat(c)])
+		for x in [0.342, -0.342]: list.append([Vector3(0.03, 0.05, 1.17), Vector3(x, 0.99, 0.1), Art.mat(Color(0.85, 0.65, 0.3), 0.4, 0.6)])
+	if eq.has("h_saddle"):
+		var c: Color = Db.items[eq.h_saddle].col
+		list.append([Vector3(0.56, 0.03, 0.62), Vector3(0, 1.485, 0.16), Art.mat(Color(0.5, 0.12, 0.1))]); list.append([Vector3(0.44, 0.07, 0.5), Vector3(0, 1.52, 0.16), Art.mat(c)])
+		for z in [-0.08, 0.42]: list.append([Vector3(0.36, 0.12, 0.06), Vector3(0, 1.58, z), Art.mat(c.lightened(0.12))])
+	for q in list:
+		var b := BoxMesh.new(); b.size = q[0]; b.material = q[2]; var m := MeshInstance3D.new(); m.mesh = b; m.position = q[1]; root.add_child(m)
 
 func snap() -> void:
 	reset_physics_interpolation()
@@ -140,7 +170,7 @@ func _physics_process(dt: float) -> void:
 	var iv := Input.get_vector("left", "right", "fwd", "back", 0.2)
 	var dir := Vector3(iv.x, 0, iv.y).rotated(Vector3.UP, yaw)
 	var run := Input.is_action_pressed("sprint")
-	var top := (13.0 if run else 7.0) if mounted else (7.2 if run else 4.4)
+	var top := (13.0 if run else 7.0) * (1.0 + G.stat("ride") / 100.0) if mounted else (7.2 if run else 4.4)
 	var want := dir * top
 	var hv := Vector3(velocity.x, 0, velocity.z).move_toward(want, dt * (14.0 if mounted else 26.0))
 	# глибока вода

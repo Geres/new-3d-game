@@ -11,7 +11,9 @@ var mat: ShaderMaterial
 
 # [x, z, радіус, спад, висота]
 var kind := "home"
-const FLATS := [[-30.0, 22.0, 25.0, 16.0, 3.4], [0.0, 84.0, 9.0, 12.0, 4.0], [56.0, 46.0, 17.0, 15.0, 4.2], [-22.0, -84.0, 24.0, 24.0, 9.5], [18.0, -43.0, 13.0, 12.0, 2.0], [-86.0, -4.0, 8.0, 12.0, 6.0], [-64.0, 60.0, 17.0, 14.0, 4.4]]
+const FLATS := [[-30.0, 22.0, 25.0, 16.0, 3.4], [0.0, 84.0, 9.0, 12.0, 4.0], [56.0, 46.0, 17.0, 15.0, 4.2], [-22.0, -84.0, 24.0, 24.0, 9.5], [18.0, -43.0, 13.0, 12.0, 2.0], [-86.0, -4.0, 8.0, 12.0, 6.0], [-64.0, 60.0, 17.0, 14.0, 4.4], [50.0, 8.0, 13.0, 11.0, 4.0], [-66.0, -78.0, 13.0, 12.0, 6.5], [30.0, 66.0, 7.0, 8.0, 4.2]]
+const SNOW_FLATS := [[0.0, 94.0, 12.0, 12.0, 4.0], [-28.0, 60.0, 21.0, 14.0, 4.5], [36.0, 62.0, 8.0, 9.0, 5.0], [0.0, 28.0, 17.0, 10.0, 5.5], [-60.0, -4.0, 20.0, 12.0, 2.5], [58.0, -4.0, 17.0, 10.0, 8.0], [0.0, -28.0, 18.0, 10.0, 7.0], [0.0, -60.0, 24.0, 12.0, 8.0], [0.0, -92.0, 22.0, 9.0, 10.2]]
+const SNOW_ROADS := [[[0, 96], [-4, 76], [-14, 62], [-8, 46], [0, 28], [0, 4], [0, -14], [0, -44], [0, -90]], [[-14, 62], [10, 66], [34, 62]], [[0, 8], [-18, 2], [-42, -4]], [[0, 8], [22, 4], [44, -4]]]
 const ROADS := [[[2, 88], [-3, 66], [-8, 48], [-22, 32], [-18, 14], [2, -2], [18, -10], [18, -31], [8, -52], [-14, -64], [-22, -80]], [[-8, 48], [16, 54], [38, 48], [54, 46]], [[-22, 32], [-36, 24], [-48, 18]]]
 const RIVER := [[-140, -66], [-92, -44], [-46, -30], [-6, -25], [18, -21], [46, -14], [86, -20], [140, -36]]
 
@@ -81,11 +83,23 @@ const CITY_STEPS := [[-12.0, 2.1, [[0.0, 5.0], [12.5, 1.9], [-27.0, 3.0]]], [-38
 func _alt() -> void:
 	_n1.seed = 19; _n1.frequency = 0.014; _n2.seed = 5; _n2.frequency = 0.07
 	hm.resize(N * N); road.resize(N * N); riv.resize(N * N); riv.fill(99.0); road.fill(99.0)
+	if kind == "snow": road = _dist(SNOW_ROADS, 12); _n1.frequency = 0.012; _n1.fractal_octaves = 4
 	for z in N:
 		for x in N:
 			var wx := float(x - H); var wz := float(z - H); var i := z * N + x; var h := 0.0
 			var fine := _n2.get_noise_2d(wx, wz)
-			if kind == "city":
+			if kind == "snow":
+				h = 6.0 + _n1.get_noise_2d(wx, wz) * 13.0 + fine * 1.0
+				h = maxf(h, 1.8 + fine * 0.4)
+				var de := maxf(absf(wx), absf(wz)) + _n1.get_noise_2d(wx * 2.0, wz * 2.0) * 8.0
+				h += ss(100, 124, de) * 34.0 * (1.0 + fine)
+				if absf(wx) > 24.0 and wz < -40.0: h += ss(24, 40, absf(wx)) * 9.0
+				for f in SNOW_FLATS: h = lerpf(h, f[4] + fine * 0.22, ss(f[2] + f[3], f[2] * 0.85, Vector2(wx - f[0], wz - f[1]).length()))
+				# підйом на тронну терасу
+				if absf(wx) < 24.0 and wz < -70.0: h = lerpf(8.0, 10.2, ss(-74.0, -80.0, wz)) + fine * 0.1 if wz > -106.0 else h
+				h = lerpf(h, h - 0.12, ss(2.6, 0.8, road[i]))
+				riv[i] = Vector2(wx + 60.0, wz + 4.0).length() - 9.0 + fine * 2.0
+			elif kind == "city":
 				h = 3.0 + fine * 0.12
 				for s in CITY_STEPS:
 					var w := 0.0
@@ -139,7 +153,8 @@ func _mesh() -> void:
 	var fn := FastNoiseLite.new(); fn.frequency = 0.02; fn.fractal_octaves = 5
 	nt.noise = fn
 	mat.set_shader_parameter("noise", nt)
-	mat.set_shader_parameter("paved", 0.0 if kind == "home" else 1.0)
+	mat.set_shader_parameter("paved", 1.0 if kind in ["city", "crypt"] else 0.0)
+	mat.set_shader_parameter("snow", 1.0 if kind == "snow" else 0.0)
 	var C := 32
 	for cz in 8:
 		for cx in 8:

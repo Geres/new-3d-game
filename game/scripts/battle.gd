@@ -9,7 +9,7 @@ const R := 1.42
 const FORM := [Vector2(0, 0.62), Vector2(-0.62, 0.12), Vector2(0.62, 0.12), Vector2(-0.34, -0.55), Vector2(0.38, -0.55)]
 
 class Stack:
-	var id: String; var u: Dictionary; var side: int; var n: int; var n0: int; var top: int; var slot := 0; var cd := 0; var sweep := false; var spears := false; var weak := 0; var slow := false
+	var id: String; var u: Dictionary; var side: int; var n: int; var n0: int; var top: int; var slot := 0; var cd := 0; var sweep := false; var spears := false; var weak := 0; var rage := 0; var slow := false
 	var cell: int; var node: Node3D; var figs: Array = []; var shots := 0; var ap := 0
 	var retal := true; var waited := false; var guard := false; var stone := 0; var stone_t := 0; var face := 0.0; var flash := 0.0
 	func total() -> int: return (n - 1) * int(u.hp) + top if n > 0 else 0
@@ -47,6 +47,7 @@ var c_dist := 27.5
 var c_pan := Vector3.ZERO
 var c_pos := Vector3.ZERO
 var hero: Node3D
+var hs: Stack               # Ярина як боєць
 var hud: BattleHud
 var _rep := 0.0
 var _mouse_pt := Vector3.ZERO
@@ -54,24 +55,21 @@ var _hidden := []
 var stats := {dealt = 0}
 
 func start(world: World, bid: String, root: Control, m: Main) -> void:
-	w = world; id = bid; main = m; site = w.sites[bid]; mana = G.stat("mana_max")
+	w = world; id = bid; main = m; site = w.sites[bid]; mana = G.stat("mana_max") if m.siege_mana < 0 else m.siege_mana
 	drill = Db.battles[id].get("drill", false)
-	if not drill and G.s.herbs > 0:
+	if not drill and G.s.herbs > 0 and m.siege_mana < 0:
 		mana += mini(12, G.s.herbs * 3); G.s.herbs = 0
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_grid()
 	for g in w.grass_root.get_children():
 		if g.visible and Vector2(g.position.x - site.pos.x, g.position.z - site.pos.z).length() < 25.0:
 			g.visible = false; _hidden.append(g)
-	_place(Db.battles[id].army if drill else G.s.army, 0); _place(Db.battles[id].enemies, 1)
-	hero = Player.make_hero(); add_child(hero)
-	var hp := local(0.0, 15.2); hp.y = maxf(hp.y, 1.5 if id == "bridge" else -9.0)
-	hero.position = hp; hero.rotation.y = site.yaw + PI; Art.play(hero, "Idle_FoldArms", 0.0)
+	_place([["hero", 1]] + (Db.battles[id].army if drill else G.s.army), 0); _place(Db.battles[id].enemies, 1)
 	mesh = ImmediateMesh.new(); var mi := MeshInstance3D.new(); mi.mesh = mesh; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mt := StandardMaterial3D.new(); mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; mt.vertex_color_use_as_albedo = true; mt.vertex_color_is_srgb = true; mt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mt.cull_mode = BaseMaterial3D.CULL_DISABLED; mt.render_priority = 1
 	mi.material_override = mt; add_child(mi)
 	cam = Camera3D.new(); cam.fov = 50; cam.far = 420; add_child(cam); cam.current = true
-	if w.land != "home":
+	if w.dark() > 0.4:
 		# уночі поле бою трохи підсвічене, щоб загони було добре видно
 		var fl := DirectionalLight3D.new(); fl.rotation_degrees = Vector3(-50, rad_to_deg(site.yaw) + 20, 0); fl.light_color = Color(0.85, 0.88, 1.0); fl.light_energy = 0.7; add_child(fl)
 	c_pos = site.pos; _camera(1.0)
@@ -101,8 +99,8 @@ func _grid() -> void:
 			var p := local(lx, lz)
 			var inb := false
 			for el in d.shape:
-				if pow((c + (0.25 if r & 1 else -0.25) - el[0]) / el[2], 2.0) + pow((r - el[1]) / el[3], 2.0) <= 1.0: inb = true
-			if p.y < Terrain.WATER + 0.3 or w.t.normal(p.x, p.z).y < 0.8: inb = false
+				if pow((c + (0.25 if r & 1 else -0.25) - el[0]) / (el[2] + 0.6), 2.0) + pow((r - el[1]) / (el[3] + 0.5), 2.0) <= 1.0: inb = true
+			if (w.land == "home" and p.y < Terrain.WATER + 0.3) or w.t.normal(p.x, p.z).y < 0.8: inb = false
 			for q in w.blockers:
 				if Vector2(q[0] - p.x, q[1] - p.z).length() < q[2] + 0.75: inb = false
 			var rings := []
@@ -133,6 +131,12 @@ func _obstacle(kind: String, p: Vector3) -> void:
 	if id.begins_with("c_"): tone = Color(0.55, 0.6, 0.72)
 	var ry := rng.randf() * 360.0; var parts := []; var dy := 0.0
 	match kind:
+		"ice":
+			var im := Art.mat(Color(0.5, 0.78, 0.95, 0.88), 0.08, 0.0, 0.06); im.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; im.rim_enabled = true
+			for q in 5:
+				var pm := PrismMesh.new(); pm.size = Vector3(0.5, rng.randf_range(0.9, 2.3), 0.45); pm.material = im
+				var mi := MeshInstance3D.new(); mi.mesh = pm; mi.position = p + Vector3(rng.randf_range(-0.6, 0.6), pm.size.y * 0.42, rng.randf_range(-0.6, 0.6)); mi.rotation = Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3)); add_child(mi)
+			return
 		"rock": parts = [["nature/Rock_Medium_%d" % rng.randi_range(1, 3), Art.xf(0, -0.2, 0, ry, 0.72)], ["nature/Rock_Medium_1", Art.xf(0.7, -0.15, 0.5, ry * 2, 0.3)]]
 		"crate": parts = [["village/Prop_Crate", Art.xf(-0.4, 0, 0, 20)], ["village/Prop_Crate", Art.xf(0.55, 0, 0.35, 50, 0.75)], ["props/Barrel", Art.xf(0.3, 0, -0.7)]]
 		"barrel": parts = [["props/Barrel", Art.xf(-0.4, 0, 0.2)], ["props/Barrel", Art.xf(0.4, 0, 0.35)], ["props/Barrel", Art.xf(0.1, 0, -0.45)]]
@@ -218,10 +222,12 @@ func _place(list: Array, side: int) -> void:
 	var n := list.size()
 	var used := {}
 	for k in n:
-		var s := Stack.new(); s.id = list[k][0]; s.u = Db.units[s.id]; s.side = side; s.n = list[k][1]; s.n0 = s.n; s.slot = k; s.top = s.u.hp; s.shots = s.u.get("shots", 0)
+		var s := Stack.new(); s.id = list[k][0]; s.u = Db.units[s.id]; s.side = side; s.n = list[k][1]; s.n0 = s.n; s.slot = k - 1 if side == 0 else k; s.top = s.u.hp; s.shots = s.u.get("shots", 0)
 		var c := roundi(1.5 + (k + 0.5) * (COLS - 3) / float(n) - 0.5)
 		var shooter: bool = s.u.has("shots")
-		var row := (ROWS - 1 if shooter else ROWS - 3) if side == 0 else (0 if shooter else 2)
+		if side == 0:
+			c = 6 if k == 0 else roundi(1.5 + (k - 0.5) * (COLS - 3) / float(maxi(n - 1, 1)) - 0.5)
+		var row := (ROWS - 1 if shooter else ROWS - (2 if k == 0 else 3)) if side == 0 else (0 if shooter else 2)
 		var best := -1; var bd := 999.0
 		for i in cells.size():
 			if not cells[i].ok or used.has(i): continue
@@ -234,12 +240,17 @@ func _place(list: Array, side: int) -> void:
 		var f := figs_for(s, s.n)
 		for i in f:
 			var g := w.figure(s.id, i); s.node.add_child(g)
-			var o: Vector2 = FORM[i] if f > 1 else Vector2.ZERO
+			var o: Vector2 = spot_of(s, i, f)
 			g.position = Vector3(o.x, 0, o.y) * (1.0 if not s.u.get("beast", false) else 1.1)
 			g.scale *= 0.95
 			Art.play(g, s.u.idle, 0.0); Art.player_of(g).seek(randf() * 1.5); s.figs.append(g)
 		stacks.append(s)
+		if s.id == "hero": hs = s; hero = s.figs[0]
 	_ground()
+
+func spot_of(s: Stack, i: int, f: int) -> Vector2:
+	if f <= 1: return Vector2.ZERO
+	return FORM[i + 1] * 1.05 if s.u.has("big") else FORM[i]
 
 func _ground() -> void:
 	for s in stacks:
@@ -273,7 +284,7 @@ func _run() -> void:
 		queue = stacks.filter(func(s): return s.n > 0)
 		queue.sort_custom(func(a, b): return a.u.init > b.u.init if a.u.init != b.u.init else a.side < b.side)
 		for s in queue:
-			s.retal = true; s.waited = false; s.weak = 0
+			s.retal = true; s.waited = false; s.weak = 0; s.rage = 0
 			s.cd = maxi(0, s.cd - 1)
 			if s.u.get("regen", 0) > 0 and round_n > 1 and s.total() < s.n0 * int(s.u.hp): restore(s, s.u.regen)
 			if s.stone_t > 0:
@@ -295,8 +306,9 @@ func _run() -> void:
 	await wait(1.1)
 	if not is_inside_tree(): return
 	var left := {}
-	for s in alive(0): left[s.slot] = s.n
-	finished.emit({win = alive(1).is_empty(), left = left, rounds = round_n})
+	for s in alive(0):
+		if s.slot >= 0: left[s.slot] = s.n
+	finished.emit({win = alive(1).is_empty(), left = left, rounds = round_n, hero = hs.n > 0, mana = mana})
 
 func _check_end() -> void:
 	if alive(0).is_empty() or alive(1).is_empty(): over = true
@@ -444,6 +456,10 @@ func use_abil(s: Stack, t: Stack) -> void:
 			for i in near(s.cell):
 				var q := at(i)
 				if q and q.side != s.side: q.slow = true; q.weak = maxi(q.weak, 20); hud.pop(q, "Засліплено", Color(1, 0.95, 0.6))
+		"rally":
+			Snd.play("horn", 0.5); burst(s.node.position + Vector3(0, 1.4, 0), Color(1, 0.8, 0.35), 34, 0.13, 4.5)
+			for q in alive(s.side):
+				if dist(q.cell, s.cell) <= 4: q.rage = 25; hud.pop(q, "Шкода +25%", Color(1, 0.8, 0.4))
 		"howl":
 			Snd.play("horn", 0.4, 2.2); burst(s.node.position + Vector3(0, 1, 0), Color(0.8, 0.85, 1.0), 26, 0.12, 4.0)
 			for q in alive(1 - s.side):
@@ -480,7 +496,7 @@ func restore(t: Stack, p: int) -> void:
 	t.n = ceili(nt / float(t.u.hp)); t.top = nt - (t.n - 1) * int(t.u.hp)
 	var want := figs_for(t, t.n)
 	while t.figs.size() < want:
-		var i := t.figs.size(); var g := w.figure(t.id, i); t.node.add_child(g); g.scale *= 0.95; g.position = Vector3(FORM[i].x, 0, FORM[i].y); Art.play(g, t.u.idle); t.figs.append(g)
+		var i := t.figs.size(); var g := w.figure(t.id, i); t.node.add_child(g); g.scale *= 0.95; var o := spot_of(t, i, want); g.position = Vector3(o.x, 0, o.y); Art.play(g, t.u.idle); t.figs.append(g)
 	hud.pop(t, "+%d" % gain + ("   повернулося %d" % (t.n - was) if t.n > was else ""), Color(0.7, 1, 0.55))
 
 func high(a: Stack, d: Stack) -> bool: return cells[a.cell].pos.y - cells[d.cell].pos.y > 0.9
@@ -515,12 +531,13 @@ func damage(a: Stack, d: Stack, ranged: bool, back := false, cell := -1) -> Arra
 	if a.id == "militia" and a.n >= 6: m *= 1.2
 	if a.u.get("boss", false) and a.total() < a.u.hp * 0.5: m *= 1.3
 	if ranged:
-		if d.id in ["swords", "ash_knights", "fog_guards"] and not a.u.get("magic", false): m *= 0.65
+		if d.id in ["swords", "ash_knights", "fog_guards", "frost_guards"] and not a.u.get("magic", false): m *= 0.65
 		if dist(a.cell, d.cell) > int(a.u.get("range", 9)): m *= 0.5
 		if high(a, d): m *= 1.2
 	elif a.u.has("shots"): m *= 0.5
 	if ranged and d.u.get("ghost", false): m *= 0.75
 	if ranged and cover(a, d): m *= 0.7
+	if a.rage > 0: m *= 1.0 + a.rage / 100.0
 	if a.weak > 0: m *= 1.0 - a.weak / 100.0
 	if a.side == 0:
 		if not ranged and G.has("p2"): m *= 1.12
@@ -553,15 +570,17 @@ func hurt(d: Stack, x: int, src := Vector3.ZERO) -> void:
 		d.node.remove_child(g); add_child(g); g.global_transform = gp
 		Art.play(g, "Death" if d.u.get("beast", false) else "Death01", 0.1, randf_range(0.9, 1.15))
 		var tw := g.create_tween(); tw.tween_interval(2.6); tw.tween_property(g, "position:y", g.position.y - 0.8, 1.4); tw.tween_callback(g.queue_free)
+	if d == hs and d.n <= 0: mode = ""; hud.pop(d, "Ярину поранено!", Color(1, 0.8, 0.4)); G.toast.emit("Ярину поранено. Військо б'ється далі, але заклять до кінця бою не буде")
 	if k > 0: Snd.play("fall", 0.6)
-	for g in d.figs: Art.play(g, "Idle_HitReact1" if d.u.get("beast", false) else "Hit_Chest", 0.05)
+	for g in d.figs: Art.play(g, d.u.get("react", "Idle_HitReact1") if d.u.get("beast", false) else "Hit_Chest", 0.05)
 	hud.refresh()
 	_settle(d)
 
 ## Скільки постатей показувати: одна на двох воїнів, звірів до трьох.
 func figs_for(d: Stack, n: int) -> int:
 	if n <= 0: return 0
-	if d.u.get("boss", false): return 1
+	if d.u.get("boss", false) or d.u.get("hero", false): return 1
+	if d.u.has("big"): return mini(2, n)
 	return mini(3 if d.u.get("beast", false) else 5, ceili(n / 2.0))
 
 func _settle(d: Stack) -> void:
@@ -685,19 +704,22 @@ func spell_power(s: String) -> int:
 
 func spell_cost(s: String) -> int: return Db.spells[s].cost[G.s.spells[s] - 1] - (1 if G.has("m3") else 0)
 
+## Закляття читає лише Ярина, доки стоїть на ногах, і лише у свій хід.
+func hero_turn() -> bool: return cur == hs and hs.n > 0
 func casts_left() -> bool: return casts < (2 if G.has("m4") else 1)
-func can_cast(s: String) -> bool: return casts < (2 if G.has("m4") else 1) and mana >= spell_cost(s)
+func can_cast(s: String) -> bool: return hero_turn() and casts < (2 if G.has("m4") else 1) and mana >= spell_cost(s)
 
 func cast(s: String, t: Stack) -> void:
 	mana -= spell_cost(s); casts += 1; hud.refresh()
 	var sp: Dictionary = Db.spells[s]; var p := spell_power(s)
+	if t != hs: turn_to(hs, t.node.position)
 	Art.play(hero, "Spell_Simple_Shoot", 0.1); Snd.play("magic", 0.8)
-	hud.pop_at(hero.position + Vector3(0, 2.2, 0), sp.name, sp.col)
+	hud.pop_at(hs.node.position + Vector3(0, 2.2, 0), sp.name, sp.col)
 	await wait(0.45)
 	var c: Vector3 = t.node.position + Vector3(0, 0.9, 0)
 	match s:
 		"fire":
-			if fast <= 5.0: _missile(hero.position + Vector3(0, 1.6, 0), c, 0.6, true, false, sp.col, 0.24)
+			if fast <= 5.0: _missile(hs.node.position + Vector3(0, 1.6, 0), c, 0.6, true, false, sp.col, 0.24)
 			await wait(0.6)
 			Snd.play("fire", 1.0); burst(c, Color(1, 0.4, 0.08), 46, 0.24, 5.0, 0.9); _flash(c, sp.col)
 			hurt(t, int(p * (1.0 - t.stone / 100.0)))
@@ -708,7 +730,7 @@ func cast(s: String, t: Stack) -> void:
 			_flash(c, sp.col); burst(c, Color(0.5, 0.52, 0.4), 30, 0.14, 2.6, 0.9); t.stone = p; t.stone_t = 4
 			hud.pop(t, "Шкода -%d%%" % p, sp.col); Snd.play("fire", 0.5, 0.7)
 	await wait(0.8)
-	Art.play(hero, "Idle_FoldArms", 0.3)
+	if hs.n > 0: Art.play(hero, hs.u.idle, 0.3)
 	hud.refresh()
 
 func _flash(p: Vector3, c: Color) -> void:
@@ -730,9 +752,10 @@ func _ai() -> void:
 	busy = true
 	hud.hover(); _draw()
 	await wait(0.35)
-	if cur.side == 0 and casts == 0:
+	if cur == hs and abil_ready(cur) and round_n > 1: await use_abil(cur, cur)
+	if cur == hs and casts == 0:
 		var foe: Array = alive(1); foe.sort_custom(func(a, b): return a.total() > b.total())
-		var hurt_one: Array = alive(0).filter(func(s): return s.n0 * int(s.u.hp) - s.total() > spell_power("heal") * 0.9 and Db.units[s.id].cost > 30)
+		var hurt_one: Array = alive(0).filter(func(s): return s.n0 * int(s.u.hp) - s.total() > spell_power("heal") * 0.9 and (s == hs or Db.units[s.id].cost > 30))
 		if hurt_one.size() and can_cast("heal"): await cast("heal", hurt_one[0])
 		elif can_cast("fire"): await cast("fire", foe[0])
 		if alive(1).is_empty(): busy = false; return
@@ -781,6 +804,7 @@ func _ai() -> void:
 
 # ---------- малювання гексів ----------
 func _fill(i: int, c: Color) -> void:
+	if w.land == "snow": c = Color(c.r * 0.75, c.g * 0.75, c.b * 0.75, minf(1.0, c.a * 1.5))
 	var r: Array = cells[i].ring; var m: Vector3 = cells[i].pos + Vector3(0, 0.07, 0)
 	for k in 12:
 		var j := (k + 1) % 12
@@ -789,6 +813,7 @@ func _fill(i: int, c: Color) -> void:
 			mesh.surface_set_color(c); mesh.surface_add_vertex(v)
 
 func _edge(i: int, c: Color, inner := 1) -> void:
+	if w.land == "snow": c = Color(0.1, 0.2, 0.35, 0.3) if c.a < 0.12 and c.a > 0.0 else Color(c.r * 0.7, c.g * 0.7, c.b * 0.7, c.a)
 	var r: Array = cells[i].ring
 	for k in 12:
 		var j := (k + 1) % 12
@@ -853,7 +878,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e.is_action_pressed("b_ok"):
 		if e is InputEventMouseButton: _pick(e.position)
 		confirm()
-	elif e.is_action_pressed("b_book"): hud.open_book()
+	elif e.is_action_pressed("b_book"):
+		if hero_turn(): hud.open_book()
+		else: Snd.play("error", 0.4); hud.pop(cur, "Закляття читає Ярина у свій хід" if hs.n > 0 else "Ярину поранено: заклять немає", Color(0.8, 0.85, 1.0))
 	elif e.is_action_pressed("b_wait"): do_wait()
 	elif e.is_action_pressed("b_def"): do_guard()
 	elif e.is_action_pressed("b_abil"): do_abil()

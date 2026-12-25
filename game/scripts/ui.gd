@@ -104,7 +104,7 @@ static func card(id: String, n: int, s := 84, name_on := false) -> Control:
 	var p := PanelContainer.new(); p.add_theme_stylebox_override("panel", box(Color(0.12, 0.1, 0.1, 0.9), Color(Db.units[id].col, 0.9), 2, 6, 2)); p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	p.add_child(pic(id, s))
-	var l := label(str(n), 22, Color.WHITE, bold); outline(l, 8); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	var l := label("" if id == "hero" else str(n), 22, Color.WHITE, bold); outline(l, 8); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	p.add_child(l); v.add_child(p)
 	if name_on:
 		var q := label(Db.units[id].name, 17, DIM); q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; q.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; q.custom_minimum_size.x = s + 26; v.add_child(q)

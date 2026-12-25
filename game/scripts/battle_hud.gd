@@ -34,14 +34,14 @@ func setup(bt: Battle) -> void:
 
 func refresh() -> void:
 	_round.text = "Раунд %d" % b.round_n
-	_mana.text = "Мана %d/%d%s" % [b.mana, G.stat("mana_max"), "\nЗакляття використано" if not b.casts_left() else ""]
+	_mana.text = "Мана %d/%d%s" % [b.mana, G.stat("mana_max"), "\nПоранена" if b.hs == null or b.hs.n <= 0 else ("\nЗдоров'я %d/%d" % [b.hs.top, b.hs.u.hp])]
 	for c in _order.get_children(): c.queue_free()
 	var l: Array = []
 	if b.cur and b.cur.n > 0: l.append(b.cur)
 	for s in b.queue:
 		if s.n > 0: l.append(s)
-	for i in mini(l.size(), 10):
-		var c := UI.card(l[i].id, l[i].n, 54 if i == 0 else 40); c.size_flags_vertical = SIZE_SHRINK_CENTER
+	for i in mini(l.size(), 14):
+		var c := UI.card(l[i].id, l[i].n, 52 if i == 0 else 36); c.size_flags_vertical = SIZE_SHRINK_CENTER
 		if l[i].side == 1: c.modulate = Color(1, 0.82, 0.78)
 		_order.add_child(c)
 	if b.cur and b.cur.side == 0:
@@ -60,7 +60,7 @@ func hover() -> void:
 	_info.visible = s != null and s.n > 0
 	if not _info.visible: return
 	for c in _iv.get_children(): _iv.remove_child(c); c.queue_free()
-	_iv.add_child(UI.label("%s: %d" % [s.u.name, s.n], 25, UI.GOLD if s.side == 0 else Color(1, 0.55, 0.35), UI.head))
+	_iv.add_child(UI.label(s.u.name if s.n0 == 1 else "%s: %d" % [s.u.name, s.n], 25, UI.GOLD if s.side == 0 else Color(1, 0.55, 0.35), UI.head))
 	var A: int = s.u.atk + (G.stat("atk") if s.side == 0 else 0); var D: int = s.u.def + (G.stat("def") if s.side == 0 else 0)
 	_iv.add_child(UI.label("Здоров'я %d/%d   Атака %d   Захист %d" % [s.top, s.u.hp, A, D], 19))
 	_iv.add_child(UI.label("Шкода %d-%d   Хід %d%s" % [s.u.dmg[0], s.u.dmg[1], s.u.spd, "   Пострілів %d" % s.shots if s.u.has("shots") else ""], 19))
@@ -72,13 +72,14 @@ func hover() -> void:
 	if s.spears: ef.append("стіна списів")
 	if s.sweep: ef.append("готує замах")
 	if s.weak > 0: ef.append("налякані виттям")
+	if s.rage > 0: ef.append("натхнені наказом")
 	if s.slow: ef.append("приголомшені")
 	if s.stone > 0: ef.append("шкода -%d%%" % s.stone)
 	if not s.retal: ef.append("уже відповідав")
 	if ef.size(): _iv.add_child(UI.label("Стан: " + ", ".join(ef), 18, Color(0.7, 0.85, 1)))
 	_info.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT, PRESET_MODE_MINSIZE, 16)
 
-func pop(s: Battle.Stack, t: String, c: Color) -> void: pop_at(s.node.position + Vector3(0, 2.3 * s.u.looks[0].get("scale", 1.0) if not s.u.get("beast", false) else 1.7, 0), t, c)
+func pop(s: Battle.Stack, t: String, c: Color) -> void: pop_at(s.node.position + Vector3(0, 2.3 * s.u.looks[0].get("scale", 1.0) if not s.u.get("beast", false) else {"yetis": 3.4, "ice_giant": 5.4}.get(s.id, 1.7), 0), t, c)
 func pop_at(p: Vector3, t: String, c: Color) -> void: _pops.append([p, t, c, 0.0])
 
 func _process(dt: float) -> void:
@@ -99,7 +100,7 @@ func _draw() -> void:
 	var list := b.stacks.filter(func(s): return s.n > 0)
 	list.sort_custom(func(x, y): return b.cam.global_position.distance_squared_to(x.node.position) > b.cam.global_position.distance_squared_to(y.node.position))
 	for s in list:
-		var hh: float = 1.25 if s.u.get("beast", false) else 2.0 * s.u.looks[0].get("scale", 1.0)
+		var hh: float = {"yetis": 3.2, "ice_giant": 5.2, "bulls": 2.2}.get(s.id, 1.25) if s.u.get("beast", false) else 2.0 * s.u.looks[0].get("scale", 1.0)
 		var wp: Vector3 = s.node.position + Vector3(0, hh, 0)
 		if b.cam.is_position_behind(wp): continue
 		var p := b.cam.unproject_position(wp) * k
@@ -111,7 +112,8 @@ func _draw() -> void:
 		var fl := PackedVector2Array([p + Vector2(-w * 0.5, -33), p + Vector2(w * 0.5 + 6, -33), p + Vector2(w * 0.5 - 1, -20), p + Vector2(w * 0.5 + 6, -7), p + Vector2(-w * 0.5, -7)])
 		draw_colored_polygon(fl, col)
 		fl.append(fl[0]); draw_polyline(fl, UI.GOLD if s == b.cur else Color(0.05, 0.03, 0.03, 0.9), 2.5 if s == b.cur else 1.5, true)
-		_text(p + Vector2(-1, -12), str(s.n), 23, Color.WHITE)
+		if s == b.hs: draw_polyline(fl, UI.GOLD, 2.5, true)
+		_text(p + Vector2(-1, -12), str(s.n) if s.n0 > 1 else str(s.top), 23 if s.n0 > 1 or s.top < 100 else 20, Color.WHITE)
 		var hp: float = s.top / float(s.u.hp)
 		draw_rect(Rect2(p + Vector2(-w * 0.5, -4), Vector2(w, 4)), Color(0, 0, 0, 0.7)); draw_rect(Rect2(p + Vector2(-w * 0.5, -4), Vector2(w * hp, 4)), Color(0.5, 0.85, 0.35) if s.side == 0 else Color(0.95, 0.45, 0.2))
 		if s.guard or s.stone > 0: draw_circle(p + Vector2(w * 0.5 + 12, -20), 7, Color(0.6, 0.8, 1) if s.guard else Color(0.65, 0.75, 0.5))

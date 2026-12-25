@@ -8,8 +8,11 @@ func _init(sz := Vector2(330, 520)) -> void:
 	for q in [[Vector3(-30, 40, 0), Color(1, 0.88, 0.7), 1.8], [Vector3(-10, 200, 0), Color(0.5, 0.7, 1.0), 0.9]]:
 		var l := DirectionalLight3D.new(); l.rotation_degrees = q[0]; l.light_color = q[1]; l.light_energy = q[2]; vp.add_child(l)
 	_p = Node3D.new(); vp.add_child(_p); _p.rotation.y = 0.4
-	var c := Camera3D.new(); c.fov = 28; vp.add_child(c); c.look_at_from_position(Vector3(0, 1.15, 4.6), Vector3(0, 0.95, 0))
-func redress() -> void:
+	var c := Camera3D.new(); c.fov = 28; vp.add_child(c, true); c.look_at_from_position(Vector3(0, 1.15, 4.6), Vector3(0, 0.95, 0))
+func redress(horse := false) -> void:
 	for x in _p.get_children(): _p.remove_child(x); x.queue_free()
-	var h := Player.make_hero(); _p.add_child(h); Art.play(h, "Idle", 0.0)
+	var h := Player.make_horse() if horse else Player.make_hero(); _p.add_child(h); Art.play(h, "Idle", 0.0)
+	var c: Camera3D = _p.get_parent().find_children("*", "Camera3D", false, false)[0]
+	if horse: c.look_at_from_position(Vector3(0, 1.9, 8.6), Vector3(0, 1.1, 0))
+	else: c.look_at_from_position(Vector3(0, 1.15, 5.0), Vector3(0, 0.95, 0))
 func _process(dt: float) -> void: _p.rotation.y += dt * 0.5

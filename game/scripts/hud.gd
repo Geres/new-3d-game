@@ -7,6 +7,7 @@ var _q1: Label
 var _q2: Label
 var _stats: Label
 var _lead: Label
+var _clock: Label
 var _prompt: HBoxContainer
 var _hints: HBoxContainer
 var _toasts: VBoxContainer
@@ -25,6 +26,7 @@ func setup(w: World, p: Player) -> void:
 	var st := UI.vb(0); st.position = Vector2(20, 16); st.mouse_filter = MOUSE_FILTER_IGNORE; add_child(st)
 	_stats = UI.label("", 22, UI.GOLD, UI.bold); UI.outline(_stats); st.add_child(_stats)
 	_lead = UI.label("", 19); UI.outline(_lead); st.add_child(_lead)
+	_clock = UI.label("", 18, UI.DIM); UI.outline(_clock); st.add_child(_clock)
 	var bot := UI.vb(8); bot.alignment = BoxContainer.ALIGNMENT_END; bot.mouse_filter = MOUSE_FILTER_IGNORE; add_child(bot)
 	_army = UI.hb(8); _army.alignment = BoxContainer.ALIGNMENT_CENTER; _army.mouse_filter = MOUSE_FILTER_IGNORE; bot.add_child(_army)
 	_hints = UI.hb(26); _hints.alignment = BoxContainer.ALIGNMENT_CENTER; _hints.mouse_filter = MOUSE_FILTER_IGNORE; bot.add_child(_hints)
@@ -40,7 +42,8 @@ func setup(w: World, p: Player) -> void:
 
 func refresh() -> void:
 	for c in _army.get_children(): c.queue_free()
-	for a in G.s.army: _army.add_child(UI.card(a[0], a[1], 68))
+	_army.add_child(UI.card("hero", G.s.level, 68))
+	for a in G.s.army: _army.add_child(UI.card(a[0], a[1], 68 if G.s.army.size() < 8 else 58))
 	var q := G.quest(); _q1.text = q[0]; _q2.text = q[1]
 	_stats.text = "%d золота" % G.s.gold
 	_lead.text = "Рівень %d     Лідерство %d на загін%s" % [G.s.level, G.stat("lead"), "     Є очко талантів!" if G.s.points > 0 else ""]
@@ -57,6 +60,7 @@ func toast(t: String) -> void:
 
 func _process(_d: float) -> void:
 	if visible and player:
+		_clock.text = "" if not world.cycle else "День %d, %02d:%02d%s" % [G.s.day, int(G.s.clock * 24.0), int(fmod(G.s.clock * 1440.0, 60.0) / 10.0) * 10, ", ніч" if G.night() else ""]
 		_compass.queue_redraw(); (_horse_hint.get_parent() as Control).visible = world.riding
 		_horse_hint.text = "Спішитися" if player.mounted else "Осідлати коня"
 

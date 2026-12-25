@@ -3,7 +3,7 @@ class_name City extends World
 const TONE := Color(0.5, 0.55, 0.68)
 
 func _init() -> void:
-	land = "city"; title = "Місто Сутінь"; town = ["Нижнє місто", 0.0, 30.0]; music = "dark"; stone_base = 100; pref = "c"
+	land = "city"; title = "Місто Сутінь"; town = ["Нижнє місто", 0.0, 30.0]; music = "dark"; cycle = false; stone_base = 100; pref = "c"
 	sites_def = {"c_gate": [0.0, 45.0, 0.0], "c_stairs": [0.0, -14.0, 0.0], "c_lady": [0.0, -59.0, 0.0]}
 	stones_def = [[-7.0, 68.0, "Табір ліхтарника"], [9.0, 27.0, "Перехрестя"], [-8.5, -26.0, "Середня тераса"]]
 	finds_def = [["note", -7.0, 60.5], ["note", 25.0, 28.5], ["note", -30.0, -24.0], ["note", 11.0, -47.0], ["page", -34.0, 29.0], ["page", 33.0, -22.0], ["page", -13.0, -72.0],
@@ -20,6 +20,7 @@ func build(step: Callable) -> void:
 	_trees(); _dress()
 	await step.call(0.8, "Буджу тіні")
 	_people(); _stones(); _finds()
+	_boxes()
 	for id in sites_def: _site(id)
 	await step.call(0.95, "Сідлаю коня")
 
@@ -31,6 +32,7 @@ func marks() -> Array:
 	match int(G.s.city):
 		0, 1, 5: return [Vector3(-3.5, 0, 71)]
 		3: return [Vector3(31, 0, -32)]
+		6: return [Vector3(10, 0, -74)]
 	return []
 
 func _light() -> void:
@@ -166,6 +168,8 @@ func _people() -> void:
 	if not dawn():
 		for g in [[-9, 24.5, 100, "Idle"], [10.5, 26, 250, "Idle_Talking"], [-20, 27, 20, "Idle_No"], [24, 26, 200, "Idle"], [-12, -26, 90, "Idle_FoldArms"], [13, -24, 260, "Idle"]]:
 			var n := Art.human({body = ["Male_Peasant", "Female_Peasant"][int(absf(g[0])) % 2], fog = true, hair = ["Hair_Long" if int(absf(g[0])) % 2 else "Hair_Buzzed"]}); n.position = Vector3(g[0], y(g[0], g[1]), g[1]); n.rotation_degrees.y = g[2]; add_child(n); Art.play(n, g[3], 0.0)
+	var ps := Vector3(10, y(10, -74), -74); var os := Art.portal(Color(0.75, 0.92, 1.0), 1.25); os.position = ps; add_child(os); os.get_node("Swirl").visible = G.s.city >= 6
+	uses.append({id = "gate", to = "snow", pos = ps, r = 3.0, label = "Увійти в портал: Білий Кряж"})
 	# портал додому та вхід у підземелля
 	var p := Vector3(3, y(3, 77), 77); var o := Art.portal(Color(0.4, 0.95, 0.55), 1.2); o.position = p; add_child(o)
 	uses.append({id = "gate", to = "home", pos = p, r = 3.0, label = "Увійти в портал: Вільшанське прикордоння"})
