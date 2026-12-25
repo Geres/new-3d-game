@@ -10,6 +10,7 @@ var _pops := []
 var _book: Control
 var _mode: Label
 var _hints: HBoxContainer
+var _ab: HBoxContainer
 
 func setup(bt: Battle) -> void:
 	b = bt
@@ -26,12 +27,14 @@ func setup(bt: Battle) -> void:
 	_info = PanelContainer.new(); _info.add_theme_stylebox_override("panel", UI.box(Color(0.06, 0.05, 0.05, 0.85), Color(0.52, 0.38, 0.2, 0.8), 1, 8, 12)); _info.mouse_filter = MOUSE_FILTER_IGNORE; add_child(_info)
 	_iv = UI.vb(2); _info.add_child(_iv); _info.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT, PRESET_MODE_MINSIZE, 16); _info.grow_vertical = GROW_DIRECTION_BEGIN; _info.visible = false
 	_hints = UI.hb(22); _hints.alignment = BoxContainer.ALIGNMENT_END; _hints.mouse_filter = MOUSE_FILTER_IGNORE; add_child(_hints)
-	for h in [["b_ok", "Дія"], ["b_book", "Закляття"], ["b_wait", "Чекати"], ["b_def", "Захист"]]: _hints.add_child(UI.hint(h[0], h[1], 19))
+	for h in [["b_ok", "Дія"], ["b_abil", "Уміння"], ["b_book", "Закляття"], ["b_wait", "Чекати"], ["b_def", "Захист"], ["b_info", "Огляд"]]:
+		var x := UI.hint(h[0], h[1], 18); _hints.add_child(x)
+		if h[0] == "b_abil": _ab = x
 	_hints.set_anchors_and_offsets_preset(PRESET_BOTTOM_RIGHT, PRESET_MODE_MINSIZE, 16); _hints.grow_horizontal = GROW_DIRECTION_BEGIN; _hints.grow_vertical = GROW_DIRECTION_BEGIN
 
 func refresh() -> void:
 	_round.text = "Раунд %d" % b.round_n
-	_mana.text = "Мана %d/%d%s" % [b.mana, G.s.mana_max, "\nЗакляття використано" if b.cast_done else ""]
+	_mana.text = "Мана %d/%d%s" % [b.mana, G.s.mana_max, "\nЗакляття використано" if not b.casts_left() else ""]
 	for c in _order.get_children(): c.queue_free()
 	var l: Array = []
 	if b.cur and b.cur.n > 0: l.append(b.cur)
@@ -41,12 +44,17 @@ func refresh() -> void:
 		var c := UI.card(l[i].id, l[i].n, 54 if i == 0 else 40); c.size_flags_vertical = SIZE_SHRINK_CENTER
 		if l[i].side == 1: c.modulate = Color(1, 0.82, 0.78)
 		_order.add_child(c)
+	if b.cur and b.cur.side == 0:
+		var a: Dictionary = b._abil(b.cur)
+		(_ab.get_meta("text") as Label).text = a.get("name", "Уміння") + ("" if b.cur.cd == 0 else " (%d)" % b.cur.cd)
+		_ab.modulate.a = 1.0 if b.abil_ready(b.cur) else 0.45
 	hover()
 
 func hover() -> void:
 	_mode.text = ""
 	if b.player_turn and not b.busy:
-		if b.mode != "": _mode.text = "%s: обери ціль" % Db.spells[b.mode].name; _mode.modulate = Db.spells[b.mode].col
+		if b.mode == "@": _mode.text = "%s: обери ціль" % b._abil(b.cur).name; _mode.modulate = UI.GOLD
+		elif b.mode != "": _mode.text = "%s: обери ціль" % Db.spells[b.mode].name; _mode.modulate = Db.spells[b.mode].col
 	var s: Battle.Stack = b.at(b.cursor) if b.cursor >= 0 else null
 	if s == null: s = b.cur
 	_info.visible = s != null and s.n > 0
@@ -57,9 +65,15 @@ func hover() -> void:
 	_iv.add_child(UI.label("Здоров'я %d/%d   Атака %d   Захист %d" % [s.top, s.u.hp, A, D], 19))
 	_iv.add_child(UI.label("Шкода %d-%d   Хід %d%s" % [s.u.dmg[0], s.u.dmg[1], s.u.spd, "   Пострілів %d" % s.shots if s.u.has("shots") else ""], 19))
 	_iv.add_child(UI.wrap("%s: %s" % [s.u.trait_name, s.u.trait_text], 330, 18, UI.DIM))
+	var ab: Dictionary = b._abil(s)
+	if not ab.is_empty(): _iv.add_child(UI.label("%s%s" % [ab.name, "" if ab.kind == "passive" else (": готово" if s.cd == 0 else ": через %d р." % s.cd)], 18, UI.GOLD if s.cd == 0 else UI.DIM, UI.bold))
 	var ef := []
 	if s.guard: ef.append("захист")
-	if s.stone > 0: ef.append("кам'яна шкіра")
+	if s.spears: ef.append("стіна списів")
+	if s.sweep: ef.append("готує замах")
+	if s.weak > 0: ef.append("налякані виттям")
+	if s.slow: ef.append("приголомшені")
+	if s.stone > 0: ef.append("шкода -%d%%" % s.stone)
 	if not s.retal: ef.append("уже відповідав")
 	if ef.size(): _iv.add_child(UI.label("Стан: " + ", ".join(ef), 18, Color(0.7, 0.85, 1)))
 	_info.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT, PRESET_MODE_MINSIZE, 16)
@@ -101,21 +115,11 @@ func _draw() -> void:
 		var hp: float = s.top / float(s.u.hp)
 		draw_rect(Rect2(p + Vector2(-w * 0.5, -4), Vector2(w, 4)), Color(0, 0, 0, 0.7)); draw_rect(Rect2(p + Vector2(-w * 0.5, -4), Vector2(w * hp, 4)), Color(0.5, 0.85, 0.35) if s.side == 0 else Color(0.95, 0.45, 0.2))
 		if s.guard or s.stone > 0: draw_circle(p + Vector2(w * 0.5 + 12, -20), 7, Color(0.6, 0.8, 1) if s.guard else Color(0.65, 0.75, 0.5))
-	# прогноз атаки
-	var it := b.intent()
-	if it in ["melee", "shoot", "cast"]:
-		var t := b.at(b.cursor); var tx := ""
-		if it == "cast":
-			var sp := b.spell_power(b.mode)
-			if b.mode == "fire": var x := int(sp * (1.0 - t.stone / 100.0)); tx = "Шкода %d, поляже %d" % [x, b.kills(t, x)]
-			elif b.mode == "heal": tx = "+%d здоров'я" % mini(sp, t.n0 * int(t.u.hp) - t.total())
-			else: tx = "Шкода -%d%%, 3 раунди" % sp
-		else:
-			var r := b.damage(b.cur, t, it == "shoot"); var k0 := b.kills(t, r[0]); var k1 := b.kills(t, r[1])
-			tx = "Шкода %d-%d, поляже %s" % [r[0], r[1], str(k0) if k0 == k1 else "%d-%d" % [k0, k1]]
-		var p := b.cam.unproject_position(t.node.position) * k + Vector2(0, 38)
-		_text(p, tx, 23, Color(1, 0.93, 0.8))
-		if it == "melee" and t.retal and b.cur.u.trait_name != "Наскок": _text(p + Vector2(0, 24), "Відповість ударом", 18, Color(1, 0.7, 0.5))
+	# прогноз
+	var fc := b.forecast()
+	if fc.size():
+		var p := b.cam.unproject_position(b.at(b.cursor).node.position) * k + Vector2(0, 38)
+		for i in fc.size(): _text(p + Vector2(0, i * 24), fc[i], 23 if i == 0 else 18, Color(1, 0.93, 0.8) if i == 0 else Color(1, 0.75, 0.5))
 	for q in _pops:
 		if b.cam.is_position_behind(q[0]): continue
 		var p := b.cam.unproject_position(q[0]) * k - Vector2(0, 44 + q[3] * 34)
@@ -132,7 +136,7 @@ func open_book() -> void:
 	var cc := CenterContainer.new(); cc.set_anchors_and_offsets_preset(PRESET_FULL_RECT); _book.add_child(cc)
 	var p := PanelContainer.new(); cc.add_child(p); var v := UI.vb(12); p.add_child(v)
 	var h := UI.hb(); v.add_child(h); h.add_child(UI.title("Книга заклять")); var m := UI.label("Мана %d/%d" % [b.mana, G.s.mana_max], 22, Color(0.6, 0.8, 1)); m.size_flags_horizontal = SIZE_EXPAND_FILL; m.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; h.add_child(m)
-	if b.cast_done: v.add_child(UI.label("Цього раунду закляття вже використано.", 20, Color(1, 0.7, 0.5)))
+	if not b.casts_left(): v.add_child(UI.label("Цього раунду закляття вже використано.", 20, Color(1, 0.7, 0.5)))
 	var row := UI.hb(14); v.add_child(row)
 	var first: Button = null
 	for s in Db.spells:
@@ -154,5 +158,5 @@ func open_book() -> void:
 ## Для геймпада: курсор одразу стає на перспективну ціль.
 func _snap_target() -> void:
 	if not Inp.pad: return
-	var l := b.alive(1 if Db.spells[b.mode].target == "enemy" else 0)
+	var l := b.stacks.filter(func(s): return s.n > 0 and b.abil_ok(b.cur, s)) if b.mode == "@" else b.alive(1 if Db.spells[b.mode].target == "enemy" else 0)
 	if l.size(): l.sort_custom(func(x, y): return x.total() > y.total()); b.cursor = l[0].cell

@@ -11,7 +11,11 @@ var body: StaticBody3D
 var grass_root: Node3D
 var chest: Node3D
 var blockers: Array = []      # [x, z, r] — перешкоди для гексів
-const SITES := {"farm": [56.0, 46.0, -90.0], "bridge": [18.0, -43.5, 0.0], "fort": [-22.0, -82.0, 0.0]}
+const SITES := {"farm": [56.0, 46.0, -90.0], "bridge": [18.0, -43.5, 0.0], "fort": [-22.0, -82.0, 0.0], "drill": [-64.0, 60.0, 0.0]}
+const STONES := [[-13.0, 47.0, "Роздоріжжя"], [24.5, -5.0, "Берег Вільші"], [-30.0, -56.0, "Стежка до застави"], [-77.0, 4.0, "Червоне дерево"]]
+var finds_total := 0
+var find_nodes := {}
+var _map: ImageTexture
 
 func build(step: Callable) -> void:
 	rng.seed = 77
@@ -26,7 +30,7 @@ func build(step: Callable) -> void:
 	_village(); _bridge(); _fort(); _farm(); _start()
 	await step.call(0.8, "Кличу людей")
 	_people()
-	_chest()
+	_chest(); _stones(); _finds()
 	for id in SITES: _site(id)
 	await step.call(0.95, "Сідлаю коня")
 
@@ -71,6 +75,9 @@ func _free_spot(x: float, z: float, road_d: float, riv_d: float) -> bool:
 	if Vector2(x + 22, z + 84).length() < 27: return false
 	if Vector2(x - 56, z - 46).length() < 20: return false
 	if Vector2(x - 18, z + 43.5).length() < 17: return false
+	if Vector2(x + 64, z - 60).length() < 19: return false
+	for s in STONES:
+		if Vector2(x - s[0], z - s[1]).length() < 4.0: return false
 	if Vector2(x, z - 84).length() < 9: return false
 	if Vector2(x + 86, z + 4).length() < 9: return false
 	return true
@@ -393,6 +400,7 @@ func _people() -> void:
 	npc({body = "Female_Ranger", left = Db.BOW}, -11, 9, 170, "Idle_FoldArms")
 	uses.append({id = "elder", pos = Vector3(-29, y(-29, 26), 26), r = 3.2, label = "Поговорити: староста Маркіян"})
 	uses.append({id = "recruiter", pos = Vector3(-18.6, y(-18.6, 26), 26), r = 3.2, label = "Найняти військо: Богдан Кремінь"})
+	uses.append({id = "drill", pos = Vector3(-11, y(-11, 9), 9), r = 3.0, label = "Навчальний двір: Зоряна"})
 	uses.append({id = "seller", pos = Vector3(-26.3, y(-26.3, 15.6), 15.6), r = 2.8, label = "Поговорити: Оляна"})
 
 func _chest() -> void:
@@ -401,6 +409,77 @@ func _chest() -> void:
 	solid(-84.5, -5, 0.7, 1.2)
 	uses.append({id = "chest", pos = chest.position, r = 2.8, label = "Відкрити скриню"})
 	if G.s.chest: open_chest(true)
+
+## Камені мандрів.
+func _stones() -> void:
+	for k in STONES.size():
+		var x: float = STONES[k][0]; var z: float = STONES[k][1]; var p := Vector3(x, y(x, z), z)
+		var o := Art.monolith()
+		o.position = p; o.rotation.y = k * 1.7; add_child(o); solid(x, z, 0.8, 3.0)
+		var g := _glow(p + Vector3(0, 1.5, 0), Color(0.35, 0.8, 1.0), 1.5); g.name = "stone%d" % k; g.visible = k in G.s.stones
+		uses.append({id = "stone", k = k, pos = p, r = 2.8, label = STONES[k][2] + ": камінь мандрів"})
+
+func light_stone(k: int) -> void:
+	get_node("stone%d" % k).visible = true
+
+func _glow(p: Vector3, c: Color, s: float) -> MeshInstance3D:
+	var q := QuadMesh.new(); q.size = Vector2.ONE * s; var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED; m.albedo_texture = blob(); m.albedo_color = Color(c, 0.55); q.material = m
+	var mi := MeshInstance3D.new(); mi.mesh = q; mi.position = p; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.visibility_range_end = 40.0; add_child(mi)
+	return mi
+
+# Знахідки: [вид, x, z]. Записки й сторінки стоять у вибраних місцях, решта — уздовж доріг.
+const FINDS := [["note", 9.0, 82.5], ["note", -44.0, 21.5], ["note", 63.0, 38.5], ["note", 27.0, -30.0], ["note", -30.0, -70.0], ["note", -28.0, 13.5],
+	["page", 14.5, 57.5], ["page", -82.0, 1.0], ["page", 21.5, -4.0], ["page", -12.0, -58.0], ["page", 70.0, 52.0], ["page", -52.0, 46.0],
+	["sack", -40.5, 28.0], ["sack", -9.0, 27.5], ["sack", 48.0, 35.5], ["sack", 11.0, -10.0], ["sack", -36.0, -92.0], ["sack", 30.0, 51.5], ["sack", -22.0, 47.0], ["sack", -66.0, 12.0], ["sack", 5.0, -47.0], ["sack", -70.0, 47.0],
+	["herb", -14.0, 60.0], ["herb", 5.0, 62.0], ["herb", 24.0, 46.0], ["herb", -60.0, 14.0], ["herb", -71.0, -6.0], ["herb", 33.0, 40.0], ["herb", -25.0, 52.0], ["herb", 2.0, 12.0], ["herb", 30.0, -8.0], ["herb", -48.0, 0.0], ["herb", 12.0, 30.0], ["herb", -80.0, 22.0]]
+const FIND_NAMES := {note = "Прочитати записку", page = "Узяти сторінку закляття", sack = "Обшукати торбу", herb = "Зірвати трави"}
+
+func _finds() -> void:
+	finds_total = FINDS.size()
+	var got: Array = G.s.found.map(func(v): return str(v))
+	for i in FINDS.size():
+		if "f%d" % i in got: continue
+		var f: Array = FINDS[i]; var x: float = f[1]; var z: float = f[2]; var p := Vector3(x, y(x, z), z)
+		var n: Node3D
+		match f[0]:
+			"note", "page": n = Art.merged([["props/Stool", Art.xf(0, 0, 0, i * 40)], ["props/Scroll_1", Art.xf(0, 0.5, 0, i * 70, 1.3)]])
+			"sack": n = Art.merged([["props/Pouch_Large", Art.xf(0, 0, 0, i * 50, 1.7)], ["props/Coin_Pile", Art.xf(0.35, 0, 0.2, 0, 1.6)]])
+			"herb": n = Art.merged([["nature/Flower_3_Group", Art.xf(0, 0, 0, i * 60, 0.45)], ["nature/Flower_4_Group", Art.xf(0.3, 0, 0.2, i * 90, 0.3)]])
+		n.position = p; add_child(n)
+		var g := _glow(p + Vector3(0, 0.6, 0), {note = Color(1, 0.9, 0.6), page = Color(0.45, 0.7, 1), sack = Color(1, 0.75, 0.3), herb = Color(0.6, 1, 0.5)}[f[0]], 1.1)
+		find_nodes[i] = [n, g]
+		uses.append({id = "find", k = i, kind = f[0], pos = p, r = 2.3, label = FIND_NAMES[f[0]]})
+
+func take_find(i: int) -> void:
+	for n in find_nodes[i]: n.queue_free()
+	find_nodes.erase(i)
+	uses = uses.filter(func(u): return not (u.id == "find" and u.k == i))
+
+## Карта землі, намальована з рельєфу.
+func map_texture() -> Texture2D:
+	if _map: return _map
+	var im := Image.create(236, 236, false, Image.FORMAT_RGB8)
+	for j in 236:
+		for i in 236:
+			var x := i - 118.0; var z := j - 118.0; var h := y(x, z)
+			var c := Color(0.56, 0.53, 0.34).lerp(Color(0.42, 0.43, 0.27), clampf(h / 10.0, 0, 1)).lerp(Color(0.62, 0.57, 0.48), smoothstep(12.0, 22.0, h))
+			c = c.lerp(Color(0.32, 0.29, 0.27), t.ash(x, z) * 0.75)
+			var s := clampf(1.0 + (y(x - 1.5, z - 1.5) - y(x + 1.5, z + 1.5)) * -0.13, 0.62, 1.35)
+			c = Color(c.r * s, c.g * s, c.b * s)
+			if t.at(t.road, x, z) < 1.7: c = Color(0.83, 0.72, 0.5)
+			if h < Terrain.WATER: c = Color(0.23, 0.42, 0.47)
+			elif h < Terrain.WATER + 0.35: c = Color(0.16, 0.26, 0.28)
+			im.set_pixel(i, j, c)
+	for b in blockers:
+		if b[2] == 0.7:
+			for k in 9: var px := int(b[0] + 118) + k % 3 - 1; var pz := int(b[1] + 118) + k / 3 - 1; if px > 0 and pz > 0 and px < 235 and pz < 235: im.set_pixel(px, pz, Color(0.55, 0.24, 0.16))
+		elif b[2] == 0.38 and int(b[0] * 7) % 2 == 0:
+			var px := int(b[0] + 118); var pz := int(b[1] + 118)
+			if px > 1 and pz > 1 and px < 234 and pz < 234: im.set_pixel(px, pz, Color(0.22, 0.29, 0.16)); im.set_pixel(px, pz - 1, Color(0.27, 0.35, 0.2))
+	im.resize(944, 944, Image.INTERPOLATE_CUBIC)
+	_map = ImageTexture.create_from_image(im)
+	return _map
 
 func open_chest(instant := false) -> void:
 	var lid: Node3D = null
@@ -418,7 +497,7 @@ func _site(id: String) -> void:
 	var root := Node3D.new(); add_child(root)
 	var st := {id = id, pos = Vector3(c[0], y(c[0], c[1]), c[1]), yaw = deg_to_rad(c[2]), r = 15.0 if id != "bridge" else 12.0, node = root, live = true}
 	sites[id] = st
-	if id in G.s.won:
+	if id in G.s.won or id == "drill":
 		st.live = false; return
 	root.add_child(ring(st.pos, st.r))
 	# вороги чекають усередині межі

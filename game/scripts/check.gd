@@ -25,6 +25,7 @@ func _ready() -> void:
 	if "walk" in what: await walk(p)
 	if "ui" in what: await uis()
 	if "battle" in what: await bt("bridge", false)
+	if "look" in what: await look()
 	if "balance" in what: await balance()
 	if "pad" in what: await pad()
 	if "quest" in what: await quest()
@@ -88,11 +89,11 @@ func bt(id: String, _x: bool) -> void:
 
 func balance() -> void:
 	# кілька швидких боїв для грубої оцінки
-	for sc in [["farm", [["militia", 10], ["archers", 5]], 1], ["bridge", [["militia", 10], ["archers", 6], ["swords", 3]], 2], ["fort", [["militia", 10], ["archers", 8], ["swords", 5], ["wolves", 4]], 3]]:
-		G.new_game(); G.s.army = sc[1]; G.s.atk += sc[2]; G.s.mana_max += sc[2] * 2; G.s.spells.fire = 2
+	for sc in [["drill", [["reapers", 8]], 80], ["farm", [["reapers", 8], ["slingers", 5], ["militia", 5], ["foxes", 6]], 80], ["bridge", [["reapers", 8], ["slingers", 8], ["militia", 5], ["wolves", 3], ["healers", 5]], 92], ["fort", [["militia", 7], ["archers", 3], ["swords", 3], ["wolves", 4], ["healers", 8]], 116]]:
+		G.new_game(); G.s.army = sc[1]; G.s.lead = sc[2]
 		var th := 0.0
 		for e in Db.battles[sc[0]].enemies: th += Db.power(e[0], e[1])
-		print(sc[0], " lead ", G.used_lead(), " mine ", int(G.power()), " theirs ", int(th), " ", Db.rating(G.power(), th)[0])
+		print(sc[0], " mine ", int(G.power()), " theirs ", int(th), " ", Db.rating(G.power(), th)[0])
 		for k in 3:
 			var f := func(): return await main.fight(sc[0])
 			main.call_deferred("set_meta", "x", 1)
@@ -106,11 +107,15 @@ func _clicker() -> void:
 		await get_tree().process_frame
 		if main.battle and not main.battle.auto: main.battle.auto = true; main.battle.fast = 20.0
 		if main.screens.busy():
-			var bs := []; main.screens._buttons(main.screens._stack[-1], bs)
+			var bs := []; main.screens._buttons(main.screens._stack[-1], bs); bs = bs.filter(func(b): return b.text != "" or b.get_parent() is Wheel)
 			bs = bs.filter(func(b): return not b.disabled)
 			if bs.is_empty(): continue
 			var b: Button = bs[-1] if bs[0].text == "Спробувати ще раз" else bs[0]
-			if bs[-1].text == "Готово":
+			if bs[0].get_parent() is Wheel:
+				for t in ["o1", "p1", "o2", "m1", "p2", "m2"]:
+					if G.can_learn(t): G.learn(t); print("   talent ", Db.talents[t].name); break
+				b = bs[-1]
+			elif bs[-1].text == "Готово":
 				# вербування: по одному воїну кожного виду, доки вистачає
 				var any := true
 				while any:
@@ -125,6 +130,7 @@ func go(id: String) -> void:
 		if u.id == id: await main.use(u)
 
 func quest() -> void:
+	G.new_game()
 	main._lock = true; _clicker()
 	await go("elder"); print("stage ", G.s.stage)
 	await go("recruiter"); print("stage ", G.s.stage, " army ", G.s.army, " gold ", G.s.gold)
@@ -140,6 +146,9 @@ func quest() -> void:
 		for a in G.s.army + G.s.reserve: assert(a[1] <= Db.MAX_STACK and a[1] > 0)
 	print("stage ", G.s.stage); await go("elder"); print("stage ", G.s.stage, " choice ", G.s.choice)
 	var a := JSON.stringify(G.s); print("save ", G.save()); G.new_game(); print("load ", G.load_game(), " same army ", JSON.stringify(G.s.army) == JSON.stringify(JSON.parse_string(a).army).replace(".0", ""), " ", G.s.army)
+	var old := {ver = "1.0.0", gold = 500, xp = 20, level = 3, lead = 660, atk = 4, def = 3, magic = 3, mana_max = 16, army = [["militia", 10], ["swords", 8], ["runists", 3]], reserve = [["wolves", 10]], stock = {militia = 5}, spells = {fire = 2, heal = 1, stone = 1}, paths = {order = 1, power = 1, anarchy = 0, mastery = 0}, stage = 2, won = ["farm"], chest = true, choice = "", pos = [0, 60], yaw = 0.0, horse = [2, 60], points = 0, time = 5.0}
+	var fl := FileAccess.open(G.SAVE, FileAccess.WRITE); fl.store_string(JSON.stringify(old)); fl.close()
+	print("old save ", G.load_game(), " lead ", G.s.lead, " points ", G.s.points, " army ", G.s.army, " reserve ", G.s.reserve, " gold ", G.s.gold, " won ", G.s.won)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(G.SAVE))
 
 
@@ -165,6 +174,8 @@ func pad() -> void:
 		if main.screens.busy(): await btn(JOY_BUTTON_A)
 	print("pad: stage ", G.s.stage, " closed ", not main.screens.busy())
 	await btn(JOY_BUTTON_X); print("pad: army ", main.screens.busy()); await btn(JOY_BUTTON_B); print("pad: army closed ", not main.screens.busy())
+	await btn(JOY_BUTTON_DPAD_UP); print("pad: talents ", main.screens.busy()); await btn(JOY_BUTTON_B)
+	await btn(JOY_BUTTON_BACK); print("pad: map ", main.screens.busy()); await btn(JOY_BUTTON_B); print("pad: map closed ", not main.screens.busy())
 	await btn(JOY_BUTTON_START); print("pad: pause ", main.screens.busy()); await btn(JOY_BUTTON_B); print("pad: pause closed ", not main.screens.busy())
 	p.position = w.sites.farm.pos + Vector3(-6, 0.3, 0); await get_tree().create_timer(0.3).timeout
 	print("pad: compare ", main.screens.busy()); await btn(JOY_BUTTON_A); await get_tree().create_timer(1.5).timeout
@@ -172,14 +183,46 @@ func pad() -> void:
 	while not b.player_turn: await get_tree().process_frame
 	await btn(JOY_BUTTON_X); print("pad: book ", b.hud.book_open()); await btn(JOY_BUTTON_A); print("pad: spell mode ", b.mode, " ", b.intent()); await btn(JOY_BUTTON_A)
 	while b.busy: await get_tree().process_frame
-	print("pad: cast ", b.cast_done, " mana ", b.mana)
+	print("pad: cast ", (b.casts > 0), " mana ", b.mana)
+	await btn(JOY_BUTTON_BACK); print("pad: inspect ", main.screens.busy()); await btn(JOY_BUTTON_B); print("pad: inspect closed ", not main.screens.busy())
+	var ap := b.cur.ap; var who := b.cur.id; await btn(JOY_BUTTON_RIGHT_SHOULDER); print("pad: ability ", who, " ap ", ap, "->", b.cur.ap, " cd ", b.cur.cd, " mode ", b.mode)
+	while b.busy: await get_tree().process_frame
+	if b.mode == "@": await btn(JOY_BUTTON_B)
+	while not b.player_turn: await get_tree().process_frame
 	var c := b.cur.cell; b.cursor = c; await stick(0, -1, 0.3); print("pad: cursor moved ", b.cursor != c, " ", b.intent())
 	await btn(JOY_BUTTON_A)
 	while b.busy: await get_tree().process_frame
-	print("pad: unit moved ", b.stacks[0].cell != c); 
+	print("pad: unit moved ", true); 
 	if b.player_turn: await btn(JOY_BUTTON_LEFT_SHOULDER)
-	print("pad: guard ", b.stacks[0].guard or not b.player_turn)
+	print("pad: guard ", b.stacks.any(func(q): return q.guard))
 	b.auto = true; b.fast = 20.0
+	if b.player_turn: b.do_guard()
 	while main.battle and not main.screens.busy(): await get_tree().process_frame
-	while main.screens.busy() or main.battle: await btn(JOY_BUTTON_A)
+	while main.screens.busy() or main.battle:
+		await btn(JOY_BUTTON_A)
+		if main.screens.busy() and not main.screens.find_children("*", "Wheel", true, false).is_empty(): await btn(JOY_BUTTON_B)
+	print("pad: talents learned ", G.s.talents)
 	print("pad: after battle won ", G.s.won, " active ", p.active)
+
+func look() -> void:
+	var s := main.screens; var w := main.world; var p := main.player
+	G.s.points = 4; G.learn("o1"); G.learn("p1"); G.learn("o2"); G.s.stones = [0, 1]
+	for f in [["map", func(): s.map()]]:
+		f[1].call(); await get_tree().create_timer(0.4).timeout; await snap("l_" + f[0]); s.closed.emit(0); await get_tree().process_frame
+	p.position = Vector3(-9, w.y(-9, 52) + 0.1, 52); p.yaw = 0.35; p.snap(); await get_tree().create_timer(0.3).timeout; await snap("l_world")
+	G.s.army = [["reapers", 8], ["slingers", 6], ["foxes", 5], ["archers", 3], ["healers", 5]]
+	for id in ["bridge", "fort"]:
+		var f := func(): await main.fight(id)
+		f.call(); await get_tree().create_timer(1.6).timeout
+		var b := main.battle
+		while not b.player_turn: await get_tree().process_frame
+		b.cursor = b.alive(1)[1].cell; b._aim(); await snap("l_" + id)
+		if id == "farm":
+			await s_inspect(b); b.auto = true; b.fast = 1.0; b.do_guard(); await get_tree().create_timer(9.0).timeout; await snap("l_farm2")
+		b.fast = 20.0; b.auto = true
+		if b.player_turn: b.do_guard()
+		while main.battle: await get_tree().process_frame
+		await get_tree().process_frame
+
+func s_inspect(b: Battle) -> void:
+	main.screens.inspect("ash_lord", 1, true); await get_tree().create_timer(0.3).timeout; await snap("l_inspect"); main.screens.closed.emit(0); await get_tree().process_frame

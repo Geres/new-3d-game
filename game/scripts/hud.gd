@@ -29,7 +29,7 @@ func setup(w: World, p: Player) -> void:
 	_army = UI.hb(8); _army.alignment = BoxContainer.ALIGNMENT_CENTER; _army.mouse_filter = MOUSE_FILTER_IGNORE; bot.add_child(_army)
 	_hints = UI.hb(26); _hints.alignment = BoxContainer.ALIGNMENT_CENTER; _hints.mouse_filter = MOUSE_FILTER_IGNORE; bot.add_child(_hints)
 	var hh := UI.hint("horse", "Осідлати коня", 18); _horse_hint = hh.get_meta("text"); _hints.add_child(hh)
-	for h in [["sprint", "Швидше"], ["army", "Військо"], ["pause", "Меню"]]: _hints.add_child(UI.hint(h[0], h[1], 18))
+	for h in [["sprint", "Швидше"], ["army", "Військо"], ["map", "Карта"], ["talents", "Таланти"], ["pause", "Меню"]]: _hints.add_child(UI.hint(h[0], h[1], 18))
 	bot.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE, PRESET_MODE_MINSIZE, 12); bot.grow_vertical = GROW_DIRECTION_BEGIN
 	_prompt = UI.hint("use", "", 25); add_child(_prompt); _prompt.visible = false
 	_prompt.set_anchors_and_offsets_preset(PRESET_CENTER, PRESET_MODE_MINSIZE); _prompt.grow_horizontal = GROW_DIRECTION_BOTH; _prompt.offset_top = 130; _prompt.offset_bottom = 170
@@ -43,7 +43,7 @@ func refresh() -> void:
 	for a in G.s.army: _army.add_child(UI.card(a[0], a[1], 68))
 	var q := G.quest(); _q1.text = q[0]; _q2.text = q[1]
 	_stats.text = "%d золота" % G.s.gold
-	_lead.text = "Рівень %d     Лідерство %d/%d" % [G.s.level, G.used_lead(), G.s.lead]
+	_lead.text = "Рівень %d     Лідерство %d на загін%s" % [G.s.level, G.s.lead, "     Є очко талантів!" if G.s.points > 0 else ""]
 
 func prompt(t: String) -> void:
 	_prompt.visible = t != ""
@@ -85,6 +85,12 @@ func _draw_compass() -> void:
 			var n: String = ["Пн", "Сх", "Пд", "Зх"][i / 6]
 			c.draw_string(f, Vector2(x - 20, 30), n, HORIZONTAL_ALIGNMENT_CENTER, 40, 22, Color(UI.TEXT, fade))
 		else: c.draw_line(Vector2(x, 17), Vector2(x, 27 if i % 3 else 31), Color(UI.DIM, fade * 0.7), 1.5)
+	for u in world.uses:
+		if u.id != "find": continue
+		var q: Vector3 = u.pos - player.position; q.y = 0
+		if q.length() > 26.0: continue
+		var e := wrapf(atan2(q.x, -q.z) - hd, -PI, PI)
+		if absf(e) < span * 0.48: c.draw_circle(Vector2(w * 0.5 + e / span * w, 22), 4.5, Color(1, 0.88, 0.5, 0.95))
 	for m in marks():
 		var o: Vector3 = m[0] - player.position
 		var d := wrapf(atan2(o.x, -o.z) - hd, -PI, PI)

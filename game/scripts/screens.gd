@@ -46,42 +46,57 @@ func talk(who: String, text: String, opts: Array = ["Далі"]) -> int:
 	return res[0]
 
 func recruit() -> void:
-	var r := _open()
-	var v := _center(r, 1080)
+	var r := _open(); var v := _center(r, 1200)
 	var top := UI.hb(); v.add_child(top)
 	top.add_child(UI.title("Вербувальник Богдан Кремінь"))
-	var info := UI.label("", 22, UI.GOLD, UI.bold); info.size_flags_horizontal = SIZE_EXPAND_FILL; info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; top.add_child(info)
-	var rows := UI.vb(8); v.add_child(rows)
-	var upd := []
+	var info := UI.label("", 21, UI.GOLD, UI.bold); info.size_flags_horizontal = SIZE_EXPAND_FILL; info.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; top.add_child(info)
+	var h := UI.hb(16); v.add_child(h)
+	var rows := UI.vb(5); rows.size_flags_horizontal = SIZE_EXPAND_FILL; h.add_child(rows)
+	var side := UI.vb(10); h.add_child(side)
+	var view := UnitView.new(430); side.add_child(view)
+	var sel := [Db.recruits[0]]; var upd := []
 	for id in Db.recruits:
 		var u: Dictionary = Db.units[id]
-		var pn := PanelContainer.new(); pn.add_theme_stylebox_override("panel", UI.box(Color(0.12, 0.095, 0.085, 0.9), Color(0.3, 0.22, 0.14), 1, 6, 8)); rows.add_child(pn)
-		var h := UI.hb(14); pn.add_child(h)
-		h.add_child(UI.pic(id, 82))
-		var c := UI.vb(0); c.size_flags_horizontal = SIZE_EXPAND_FILL; h.add_child(c)
-		c.add_child(UI.label(u.name, 25, UI.TEXT, UI.head))
-		c.add_child(UI.label("Здоров'я %d   Атака %d   Захист %d   Шкода %d-%d   Хід %d" % [u.hp, u.atk, u.def, u.dmg[0], u.dmg[1], u.spd], 18, UI.DIM))
-		c.add_child(UI.label("%s: %s" % [u.trait_name, u.trait_text], 18, UI.DIM))
-		var pr := UI.label("", 19, UI.TEXT); pr.custom_minimum_size.x = 200; h.add_child(pr)
-		var b1 := UI.button("+1", func(): G.hire(id, 1); _hired(id)); var b5 := UI.button("+3", func(): G.hire(id, 3); _hired(id)); var bm := UI.button("Усі", func(): G.hire(id, G.can_hire(id)); _hired(id))
-		for b in [b1, b5, bm]: b.size_flags_vertical = SIZE_SHRINK_CENTER; h.add_child(b)
+		var b := Button.new(); b.custom_minimum_size = Vector2(540, 56); rows.add_child(b)
+		var q := UI.hb(12); q.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 6); q.mouse_filter = MOUSE_FILTER_IGNORE; b.add_child(q)
+		q.add_child(UI.pic(id, 44))
+		var nm := UI.label(u.name, 22, UI.TEXT, UI.head); nm.size_flags_horizontal = SIZE_EXPAND_FILL; q.add_child(nm)
+		var pr := UI.label("", 18, UI.DIM); pr.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; q.add_child(pr)
+		b.mouse_entered.connect(b.grab_focus)
+		b.focus_entered.connect(func(): sel[0] = id; Snd.play("move", 0.2); view.show_unit(id, _have(id)))
+		b.pressed.connect(func(): _hire(id, 1))
 		upd.append(func():
-			var n := G.can_hire(id); var have := 0
-			for a in G.s.army:
-				if a[0] == id: have += a[1]
-			pr.text = "%d золота, %d лід.\nЄ %d, у тебе %d" % [u.cost, u.lead, G.s.stock[id], have]
-			b1.disabled = n < 1; b5.disabled = n < 3; bm.disabled = n < 1; bm.text = "Усі (%d)" % n if n > 0 else "Усі")
+			var cp := G.cap(id)
+			pr.text = "замало лідерства (треба %d)" % u.lead if cp < 1 else "%d зол.   є %d   у тебе %d   до %d в загоні" % [u.cost, G.s.stock[id], _have(id), cp]
+			nm.modulate.a = 1.0 if G.can_hire(id) > 0 else 0.5)
+	var bb := UI.hb(10); side.add_child(bb)
+	bb.add_child(UI.button("Найняти 1", func(): _hire(sel[0], 1), 170)); bb.add_child(UI.button("Найняти всіх", func(): _hire(sel[0], G.can_hire(sel[0])), 190))
+	for x in bb.get_children(): x.focus_mode = FOCUS_NONE
 	var ref := func():
-		info.text = "До 10 воїнів у загоні     Золото %d     Лідерство %d/%d" % [G.s.gold, G.used_lead(), G.s.lead]
+		info.text = "Золото %d     Лідерство %d на кожен загін     Загонів %d/%d" % [G.s.gold, G.s.lead, G.s.army.size(), G.SLOTS]
 		for q in upd: q.call()
-		var fo := get_viewport().gui_get_focus_owner()
-		if fo == null or fo is Button and fo.disabled: _focus(r)
+		view.show_unit(sel[0], _have(sel[0]))
 	G.changed.connect(ref); ref.call()
-	var f := UI.hb(); f.alignment = BoxContainer.ALIGNMENT_END; v.add_child(f)
+	_alt = func(): _hire(sel[0], G.can_hire(sel[0]))
+	var f := UI.hb(24); v.add_child(f)
+	f.add_child(UI.hint("ui_accept", "Найняти одного", 19)); f.add_child(UI.hint("army", "Найняти всіх", 19))
+	var sp := Control.new(); sp.size_flags_horizontal = SIZE_EXPAND_FILL; f.add_child(sp)
 	f.add_child(UI.button("Готово", func(): closed.emit(0), 180))
-	_focus(r)
+	_focus(rows)
 	await closed
-	G.changed.disconnect(ref); _close(r)
+	_alt = Callable(); G.changed.disconnect(ref); _close(r)
+
+var _alt := Callable()       # дія на X / Tab у відкритому вікні
+
+func _have(id: String) -> int:
+	var n := 0
+	for a in G.s.army:
+		if a[0] == id: n += a[1]
+	return n
+
+func _hire(id: String, n: int) -> void:
+	if n < 1 or G.can_hire(id) < n: Snd.play("error", 0.5); return
+	G.hire(id, n); _hired(id)
 
 func _hired(_id: String) -> void:
 	Snd.play("coins", 0.7)
@@ -90,78 +105,196 @@ func _hired(_id: String) -> void:
 		G.toast.emit("Завдання: прожени попільників. Їхні табори позначено на компасі")
 		G.changed.emit()
 
+func _slot(a, cb: Callable, foc: Callable, marked := false) -> Button:
+	var b := Button.new(); b.custom_minimum_size = Vector2(104, 104); b.mouse_entered.connect(func(): if not b.disabled: b.grab_focus())
+	if a == null: b.disabled = true; return b
+	if marked: b.add_theme_stylebox_override("normal", UI.box(Color(0.35, 0.25, 0.1), UI.GOLD, 3, 5, 4))
+	var cd := UI.card(a[0], a[1], 82); cd.set_anchors_and_offsets_preset(PRESET_CENTER); cd.grow_horizontal = GROW_DIRECTION_BOTH; cd.grow_vertical = GROW_DIRECTION_BOTH; b.add_child(cd)
+	b.focus_entered.connect(foc); b.pressed.connect(cb)
+	return b
+
 func army() -> void:
-	var r := _open()
-	var v := _center(r, 1000)
-	v.add_child(UI.title("%s, рівень %d" % [Db.HERO, G.s.level]))
-	var h := UI.hb(24); v.add_child(h)
-	h.add_child(UI.pic("hero", 150))
-	var c := UI.vb(4); c.size_flags_horizontal = SIZE_EXPAND_FILL; h.add_child(c)
-	c.add_child(UI.label("Атака %d     Захист %d     Магія %d     Мана %d" % [G.s.atk, G.s.def, G.s.magic, G.s.mana_max], 23))
-	c.add_child(UI.label("Досвід %d із %d     Золото %d" % [G.s.xp, G.xp_need(), G.s.gold], 21, UI.DIM))
-	var ps := []
-	for p in Db.paths: ps.append("%s %d" % [Db.paths[p].name, G.s.paths[p]])
-	c.add_child(UI.label("Шляхи: " + ",  ".join(ps), 21, UI.DIM))
+	var r := _open(); var v := _center(r, 1200)
+	var top := UI.hb(14); v.add_child(top)
+	var tt := UI.title("%s, рівень %d" % [Db.HERO, G.s.level]); tt.size_flags_horizontal = SIZE_EXPAND_FILL; top.add_child(tt)
+	var res := [0]
+	top.add_child(UI.button("Таланти" + (" (%d)" % G.s.points if G.s.points > 0 else ""), func(): res[0] = 1; closed.emit(0), 160)); top.add_child(UI.button("Карта", func(): res[0] = 2; closed.emit(0), 120))
+	var h := UI.hb(20); v.add_child(h)
+	var left := UI.vb(8); left.size_flags_horizontal = SIZE_EXPAND_FILL; h.add_child(left)
+	var hr := UI.hb(16); left.add_child(hr); hr.add_child(UI.pic("hero", 120)); var c := UI.vb(3); hr.add_child(c)
+	c.add_child(UI.label("Атака %d    Захист %d    Магія %d    Мана %d" % [G.s.atk, G.s.def, G.s.magic, G.s.mana_max], 21))
+	c.add_child(UI.label("Лідерство %d на кожен загін" % G.s.lead, 21, UI.GOLD))
+	c.add_child(UI.label("Досвід %d із %d    Золото %d" % [G.s.xp, G.xp_need(), G.s.gold], 20, UI.DIM))
 	var sp := []
 	for s in Db.spells: sp.append("%s %s" % [Db.spells[s].name, "I".repeat(G.s.spells[s])])
-	c.add_child(UI.label("Закляття: " + ",  ".join(sp), 21, UI.DIM))
-	var body := UI.vb(8); v.add_child(body)
-	var tip := UI.wrap("", 940, 20, UI.DIM); tip.custom_minimum_size.y = 56; 
+	c.add_child(UI.wrap(", ".join(sp), 440, 19, UI.DIM))
+	c.add_child(UI.label("Трави %d (+%d мани в наступному бою)    Сторінки %d/3" % [G.s.herbs, mini(12, G.s.herbs * 3), G.s.pages], 19, UI.DIM))
+	var body := UI.vb(8); left.add_child(body)
+	var view := UnitView.new(400); h.add_child(view)
+	var hold := [-1]; var foc := [0, 0]
 	var build := func():
 		for x in body.get_children(): body.remove_child(x); x.queue_free()
-		for grp in [["Військо (лідерство %d/%d)" % [G.used_lead(), G.s.lead], G.s.army, G.SLOTS], ["Резерв", G.s.reserve, G.RES]]:
-			body.add_child(UI.label(grp[0], 22, UI.GOLD, UI.bold))
-			var row := UI.hb(10); body.add_child(row)
-			for i in grp[2]:
-				var b := Button.new(); b.custom_minimum_size = Vector2(112, 112)
-				b.mouse_entered.connect(b.grab_focus)
-				if i < grp[1].size():
-					var a: Array = grp[1][i]
-					var cd := UI.card(a[0], a[1], 88); cd.set_anchors_and_offsets_preset(PRESET_CENTER); cd.grow_horizontal = GROW_DIRECTION_BOTH; cd.grow_vertical = GROW_DIRECTION_BOTH; b.add_child(cd)
-					var u: Dictionary = Db.units[a[0]]
-					b.focus_entered.connect(func(): tip.text = "%s. Здоров'я %d, атака %d, захист %d, шкода %d-%d, хід %d. %s: %s" % [u.name, u.hp, u.atk, u.def, u.dmg[0], u.dmg[1], u.spd, u.trait_name, u.trait_text])
-					var is_army: bool = grp[1] == G.s.army
-					b.pressed.connect(func():
-						var ok := G.to_reserve(i) if is_army else G.from_reserve(i)
-						Snd.play("cloth" if ok else "error", 0.6))
-				else: b.disabled = true
-				row.add_child(b)
-		_focus(body)
+		for k in 2:
+			var list: Array = [G.s.army, G.s.reserve][k]
+			body.add_child(UI.label(["Військо: порядок зліва направо, як у бою", "Резерв"][k], 21, UI.GOLD, UI.bold))
+			var row := UI.hb(8); body.add_child(row)
+			for i in [G.SLOTS, G.RES][k]:
+				var a = list[i] if i < list.size() else null
+				row.add_child(_slot(a, func():
+					if k == 1: return
+					if hold[0] < 0: hold[0] = i
+					else:
+						if hold[0] != i: G.swap(hold[0], i)
+						hold[0] = -1
+					Snd.play("cloth", 0.5); foc[0] = 0; foc[1] = i; G.changed.emit(), func(): foc[0] = k; foc[1] = i; view.show_unit(a[0], a[1]), k == 0 and hold[0] == i))
+		var rw: Node = body.get_child(foc[0] * 2 + 1)
+		var bt: Button = rw.get_child(mini(foc[1], rw.get_child_count() - 1))
+		if bt.disabled: _focus(body)
+		else: bt.grab_focus()
+	_alt = func():
+		var ok: bool = G.to_reserve(foc[1]) if foc[0] == 0 else G.from_reserve(foc[1])
+		hold[0] = -1; Snd.play("cloth" if ok else "error", 0.6)
 	G.changed.connect(build); build.call()
-	v.add_child(tip)
-	var f := UI.hb(); v.add_child(f)
-	var ht := UI.hint("ui_accept", "Перемістити між військом і резервом", 19); ht.size_flags_horizontal = SIZE_EXPAND_FILL; f.add_child(ht)
+	var f := UI.hb(24); v.add_child(f)
+	f.add_child(UI.hint("ui_accept", "Взяти й поміняти місцями", 19)); f.add_child(UI.hint("army", "У резерв або назад", 19))
+	var spc := Control.new(); spc.size_flags_horizontal = SIZE_EXPAND_FILL; f.add_child(spc)
 	f.add_child(UI.button("Закрити", func(): closed.emit(0), 160))
 	await closed
-	G.changed.disconnect(build); _close(r)
+	_alt = Callable(); G.changed.disconnect(build); _close(r)
+	if res[0] == 1: await talents()
+	elif res[0] == 2: await map()
 
-## Порівняння армій перед боєм.
-func compare(id: String) -> bool:
-	var b: Dictionary = Db.battles[id]
-	var r := _open(0.6); var v := _center(r, 1120)
-	var t := UI.title(b.name, 40); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(t)
-	var i := UI.wrap(b.intro, 1060, 22, UI.DIM); i.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(i)
-	var theirs := 0.0
-	for e in b.enemies: theirs += Db.power(e[0], e[1])
-	var mine := G.power(); var rt := Db.rating(mine, theirs)
-	var h := UI.hb(20); h.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(h)
-	for side in 2:
-		var c := UI.vb(8); c.size_flags_horizontal = SIZE_EXPAND_FILL; h.add_child(c)
-		var l := UI.label(["Військо Ярини", "Попільники"][side], 26, [UI.GOLD, Color(1, 0.5, 0.3)][side], UI.head); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; c.add_child(l)
-		var g := HFlowContainer.new(); g.alignment = FlowContainer.ALIGNMENT_CENTER; g.custom_minimum_size = Vector2(560, 0); c.add_child(g)
-		for a in (G.s.army if side == 0 else b.enemies): g.add_child(UI.card(a[0], a[1], 80, true))
-	var tot := mine + theirs
-	var br := UI.hb(0); br.custom_minimum_size.y = 16; v.add_child(br)
-	for q in [[mine, Color(0.85, 0.65, 0.3)], [theirs, Color(0.75, 0.22, 0.12)]]:
-		var cr := ColorRect.new(); cr.color = q[1]; cr.size_flags_horizontal = SIZE_EXPAND_FILL; cr.size_flags_stretch_ratio = q[0] / tot; br.add_child(cr)
-	var rl := UI.label(rt[0], 30, rt[1], UI.head); rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(rl)
-	var f := UI.hb(20); f.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(f)
-	var res := [false]
-	f.add_child(UI.button("До бою!", func(): res[0] = true; closed.emit(1), 220)); f.add_child(UI.button("Відступити", func(): closed.emit(0), 220))
-	_focus(f); Snd.play("horn", 0.5)
+## Огляд одного загону просто в бою.
+func inspect(id: String, n: int, foe: bool) -> void:
+	var r := _open(0.5); var v := _center(r)
+	var u := UnitView.new(460); v.add_child(u); u.show_unit(id, n, foe)
+	var b := UI.button("Закрити", func(): closed.emit(0), 160); v.add_child(b); b.grab_focus()
 	await closed
 	_close(r)
+
+## Перед боєм: обидві армії, жива модель загону, порядок свого війська.
+func compare(id: String) -> bool:
+	var b: Dictionary = Db.battles[id]; var drill: bool = b.get("drill", false)
+	var r := _open(0.6); var v := _center(r, 1200)
+	var t := UI.title(b.name, 36); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(t)
+	var i := UI.wrap(b.intro, 1100, 20, UI.DIM); i.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(i)
+	var theirs := 0.0
+	for e in b.enemies: theirs += Db.power(e[0], e[1])
+	var mine := G.power()
+	if drill:
+		mine = 0.0
+		for e in b.army: mine += Db.power(e[0], e[1])
+	var h := UI.hb(14); h.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(h)
+	var cols := [GridContainer.new(), GridContainer.new()]
+	var view := UnitView.new(400)
+	var hold := [-1]; var fc := [0]
+	for k in 2:
+		var c := UI.vb(6); c.custom_minimum_size.x = 214
+		c.add_child(UI.label(["Твоє військо", "Вороги"][k], 24, [UI.GOLD, Color(1, 0.5, 0.3)][k], UI.head))
+		cols[k].columns = 2; cols[k].add_theme_constant_override("h_separation", 6); cols[k].add_theme_constant_override("v_separation", 6); c.add_child(cols[k])
+		h.add_child(c)
+		if k == 0: h.add_child(view)
+	for e in b.enemies: cols[1].add_child(_slot(e, func(): pass, func(): view.show_unit(e[0], e[1], true)))
+	var build := func():
+		for x in cols[0].get_children(): cols[0].remove_child(x); x.queue_free()
+		var list: Array = b.army if drill else G.s.army
+		for k in list.size():
+			var a: Array = list[k]
+			cols[0].add_child(_slot(a, func():
+				if drill: return
+				if hold[0] < 0: hold[0] = k
+				else:
+					var o: int = hold[0]; hold[0] = -1
+					if o != k: G.swap(o, k)
+				fc[0] = k; Snd.play("cloth", 0.5); G.changed.emit(), func(): view.show_unit(a[0], a[1]), hold[0] == k))
+		if hold[0] >= 0 or fc[0] > 0: cols[0].get_child(mini(fc[0], cols[0].get_child_count() - 1)).grab_focus()
+	G.changed.connect(build); build.call()
+	var br := UI.hb(0); br.custom_minimum_size.y = 14; v.add_child(br)
+	for q in [[mine, Color(0.85, 0.65, 0.3)], [theirs, Color(0.75, 0.22, 0.12)]]:
+		var cr := ColorRect.new(); cr.color = q[1]; cr.size_flags_horizontal = SIZE_EXPAND_FILL; cr.size_flags_stretch_ratio = q[0] / (mine + theirs); br.add_child(cr)
+	var f := UI.hb(20); f.alignment = BoxContainer.ALIGNMENT_CENTER; v.add_child(f)
+	var rt := Db.rating(mine, theirs)
+	var rl := UI.label(rt[0], 27, rt[1], UI.head); rl.custom_minimum_size.x = 300; f.add_child(rl)
+	var res := [false]
+	var go := UI.button("До бою!", func(): res[0] = true; closed.emit(1), 200); f.add_child(go); f.add_child(UI.button("Відступити", func(): closed.emit(0), 200))
+	if not drill: f.add_child(UI.hint("ui_accept", "На загоні: поміняти місцями", 18))
+	view.show_unit((b.army if drill else G.s.army)[0][0], (b.army if drill else G.s.army)[0][1])
+	go.grab_focus(); Snd.play("horn", 0.5)
+	await closed
+	G.changed.disconnect(build); _close(r)
 	return res[0]
+
+func talents() -> void:
+	var r := _open(0.65); var v := _center(r, 1160)
+	var h := UI.hb(24); v.add_child(h)
+	var w := Wheel.new(); h.add_child(w)
+	var s := UI.vb(12); s.custom_minimum_size.x = 440; h.add_child(s)
+	s.add_child(UI.title("Таланти"))
+	s.add_child(UI.wrap("Новий рівень дає 1 очко (число в центрі). Рішення в завданнях теж рухають шляхами.", 440, 19, UI.DIM))
+	var nm := UI.label("", 28, UI.GOLD, UI.head); s.add_child(nm)
+	var tx := UI.wrap("", 440, 22); s.add_child(tx); var rq := UI.wrap("", 440, 20, UI.DIM); s.add_child(rq)
+	var sh := func(t: String):
+		var d: Dictionary = Db.talents[t]; nm.text = d.name; nm.modulate = Db.paths[d.path].col.lightened(0.2); tx.text = d.text
+		var need: int = [0, 0, 1, 3][d.ring]
+		if G.has(t): rq.text = "Уже вивчено"
+		elif G.path_steps(d.path) < need: rq.text = "Потрібно кроків на шляху «%s»: %d, є %d" % [Db.paths[d.path].name, need, G.path_steps(d.path)]
+		else: rq.text = "Можна вивчити" if G.s.points > 0 else "Немає вільних очок"
+	w.hovered.connect(sh)
+	w.picked.connect(func(t):
+		if G.can_learn(t): G.learn(t); Snd.play("magic"); w.refresh(); sh.call(t)
+		else: Snd.play("error", 0.5))
+	var sp := Control.new(); sp.size_flags_vertical = SIZE_EXPAND_FILL; s.add_child(sp)
+	s.add_child(UI.hint("ui_accept", "Вивчити", 19)); s.add_child(UI.button("Готово", func(): closed.emit(0)))
+	w.build(); w.btns["o1"].grab_focus()
+	await closed
+	_close(r)
+
+var world: World
+var player: Player
+var travel := Callable()
+
+func map() -> void:
+	if world == null: return
+	var r := _open(0.7); var v := _center(r, 1100)
+	var h := UI.hb(20); v.add_child(h)
+	var m := Control.new(); m.custom_minimum_size = Vector2(640, 640); h.add_child(m)
+	var im := TextureRect.new(); im.texture = world.map_texture(); im.set_anchors_and_offsets_preset(PRESET_FULL_RECT); im.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; im.mouse_filter = MOUSE_FILTER_IGNORE; m.add_child(im)
+	var o := Control.new(); o.set_anchors_and_offsets_preset(PRESET_FULL_RECT); o.mouse_filter = MOUSE_FILTER_IGNORE; m.add_child(o)
+	var sel := [-1]
+	var pt := func(p: Vector3) -> Vector2: return Vector2((p.x + 118.0) / 236.0, (p.z + 118.0) / 236.0) * 640.0
+	o.draw.connect(func():
+		var tag := func(p: Vector2, tx: String, c: Color, sz := 20):
+			o.draw_string_outline(UI.head, p + Vector2(-110, 0), tx, HORIZONTAL_ALIGNMENT_CENTER, 220, sz, 7, Color(0.08, 0.05, 0.03, 0.9)); o.draw_string(UI.head, p + Vector2(-110, 0), tx, HORIZONTAL_ALIGNMENT_CENTER, 220, sz, c)
+		tag.call(pt.call(Vector3(-30, 0, 4)), "Вільшанка", UI.TEXT, 24)
+		for id in world.sites:
+			if id == "drill": continue
+			var s: Dictionary = world.sites[id]; var p: Vector2 = pt.call(s.pos); var c := Color(1, 0.36, 0.16) if s.live else Color(0.55, 0.8, 0.45)
+			o.draw_circle(p, 13, Color(0.08, 0.05, 0.04, 0.9)); o.draw_arc(p, 13, 0, TAU, 24, c, 2.5, true)
+			o.draw_string(UI.bold, p + Vector2(-12, 7), "×" if s.live else "+", HORIZONTAL_ALIGNMENT_CENTER, 24, 21, c); tag.call(p + Vector2(0, 34), Db.battles[id].name, c, 18)
+		for k in World.STONES.size():
+			var on: bool = k in G.s.stones; var p: Vector2 = pt.call(Vector3(World.STONES[k][0], 0, World.STONES[k][1]))
+			var c := Color(0.45, 0.85, 1.0) if on else Color(0.55, 0.55, 0.55)
+			o.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -12), p + Vector2(8, 0), p + Vector2(0, 12), p + Vector2(-8, 0)]), c)
+			if sel[0] == k: o.draw_arc(p, 19, 0, TAU, 32, Color.WHITE, 3.0, true)
+		var st: int = G.s.stage
+		if st in [0, 1, 3]: var p: Vector2 = pt.call(Vector3(-29, 0, 26) if st != 1 else Vector3(-18.6, 0, 26)); o.draw_circle(p, 12, Color(0.08, 0.05, 0.04)); o.draw_arc(p, 12, 0, TAU, 24, UI.GOLD, 2.5, true); o.draw_string(UI.bold, p + Vector2(-12, 7), "!", HORIZONTAL_ALIGNMENT_CENTER, 24, 21, UI.GOLD)
+		var pp: Vector2 = pt.call(player.position); var f := Vector2(-sin(player.yaw), -cos(player.yaw))
+		o.draw_colored_polygon(PackedVector2Array([pp + f * 17, pp - f * 9 + f.orthogonal() * 10, pp - f * 4, pp - f * 9 - f.orthogonal() * 10]), Color.WHITE))
+	var s := UI.vb(10); s.custom_minimum_size.x = 380; h.add_child(s)
+	s.add_child(UI.title("Вільшанське прикордоння", 28))
+	s.add_child(UI.wrap("Камені мандрів: доторкнися до каменя в дорозі, і сюди можна буде повертатися за мить.", 380, 19, UI.DIM))
+	var res := [-1]
+	for k in World.STONES.size():
+		var on: bool = k in G.s.stones
+		var b := UI.button(World.STONES[k][2] if on else "Невідомий камінь", func(): res[0] = k; closed.emit(0), 380); b.disabled = not on; b.focus_entered.connect(func(): sel[0] = k; o.queue_redraw()); s.add_child(b)
+	var fnd: int = G.s.found.filter(func(x): return str(x) != "drill").size()
+	s.add_child(UI.label("Знахідок зібрано: %d із %d" % [fnd, world.finds_total], 20, UI.GOLD))
+	var sp := Control.new(); sp.size_flags_vertical = SIZE_EXPAND_FILL; s.add_child(sp)
+	s.add_child(UI.button("Закрити", func(): closed.emit(0), 380))
+	_focus(s)
+	await closed
+	_close(r)
+	if res[0] >= 0 and travel.is_valid(): await travel.call(res[0])
 
 func result(win: bool, b: Dictionary, lost: Array, gold: int) -> int:
 	var r := _open(0.55); var v := _center(r, 760)
@@ -183,17 +316,9 @@ func result(win: bool, b: Dictionary, lost: Array, gold: int) -> int:
 	return res[0]
 
 func level_up() -> void:
-	var r := _open(0.55); var v := _center(r, 820)
-	var t := UI.title("Новий рівень: %d" % G.s.level, 42); t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(t)
-	var i := UI.label("Лідерство +90. Обери шлях, яким піде Ярина:", 24); i.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; v.add_child(i)
-	var g := GridContainer.new(); g.columns = 2; g.add_theme_constant_override("h_separation", 14); g.add_theme_constant_override("v_separation", 14); v.add_child(g)
-	for p in Db.paths:
-		var d: Dictionary = Db.paths[p]
-		var b := UI.button("%s\n%s" % [d.name, d.text], func(): G.take_path(p); Snd.play("ok"); closed.emit(0), 390); b.custom_minimum_size.y = 92
-		b.add_theme_color_override("font_color", d.col); g.add_child(b)
-	_focus(g); Snd.play("magic")
-	await closed
-	_close(r)
+	Snd.play("magic")
+	await talk("Новий рівень: %d" % G.s.level, "Лідерство +12: у загони вміщається більше воїнів. І є очко талантів, обери, чому навчиться Ярина.", ["Далі"])
+	await talents()
 
 func settings() -> void:
 	var r := _open(0.6); var v := _center(r, 700)
@@ -230,8 +355,8 @@ func help() -> void:
 	var r := _open(0.6); var v := _center(r, 900)
 	v.add_child(UI.title("Керування"))
 	var g := GridContainer.new(); g.columns = 3; g.add_theme_constant_override("h_separation", 34); g.add_theme_constant_override("v_separation", 7); v.add_child(g)
-	for q in [["Дія", "Steam Deck / геймпад", "Клавіатура й миша"], ["Рух, камера", "Лівий і правий стіки", "WASD, миша"], ["Швидше", "RT", "Shift"], ["Сісти на коня, спішитися", "Y", "F"], ["Взаємодія", "A", "E"], ["Військо", "X", "Tab"], ["Меню", "Start", "Esc"],
-			["Бій: вибір гекса", "Лівий стік або хрестовина", "Миша"], ["Бій: хід, атака", "A", "Ліва кнопка"], ["Бій: книга заклять", "X", "C"], ["Бій: чекати, захист", "Y, LB", "Пробіл, F"], ["Бій: з якого боку бити", "RB", "R або положення миші"], ["Бій: камера", "Правий стік", "WASD, Q, E, коліщатко"]]:
+	for q in [["Дія", "Steam Deck / геймпад", "Клавіатура й миша"], ["Рух, камера", "Лівий і правий стіки", "WASD, миша"], ["Швидше", "RT", "Shift"], ["Сісти на коня, спішитися", "Y", "F"], ["Взаємодія", "A", "E"], ["Військо", "X", "Tab"], ["Карта, таланти", "Select, хрестовина вгору", "M, K"], ["Меню", "Start", "Esc"],
+			["Бій: вибір гекса", "Лівий стік або хрестовина", "Миша"], ["Бій: хід, атака", "A", "Ліва кнопка"], ["Бій: уміння загону", "RB", "V"], ["Бій: книга заклять", "X", "C"], ["Бій: чекати, захист", "Y, LB", "Пробіл, F"], ["Бій: огляд загону", "Select", "T"], ["Бій: з якого боку бити", "LT", "R або положення миші"], ["Бій: камера", "Правий стік", "WASD, Q, E, коліщатко"]]:
 		for k in 3: g.add_child(UI.label(q[k], 21, UI.GOLD if q[0] == "Дія" else (UI.TEXT if k == 0 else UI.DIM)))
 	v.add_child(UI.button("Готово", func(): closed.emit(0)))
 	_focus(v)
@@ -240,6 +365,8 @@ func help() -> void:
 
 func _input(e: InputEvent) -> void:
 	if _stack.is_empty(): return
+	if e.is_action_pressed("army") and _alt.is_valid():
+		_alt.call(); get_viewport().set_input_as_handled(); return
 	if e.is_action_pressed("ui_cancel"):
 		# B/Esc: натискає останню кнопку вікна («закрити»), крім вибору шляху
 		var bs := []; _buttons(_stack[-1], bs)

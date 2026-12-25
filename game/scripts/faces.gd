@@ -21,7 +21,7 @@ static func make(host: Node) -> void:
 		vp.add_child(n)
 		n.rotation_degrees.y = -28
 		Art.play(n, "Idle", 0.0)
-		e.background_color = Color(0.2, 0.09, 0.05) if String(id).begins_with("ash") else Color(0.13, 0.17, 0.2)
+		e.background_color = Color(0.2, 0.09, 0.05) if d.get("ash", false) else Color(0.13, 0.17, 0.2)
 		if d.has("file"):
 			c.position = Vector3(0, 1.0, 4.4); c.look_at(Vector3(-0.3, 0.72, 0))
 		else:

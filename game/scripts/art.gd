@@ -166,6 +166,58 @@ func spear() -> Node3D:
 	_cyl(n, 0.03, 0.03, 0.08, 1.28, mat(Color(0.45, 0.3, 0.12), 0.5, 0.6))
 	return n
 
+func scythe() -> Node3D:
+	var n := Node3D.new()
+	_cyl(n, 0.018, 0.022, 1.75, 0.25, mat(Color(0.42, 0.3, 0.18)))
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var last := []
+	for i in 9:
+		var t := i / 8.0
+		var p := Vector3(0, 1.1 - 0.22 * t * t, 0.72 * t)
+		var w := 0.085 * (1.0 - t * 0.9)
+		var cur := [p, p + Vector3(0, -w, 0)]
+		if last.size():
+			for q in [[last[0], cur[0], last[1]], [cur[0], cur[1], last[1]], [last[0], last[1], cur[0]], [cur[0], last[1], cur[1]]]:
+				for v in q: st.add_vertex(v)
+		last = cur
+	st.generate_normals(); st.set_material(mat(Color(0.7, 0.72, 0.74), 0.35, 0.8))
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); n.add_child(mi)
+	return n
+
+## Камінь мандрів: гранений стовп із рунами.
+func monolith() -> Node3D:
+	var n := Node3D.new(); var g := mat(Color(0.36, 0.38, 0.42), 0.95)
+	for q in [[0.62, 0.5, 0.45, 0.2], [0.42, 0.3, 2.3, 1.4], [0.3, 0.1, 0.25, 2.67]]:
+		var c := CylinderMesh.new(); c.bottom_radius = q[0]; c.top_radius = q[1]; c.height = q[2]; c.radial_segments = 5; c.rings = 1; c.material = g
+		var mi := MeshInstance3D.new(); mi.mesh = c; mi.position.y = q[3]; n.add_child(mi)
+	var rune := mat(Color(0.35, 0.8, 1.0), 0.4, 0.0, 1.8)
+	for i in 5:
+		for j in 3:
+			var b := BoxMesh.new(); b.size = Vector3([0.18, 0.05, 0.13][(i + j) % 3], [0.04, 0.2, 0.04][(i + j) % 3], 0.05); b.material = rune
+			var h := Node3D.new(); h.rotation.y = TAU * (i + 0.5) / 5.0; n.add_child(h)
+			var mi := MeshInstance3D.new(); mi.mesh = b; mi.position = Vector3(0, 0.85 + j * 0.45, 0.325 - j * 0.02); mi.rotation.z = 0.4 * (j - 1); h.add_child(mi)
+	return n
+
+## Скирта сіна.
+func hay() -> Node3D:
+	var n := Node3D.new(); var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pr := [[0.95, 0.0], [1.05, 0.45], [0.92, 0.95], [0.55, 1.4], [0.12, 1.68]]
+	var nz := FastNoiseLite.new(); nz.frequency = 0.9
+	var pt := func(i: int, k: int) -> Vector3:
+		var a := TAU * (k % 14) / 14.0; var q: Array = pr[i]
+		var rr: float = q[0] * (1.0 + nz.get_noise_3d(cos(a) * 2.0, i * 1.7, sin(a) * 2.0) * 0.28)
+		return Vector3(cos(a) * rr, q[1], sin(a) * rr)
+	for i in 4:
+		for k in 14:
+			for v in [pt.call(i, k), pt.call(i + 1, k), pt.call(i, k + 1), pt.call(i, k + 1), pt.call(i + 1, k), pt.call(i + 1, k + 1)]: st.add_vertex(v)
+	st.generate_normals()
+	var m := mat(Color(0.78, 0.58, 0.24), 1.0); var tx := NoiseTexture2D.new(); tx.width = 128; tx.height = 128; tx.seamless = true
+	var fn := FastNoiseLite.new(); fn.frequency = 0.09; tx.noise = fn; var gr := Gradient.new(); gr.colors = PackedColorArray([Color(0.55, 0.5, 0.42), Color(1, 1, 0.95)]); tx.color_ramp = gr
+	m.albedo_texture = tx; m.uv1_triplanar = true; m.uv1_scale = Vector3(1.6, 0.5, 1.6); m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	st.set_material(m)
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); n.add_child(mi)
+	return n
+
 func staff() -> Node3D:
 	var n := Node3D.new()
 	_cyl(n, 0.02, 0.026, 1.7, 0.1, mat(Color(0.28, 0.18, 0.12)))
