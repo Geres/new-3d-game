@@ -90,6 +90,11 @@ fn look(kind: &str) -> ([f32; 4], f32, f32) {
     }
 }
 thread_local!(static CUR: RefCell<Option<Rc<Terrain>>> = const { RefCell::new(None) });
+/// Відпустити землю, доки рушій ще працює.
+pub fn drop_all() {
+    let old = CUR.with(|c| c.borrow_mut().take());
+    drop(old);
+}
 /// Земля, на якій зараз стоїть гра.
 pub fn ground() -> Rc<Terrain> {
     CUR.with(|c| c.borrow().clone()).expect("землю ще не створено")
