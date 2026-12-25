@@ -366,6 +366,7 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
     x.place(&mine, 0);
     x.place(&g::squads(&def.enemies), 1);
     if !def.drill {
+        def.enemies.iter().for_each(|q| crate::deeds::meet(q.0));
         x.pal();
     }
     x.camera(1.0);
@@ -789,10 +790,15 @@ impl Battle {
         if q.side != x.side || dist(x.cell, q.cell) > a.reach.unwrap_or(99) {
             return false;
         }
-        a.id != "mend" || q.total() < q.full()
+        a.id != "mend" || q.total() < q.full() || q.poison.1 > 0 || q.curse.0 > 0 || q.slow
     }
 
     // ---------- шкода ----------
+    /// Чи є на полі пагорби.
+    pub fn hilly(&self) -> bool {
+        let h = |f: fn(f32, f32) -> f32, z: f32| self.cells.iter().filter(|c| c.inb && c.ok).map(|c| c.pos.y).fold(z, f);
+        h(f32::max, -1e9) - h(f32::min, 1e9) > 0.9
+    }
     fn high(&self, a: usize, d: usize) -> bool {
         self.c(self.stacks[a].cell).pos.y - self.c(self.stacks[d].cell).pos.y > 0.9
     }
@@ -844,6 +850,7 @@ impl Battle {
             k(true, 1.0 - g::skp("s_wall"));
             k(self.round == 1, 1.0 - g::skp("d_line"));
         }
+        k(a.side == 0 && crate::deeds::studied(&d.id), 1.05);
         k(true, self.worn(di));
         a.u.dmg.map(|x| ((a.n * x) as f32 * m) as i32).map(|x| x.max(1))
     }
@@ -890,6 +897,9 @@ impl Battle {
             art::play(f, react, 0.05, 1.0);
         }
         let (side, dead) = (s.side, s.n <= 0);
+        if side == 1 && k > 0 && !self.def.drill {
+            crate::deeds::slay(self.stacks[d].id, k, dead);
+        }
         self.pop(d, &if k > 0 { format!("-{x}   полягло {k}") } else { format!("-{x}") }, rgb(1.0, 0.55, 0.4));
         snd::play("hurt", 0.7);
         if k > 0 {
@@ -953,7 +963,7 @@ impl Battle {
     }
     fn heal_power(&self, s: usize) -> i32 {
         let x = &self.stacks[s];
-        ((x.n * if x.id == "molfars" { 8 } else { 6 }) as f32 * if x.side == 0 { 1.0 + g::skp("d_heal") } else { 1.0 }) as i32
+        ((x.n * if x.id == "molfars" { 18 } else { 10 }) as f32 * if x.side == 0 { 1.0 + g::skp("d_heal") } else { 1.0 }) as i32
     }
     /// Чи б'є загін так, що ціль не відповідає.
     fn sly(&self, s: usize) -> bool {
@@ -1619,6 +1629,7 @@ async fn human() {
         x.refresh();
     }
     snd::play("turn", 0.35);
+    crate::teach::turn();
     rt::until(|| b().acted).await;
     let mut x = bm();
     x.player_turn = false;
@@ -1790,6 +1801,10 @@ fn fire_abil(cur: usize) {
     });
 }
 
+/// Для перевірок: лікування без наведення.
+pub async fn heal_test(s: usize, t: usize) {
+    use_abil(s, t).await;
+}
 async fn use_abil(s: usize, t: usize) {
     let a = b().stacks[s].abil().unwrap();
     let blue = rgb(0.7, 0.85, 1.0);
@@ -1797,6 +1812,9 @@ async fn use_abil(s: usize, t: usize) {
         let mut x = bm();
         let cd = x.stacks[s].cooldown(a);
         x.stacks[s].cd = cd;
+        if x.stacks[s].side == 0 && !x.def.drill {
+            crate::deeds::add("abils", 1);
+        }
         if s == x.hs {
             x.cds.insert(a.id, cd);
         }
@@ -2124,6 +2142,8 @@ async fn use_abil(s: usize, t: usize) {
                 let c = x.stacks[t].pos() + v3(0.0, 1.0, 0.0);
                 if id == "mend" {
                     let k = x.heal_power(s);
+                    let q = &mut x.stacks[t];
+                    (q.poison, q.curse, q.slow) = ((0, 0), (0, 0), false);
                     x.restore(t, k);
                     x.burst(c, rgb(0.8, 1.0, 0.5), 24, 0.1, 3.0, 1.0);
                 } else {
@@ -2278,6 +2298,9 @@ async fn shoot(a: usize, d: usize, k: f32) {
         let (pa, pd) = (x.stacks[a].pos(), x.stacks[d].pos());
         x.turn_to(a, pd);
         x.stacks[a].shots -= 1;
+        if x.stacks[a].side == 0 && !x.def.drill {
+            crate::deeds::add("shots", 1);
+        }
         let u = x.stacks[a].u;
         x.anim(a, &u.shoot.unwrap(), 1.3);
         (u.magic, 0.32 + pa.distance_to(pd) * 0.022)
@@ -2317,6 +2340,9 @@ async fn cast(s: Id, t: usize, cell: i32) {
         let mut x = bm();
         x.mana -= spell_cost(&s);
         x.casts += 1;
+        if !x.def.drill {
+            crate::deeds::add("casts", 1);
+        }
         x.refresh();
         let tp = if sp.target == Kind::Cell { x.c(cell).pos } else { x.stacks[t].pos() };
         x.turn_to(hs, tp);
@@ -2557,7 +2583,7 @@ async fn think(c: usize) {
         let ready = x.abil_ready(c);
         let route = |to: i32| path_to(to, &x.prev);
         let best = |l: Vec<(usize, i32)>, rg: bool| l.into_iter().map(|q| (x.value(c, q.0, rg), q)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|q| q.1);
-        let mend = (me.side == 0 && ready && me.has_abil("mend")).then(|| x.alive(0).into_iter().find(|q| x.abil_ok(c, *q) && x.stacks[*q].n < x.stacks[*q].n0)).flatten();
+        let mend = (me.side == 0 && ready && me.has_abil("mend")).then(|| x.alive(0).into_iter().filter(|q| x.abil_ok(c, *q) && x.stacks[*q].n < x.stacks[*q].n0).max_by_key(|q| x.stacks[*q].full() - x.stacks[*q].total())).flatten();
         if let Some(q) = mend {
             Plan::Abil(q)
         } else if x.can_shoot(c) {

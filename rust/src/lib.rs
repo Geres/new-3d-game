@@ -30,6 +30,10 @@ mod game;
 mod db;
 mod g;
 mod rt;
+mod files;
+mod deeds;
+mod teach;
+mod annals;
 
 struct Popil;
 #[gdextension]

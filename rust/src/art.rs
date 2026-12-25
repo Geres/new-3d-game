@@ -361,6 +361,13 @@ pub fn animal(d: &Look) -> Gd<Node3D> {
     let mut root = node3();
     let mut s = inst(&format!("res://assets/animals/{}", d.file.unwrap()));
     s.set_name("M");
+    // ці дві моделі намальовано не обличчям уперед
+    let turn_by = match d.file.unwrap().s() {
+        "Wasp.glb" => -90.0,
+        "eagle.glb" => 180.0,
+        _ => 0.0,
+    };
+    s.rotate_y(rad(turn_by));
     root.add_child(&s);
     let ap: Gd<AnimationPlayer> = find(&s.clone().upcast()).unwrap();
     for nm in ap.get_animation_list().as_slice() {
@@ -370,11 +377,13 @@ pub fn animal(d: &Look) -> Gd<Node3D> {
         }
     }
     if !d.paint.is_empty() {
-        for (i, m) in meshes(&s).iter_mut().enumerate() {
-            let c = d.paint[i.min(d.paint.len() - 1)];
-            let k = mat(rgba(c[0], c[1], c[2], c[3]), 0.9, 0.0, 0.0);
+        let mut l = meshes(&s);
+        // одна модель із кількома поверхнями: колір на кожну поверхню, інакше на кожну частину
+        let one = l.len() == 1;
+        for (i, m) in l.iter_mut().enumerate() {
             for q in 0..m.get_mesh().unwrap().get_surface_count() {
-                m.set_surface_override_material(q, &k);
+                let c = d.paint[if one { q as usize } else { i }.min(d.paint.len() - 1)];
+                m.set_surface_override_material(q, &mat(rgba(c[0], c[1], c[2], c[3]), 0.9, 0.0, 0.0));
             }
         }
     }

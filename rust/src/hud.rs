@@ -78,7 +78,7 @@ impl Hud {
         }
         let horse = hint("horse", "Осідлати коня", 18);
         hints.add_child(&horse.0);
-        for (k, t) in [("sprint", "Швидше"), ("army", "Військо"), ("map", "Карта"), ("talents", "Вміння"), ("gear", "Речі"), ("pause", "Меню")] {
+        for (k, t) in [("sprint", "Швидше"), ("army", "Військо"), ("map", "Карта"), ("talents", "Вміння"), ("gear", "Речі"), ("deeds", "Літопис"), ("pause", "Меню")] {
             hints.add_child(&hint(k, t, 18).0);
         }
         dock(&bot, LayoutPreset::BOTTOM_WIDE, 12);

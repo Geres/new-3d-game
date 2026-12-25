@@ -109,6 +109,14 @@ pub struct State {
     pub mate: Option<Id>,
     /// Чим закінчилася історія: 1 — варту прийнято, 2 — вогонь згашено.
     pub fin: i32,
+    /// Лічильники для досягнень і медалей.
+    pub tally: Map<i32>,
+    /// Бестіарій: скільки воїнів кожного виду здолано.
+    pub beasts: Map<i32>,
+    pub feats: Vec<Id>,
+    pub medals: Map<i32>,
+    /// Підказки, які вже показано.
+    pub tips: Vec<Id>,
 }
 
 fn map<T>(l: Vec<(&str, T)>) -> Map<T> {
@@ -187,6 +195,11 @@ impl Default for State {
             mates: vec![],
             mate: None,
             fin: 0,
+            tally: Map::new(),
+            beasts: Map::new(),
+            feats: vec![],
+            medals: Map::new(),
+            tips: vec![],
         }
     }
 }
@@ -201,11 +214,15 @@ pub struct Cfg {
     pub invert: bool,
     /// Швидкість бою: 1, 2 або 4.
     pub bspeed: i32,
+    /// Кадрів за секунду: 30, 40, 60 або 0 — скільки дає екран.
+    pub fps: i32,
+    /// Показувати підказки.
+    pub tips: bool,
 }
 
 thread_local! {
     static S: &'static RefCell<State> = Box::leak(Box::new(RefCell::new(State::default())));
-    static C: &'static RefCell<Cfg> = Box::leak(Box::new(RefCell::new(Cfg { music: 0.6, sfx: 0.8, quality: 1, full: true, sens: 1.0, invert: false, bspeed: 1 })));
+    static C: &'static RefCell<Cfg> = Box::leak(Box::new(RefCell::new(Cfg { music: 0.6, sfx: 0.8, quality: 1, full: true, sens: 1.0, invert: false, bspeed: 1, fps: 0, tips: true })));
     static REV: Cell<u64> = const { Cell::new(1) };
     static WEAR: Cell<u64> = const { Cell::new(1) };
     static TOASTS: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
@@ -256,12 +273,12 @@ pub fn load_cfg() {
     let f = |k: &str, d: f32| c.get_value_ex("main", k).default(&d.to_variant()).done().try_to_relaxed::<f32>().unwrap_or(d);
     let b = |k: &str, d: bool| c.get_value_ex("main", k).default(&d.to_variant()).done().try_to_relaxed::<bool>().unwrap_or(d);
     let o = cfg().clone();
-    *cfg_mut() = Cfg { music: f("music", o.music), sfx: f("sfx", o.sfx), quality: f("quality", o.quality as f32) as i32, full: b("full", o.full), sens: f("sens", o.sens), invert: b("invert", o.invert), bspeed: f("bspeed", o.bspeed as f32) as i32 };
+    *cfg_mut() = Cfg { music: f("music", o.music), sfx: f("sfx", o.sfx), quality: f("quality", o.quality as f32) as i32, full: b("full", o.full), sens: f("sens", o.sens), invert: b("invert", o.invert), bspeed: f("bspeed", o.bspeed as f32) as i32, fps: f("fps", o.fps as f32) as i32, tips: b("tips", o.tips) };
 }
 pub fn save_cfg() {
     let mut c = ConfigFile::new_gd();
     let o = cfg().clone();
-    for (k, v) in [("music", o.music.to_variant()), ("sfx", o.sfx.to_variant()), ("quality", o.quality.to_variant()), ("full", o.full.to_variant()), ("sens", o.sens.to_variant()), ("invert", o.invert.to_variant()), ("bspeed", o.bspeed.to_variant())] {
+    for (k, v) in [("music", o.music.to_variant()), ("sfx", o.sfx.to_variant()), ("quality", o.quality.to_variant()), ("full", o.full.to_variant()), ("sens", o.sens.to_variant()), ("invert", o.invert.to_variant()), ("bspeed", o.bspeed.to_variant()), ("fps", o.fps.to_variant()), ("tips", o.tips.to_variant())] {
         c.set_value("main", k, &v);
     }
     c.save(CFG);
@@ -364,6 +381,7 @@ pub fn load_text(t: &str) -> bool {
     whole(&mut v);
     let old14 = v.get("skills").is_none();
     let known: Vec<String> = v.get("talents").and_then(|t| t.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    let old16 = v.get("tally").is_none();
     let (old10, old12) = (v.get("talents").is_none() && old14, v.get("snow").is_none());
     let s: State = match serde_json::from_value(v) {
         Ok(s) => s,
@@ -376,6 +394,13 @@ pub fn load_text(t: &str) -> bool {
     *gm() = s;
     for (k, n) in &fresh.stock {
         gm().stock.entry(*k).or_insert(*n);
+    }
+    if old16 {
+        // до 1.7 перемог і скринь не рахували: відновлюємо, що можна
+        let mut s = gm();
+        let (w, f) = (s.won.len() as i32, s.found.len() as i32);
+        s.tally.insert("wins".into(), w);
+        s.tally.insert("chests".into(), f);
     }
     if old10 {
         migrate_1_0();
@@ -531,6 +556,7 @@ pub fn upgrade(id: Id) -> bool {
         let mut s = gm();
         s.gold -= c;
         *s.lv.entry(id).or_insert(0) += 1;
+        *s.tally.entry("smith".into()).or_insert(0) += 1;
     }
     sync();
     changed();
@@ -605,6 +631,7 @@ pub fn stat(k: &str) -> i32 {
         let full = s.side.get(&d.quests[1]).copied().unwrap_or(0) == 2;
         v += d.stats.get(k).copied().unwrap_or(0) * if full { 2 } else { 1 };
     }
+    v += crate::deeds::gives(k, &s.medals);
     for (p, stat, n) in PATHS {
         if stat == k {
             v += s.paths.get(p).copied().unwrap_or(0) * n;

@@ -93,6 +93,12 @@ impl UnitView {
         row.add_child(&col);
         UnitView { node, st, col, id: None }
     }
+    /// Інший підпис під назвою.
+    pub fn count(&self, t: &str) {
+        if let Some(mut l) = self.col.get_child(1).and_then(|c| c.try_cast::<Label>().ok()) {
+            l.set_text(t);
+        }
+    }
     pub fn show(&mut self, id: Id, n: i32, foe: bool) {
         self.show_as(id, n, 0, 0, foe);
     }

@@ -48,7 +48,7 @@ pub fn music(n: &str) {
             return;
         }
         s.now = n.into();
-        let mut st: Gd<AudioStreamOggVorbis> = res(&format!("res://assets/music/{n}.ogg"));
+        let mut st = crate::files::sound("music", n);
         st.set_loop(n != "victory");
         s.music.set_stream(&st);
         s.music.play();
@@ -93,7 +93,7 @@ pub fn pitched(n: &str, vol: f32, pitch: f32) {
     }
     let nm = pick(l);
     with(|s| {
-        let st = s.cache.entry(nm.into()).or_insert_with(|| res(&format!("res://assets/sfx/{nm}.ogg"))).clone();
+        let st = s.cache.entry(nm.into()).or_insert_with(|| crate::files::sound("sounds", nm).upcast()).clone();
         if let Some(p) = s.pool.iter_mut().find(|p| !p.is_playing()) {
             p.set_stream(&st);
             p.set_volume_db(db(vol * cfg().sfx));

@@ -110,6 +110,7 @@ pub async fn interact(u: Use) {
             wm().open_chest(&node, false);
             wm().drop_glow(key);
             gm().found.push(key);
+            crate::deeds::add("chests", 1);
             rt::sleep(0.9).await;
             snd::play("coins", 1.0);
             let gold = lucky(gold);
@@ -859,6 +860,7 @@ async fn assault(ids: [&'static str; 3], words: [&'static str; 2]) {
         let pay = (b.gold as f32 * db::HARD[g().diff.clamp(0, 2) as usize].3) as i32;
         gm().gold += pay;
         g::add_xp(b.xp);
+        crate::deeds::add("wins", 1);
     }
     reward(list[2], &r).await;
     for (id, n) in fell {
@@ -879,6 +881,13 @@ async fn reward(id: Id, r: &Outcome) {
     // «Перша допомога» ставить частину полеглих на ноги одразу
     let aid = g::skp("d_aid") + 0.1 * g::keep("clinic") as f32;
     let saved: Vec<(Id, i32, i32, i32)> = lost.iter().map(|q| (q.0, (q.1 as f32 * aid).round() as i32, q.2, q.3)).filter(|q| q.1 > 0).collect();
+    crate::deeds::add("wins", 1);
+    if lost.is_empty() && r.rounds > 0 {
+        crate::deeds::add("flaw", 1);
+    }
+    if g().diff == 2 {
+        crate::deeds::add("hard", 1);
+    }
     let more = if g::rank_of("d_fame") > 0 { 2 } else { 1 };
     {
         let mut s = gm();

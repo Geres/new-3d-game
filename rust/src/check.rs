@@ -112,6 +112,12 @@ pub async fn run() {
         godot_print!("обрано {:?}", g().army);
         assert_eq!(g().army.len(), 3);
     }
+    if has("files") {
+        godot_print!("militia hp {}, bad {:#?}", db::unit("militia").hp, crate::files::take_bad());
+    }
+    if has("deeds") {
+        deeds().await;
+    }
     if has("camp") {
         FAST.set(20.0);
         rt::spawn(clicker());
@@ -783,6 +789,8 @@ fn saves() {
 /// Портрети на повен зріст для друкованого довідника: `/tmp/units/<загін>.png`.
 async fn cards() {
     let _ = std::fs::create_dir_all("/tmp/units");
+    // світ позаду не потрібен: без нього портрети знімаються швидко
+    w().root.clone().set_visible(false);
     let mut vp = SubViewport::new_alloc();
     vp.set_size(Vector2i::new(440, 560));
     vp.set_use_own_world_3d(true);
@@ -793,24 +801,25 @@ async fn cards() {
     let mut c = Camera3D::new_alloc();
     c.set_fov(26.0);
     vp.add_child(&c);
-    for (id, u) in &db().u.units {
+    let only = game::auto().unwrap_or("").contains("birds");
+    for (id, u) in db().u.units.iter().filter(|q| !only || q.1.looks[0].file.is_some()) {
         let mut n = crate::art::figure(id, 0);
         vp.add_child(&n);
-        n.set_rotation_degrees(v3(0.0, -30.0, 0.0));
+        n.set_rotation_degrees(v3(0.0, if game::auto().unwrap_or("").contains("front") { 0.0 } else { -30.0 }, 0.0));
         crate::art::play(&n, &u.idle, 0.0, 1.0);
         let d = &u.looks[0];
         e.set_bg_color(if d.ash || d.dark { rgb(0.16, 0.085, 0.06) } else if d.fog || d.frost { rgb(0.06, 0.1, 0.14) } else { rgb(0.1, 0.13, 0.15) });
         let s = d.size();
         let (h, m) = match d.file.map(|f| f.s()) {
-            None => (2.35 * s, 0.98 * s),
+            None => (2.2 * s, 0.98 * s),
             Some("Yeti.gltf") => (3.9 * s, 1.45 * s),
-            Some("Bull.gltf") => (6.4 * s, 2.0 * s),
-            Some("Fox.gltf" | "Wolf.gltf" | "Husky.gltf") => (4.4 * s, 1.35 * s),
-            Some("Stag.gltf") => (6.0 * s, 2.0 * s),
+            Some("Bull.gltf") => (10.5 * s, 2.7 * s),
+            Some("Fox.gltf" | "Wolf.gltf" | "Husky.gltf") => (5.5 * s, 1.45 * s),
+            Some("Stag.gltf") => (7.6 * s, 2.6 * s),
             Some(_) => {
                 let q = crate::art::bounds(&n);
                 let w = q.size.x.max(q.size.z * 0.8);
-                ((q.size.y * 1.12).max(w * 1.25) * s, (q.position.y + q.size.y * 0.5) * s)
+                ((q.size.y * if *id == "wasps" { 1.7 } else { 1.12 }).max(w * if d.lift > 0.0 { 1.5 } else { 1.25 }) * s, (q.position.y + q.size.y * 0.5) * s)
             }
         };
         let far = h * 0.5 / rad(13.0).tan();
@@ -1525,4 +1534,83 @@ async fn night() {
         pm().lamp(l);
         at([-8.0, -8.0, 24.0, 50.0][i], [48.0, 48.0, 74.0, 30.0][i], [0.9, 0.9, -0.6, 0.0][i], &format!("n{i}")).await;
     }
+}
+
+/// 1.7: літопис, підказки, режими екрана, знахарки на відстані.
+async fn deeds() {
+    use crate::{annals, deeds as dd, teach};
+    // підказки в мандрівці
+    teach::test(true);
+    game::lock(false);
+    pm().active = true;
+    rt::until(|| g().tips.iter().any(|t| *t == "move")).await;
+    rt::sleep(0.5).await;
+    snap("tip_world").await;
+    assert!(teach::words("{use} {fwd}").contains("[E] W, A"));
+    teach::test(false);
+    teach::drop_all();
+    game::lock(true);
+    // лічильники, досягнення, медалі
+    assert!(dd::foes().len() > 30, "мало ворогів");
+    let atk = gs::stat("atk");
+    let gold = g().gold;
+    for i in dd::foes().into_iter().take(9) {
+        dd::meet(i);
+    }
+    let one = dd::foes()[0];
+    dd::slay(one, dd::need(&one), true);
+    assert!(dd::studied(&one));
+    dd::slay(dd::foes()[2], 95, false);
+    dd::add("wins", 41);
+    dd::add("casts", 30);
+    gs::changed();
+    dd::check();
+    assert!(g().medals["patrol"] == 2 && g().medals["cross"] == 1, "{:?}", g().medals);
+    assert_eq!(gs::stat("atk"), atk + 1);
+    assert!(g().gold > gold && g().feats.len() >= 3);
+    let n = g().feats.len();
+    gs::changed();
+    dd::check();
+    assert_eq!(g().feats.len(), n);
+    for i in 0..4 {
+        window(annals::open(i), &format!("an{i}")).await;
+    }
+    window(annals::guide(), "an_guide").await;
+    window(screens::settings(), "an_set").await;
+    for (f, want) in [(30, 30), (40, 40), (0, 0)] {
+        gs::cfg_mut().fps = f;
+        game::apply_fps();
+        assert_eq!(Engine::singleton().get_max_fps(), want);
+    }
+    // знахарки лікують через усе поле й стріляють
+    army(&[("healers", 6), ("swords", 5)]);
+    teach::test(true);
+    battle::start("farm".into(), None, 1.0, false);
+    rt::until(|| b().player_turn).await;
+    rt::sleep(0.6).await;
+    snap("tip_battle").await;
+    {
+        let mut x = bm();
+        let h = x.stacks.iter().position(|s| s.id == "healers").unwrap();
+        let s = x.stacks.iter().position(|s| s.id == "swords").unwrap();
+        x.stacks[s].n = 2;
+        x.stacks[s].poison = (3, 2);
+        let far = (0..x.cells.len() as i32).filter(|c| x.vacant(*c)).max_by_key(|c| battle::dist(*c, x.stacks[h].cell)).unwrap();
+        x.stacks[s].cell = far;
+        assert!(x.can_shoot(h) && x.abil_ok(h, s), "знахарки не дістають");
+        godot_print!("healers reach {} hexes", battle::dist(x.stacks[h].cell, far));
+    }
+    rt::until(|| b().stacks[b().me()].id == "healers" || { battle::do_guard(); false }).await;
+    let (h, s) = {
+        let x = b();
+        (x.me(), x.stacks.iter().position(|s| s.id == "swords").unwrap())
+    };
+    battle::heal_test(h, s).await;
+    assert!(b().stacks[s].n > 2 && b().stacks[s].poison.1 == 0, "не вилікувано");
+    teach::test(false);
+    // збереження зберігає літопис
+    gs::save();
+    assert!(gs::load_game() && g().medals["patrol"] == 2 && g().tips.len() > 1);
+    gs::delete_save();
+    godot_print!("deeds ok: feats {n}, foes {}", dd::foes().len());
 }

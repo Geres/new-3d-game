@@ -28,6 +28,7 @@ thread_local! {
     static WEAR: Cell<u64> = const { Cell::new(0) };
     /// Мана, що лишилася від попереднього бою штурму.
     pub static SIEGE: Cell<Option<i32>> = const { Cell::new(None) };
+    static HZ: Cell<f32> = const { Cell::new(0.0) };
     static PTS: Cell<i32> = const { Cell::new(0) };
 }
 /// Назва службової перевірки, якщо гру запущено з `--check`.
@@ -54,6 +55,20 @@ pub fn apply_window() {
     DisplayServer::singleton().window_set_mode(if g::cfg().full { M::FULLSCREEN } else { M::WINDOWED });
 }
 
+/// Частота екрана.
+pub fn hertz() -> i32 {
+    match DisplayServer::singleton().screen_get_refresh_rate() {
+        r if r > 1.0 => r.round() as i32,
+        _ => 60,
+    }
+}
+/// Межа кадрів. Якщо екран і так працює на цій частоті, рівний крок тримає сам екран.
+pub fn apply_fps() {
+    let want = g::cfg().fps;
+    let same = want == 0 || (hertz() - want).abs() <= 1;
+    Engine::singleton().set_max_fps(if same { 0 } else { want });
+}
+
 /// Єдиний вузол сцени: передає грі кадри та натискання.
 #[derive(GodotClass)]
 #[class(base = Node3D, init)]
@@ -67,6 +82,17 @@ impl INode3D for PopilMain {
             if let Some(c) = a.to_string().strip_prefix("--check") {
                 AUTO.set(Some(Id::new(c.trim_start_matches('=')).s()));
             }
+        }
+        if let Some(o) = auto().and_then(|a| a.strip_prefix("split=")) {
+            crate::files::split(o);
+            tree().quit();
+            return;
+        }
+        crate::files::open_packs();
+        if !crate::files::whole() {
+            Os::singleton().alert_ex("Бракує файлів у теці packs. Завантаж гру повністю ще раз.").title("Попіл і Присяга").done();
+            tree().quit_ex().exit_code(2).done();
+            return;
         }
         g::load_cfg();
         inp::setup();
@@ -91,7 +117,9 @@ impl INode3D for PopilMain {
             return;
         }
         apply_window();
+        apply_fps();
         menu();
+        complain();
     }
     fn process(&mut self, dt: f64) {
         rt::tick(dt);
@@ -140,6 +168,7 @@ pub fn quit() {
 fn shut() {
     battle::close();
     screens::drop_all();
+    crate::teach::drop_all();
     views::drop_all();
     crate::keep::drop_all();
     HUD.with(|h| *h.borrow_mut() = None);
@@ -150,7 +179,27 @@ fn shut() {
     LOCK.set(false);
 }
 
+/// Розповідає про зіпсовані файли, поки гравець у меню.
+fn complain() {
+    db::db();
+    let l = crate::files::take_bad();
+    if !l.is_empty() {
+        menu_do(async move {
+            say("Файли гри", &format!("{}\n\nЗамість них узято запасні копії, грати можна.", l.join("\n"))).await;
+        });
+    }
+}
+
 fn frame(dt: f32) {
+    // меню Steam Deck міняє частоту екрана просто під час гри
+    HZ.set(HZ.get() + dt);
+    if HZ.get() > 2.0 {
+        HZ.set(0.0);
+        apply_fps();
+    }
+    if world::ready() && player::ready() {
+        crate::teach::tick(dt);
+    }
     views::tick(dt);
     if battle::on_field() {
         battle::bm().process(dt);
@@ -180,7 +229,7 @@ fn with_hud(f: impl FnOnce(&mut Hud)) {
     });
 }
 /// Чи вільно ходить Ярина.
-fn free() -> bool {
+pub fn free() -> bool {
     player::ready() && world::ready() && !battle::on_field() && !LOCK.get() && p().active
 }
 /// Чи доступне місце зараз.
@@ -204,6 +253,7 @@ fn roam(dt: f32) {
         return;
     }
     gm().time += dt as f64;
+    crate::deeds::check();
     let (pos, more) = {
         let p = p();
         (p.pos(), if p.mounted { 1.0 } else { 0.0 })
@@ -295,6 +345,9 @@ fn keys(e: &Gd<InputEvent>) {
     } else if hit("talents") {
         snd::play("open", 0.6);
         scene(screens::skills());
+    } else if hit("deeds") {
+        snd::play("page", 0.8);
+        scene(crate::annals::open(0));
     } else if hit("pause") {
         scene(pause(true));
     }
@@ -314,6 +367,7 @@ pub async fn pause(can_save: bool) {
                 snd::apply();
             }
             Pause::Help => screens::help().await,
+            Pause::Deeds => crate::annals::open(0).await,
             Pause::Mates => {
                 story::mates().await;
                 break;
@@ -379,6 +433,7 @@ fn menu() {
     }
     add("Нова гра", Box::new(|| menu_do(fresh())));
     add("Налаштування", Box::new(|| menu_do(screens::settings())));
+    add("Порадник", Box::new(|| menu_do(crate::annals::guide())));
     add("Керування", Box::new(|| menu_do(screens::help())));
     add("Вийти з гри", Box::new(quit));
     dock(&v, LayoutPreset::CENTER_LEFT, 0);
@@ -391,6 +446,20 @@ fn menu() {
     dock(&ver, LayoutPreset::BOTTOM_RIGHT, 18);
     ver.set_h_grow_direction(GrowDirection::BEGIN);
     ver.set_v_grow_direction(GrowDirection::BEGIN);
+    let mut foot = vb(6);
+    m.add_child(&foot);
+    dock(&foot, LayoutPreset::TOP_RIGHT, 24);
+    foot.set_h_grow_direction(GrowDirection::BEGIN);
+    if auto().is_none() {
+        crate::files::ask_update(&m.clone().upcast(), move |ver| {
+            if foot.is_instance_valid() {
+                foot.add_child(&button(&format!("Оновити гру до {ver}"), 300.0, || {
+                    crate::files::start_update();
+                    quit();
+                }));
+            }
+        });
+    }
     focus(&v);
     MENU.with(|x| *x.borrow_mut() = Some(m));
 }

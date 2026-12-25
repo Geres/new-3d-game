@@ -5,3 +5,6 @@ godot-bin
 
 rust/target/
 game/bin/
+
+out/
+import.log

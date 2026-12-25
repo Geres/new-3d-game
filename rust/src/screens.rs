@@ -32,11 +32,11 @@ pub fn drop_all() {
     KEYS.with(|a| a.borrow_mut().clear());
 }
 
-struct Win {
-    root: Gd<ColorRect>,
+pub(crate) struct Win {
+    pub root: Gd<ColorRect>,
 }
 impl Win {
-    fn open(dim: f32) -> Win {
+    pub(crate) fn open(dim: f32) -> Win {
         let mut r = ColorRect::new_alloc();
         r.set_color(rgba(0.02, 0.015, 0.02, dim));
         game::ui_root().add_child(&r);
@@ -45,7 +45,7 @@ impl Win {
         Input::singleton().set_mouse_mode(input::MouseMode::VISIBLE);
         Win { root: r }
     }
-    fn center(&mut self, w: f32) -> Gd<VBoxContainer> {
+    pub(crate) fn center(&mut self, w: f32) -> Gd<VBoxContainer> {
         let mut cc = CenterContainer::new_alloc();
         self.root.add_child(&cc);
         fill(&cc);
@@ -59,10 +59,10 @@ impl Win {
     fn alt(&self, f: impl Fn() + 'static) {
         ALT.with(|a| *a.borrow_mut() = Some(Rc::new(f)));
     }
-    fn key(&self, k: &'static str, f: impl Fn() + 'static) {
+    pub(crate) fn key(&self, k: &'static str, f: impl Fn() + 'static) {
         KEYS.with(|a| a.borrow_mut().push((k, Rc::new(f))));
     }
-    fn close(self) {
+    pub(crate) fn close(self) {
         STACK.with(|s| s.borrow_mut().retain(|x| *x != self.root));
         ALT.with(|a| *a.borrow_mut() = None);
         KEYS.with(|a| a.borrow_mut().clear());
@@ -141,7 +141,7 @@ fn have(id: &str) -> i32 {
     g().army.iter().filter(|a| a.0 == *id).map(|a| a.1).sum()
 }
 /// Кнопка-рядок із власним умістом.
-fn row_button(w: f32, h: f32, margin: i32) -> (Gd<Button>, Gd<HBoxContainer>) {
+pub(crate) fn row_button(w: f32, h: f32, margin: i32) -> (Gd<Button>, Gd<HBoxContainer>) {
     let mut b = Button::new_alloc();
     min_size(&b, w, h);
     lively(&b);
@@ -151,23 +151,23 @@ fn row_button(w: f32, h: f32, margin: i32) -> (Gd<Button>, Gd<HBoxContainer>) {
     pass(&q);
     (b, q)
 }
-fn spacer() -> Gd<Control> {
+pub(crate) fn spacer() -> Gd<Control> {
     let c = gap(0.0, 0.0);
     expand(&c);
     c
 }
-fn space_down() -> Gd<Control> {
+pub(crate) fn space_down() -> Gd<Control> {
     let mut c = gap(0.0, 0.0);
     c.set_v_size_flags(SizeFlags::EXPAND_FILL);
     c
 }
-fn right(t: &str, s: i32, c: Color) -> Gd<Label> {
+pub(crate) fn right(t: &str, s: i32, c: Color) -> Gd<Label> {
     let mut l = strong(t, s, c);
     expand(&l);
     l.set_horizontal_alignment(HorizontalAlignment::RIGHT);
     l
 }
-fn heading(v: &mut Gd<VBoxContainer>, t: &str) -> Gd<HBoxContainer> {
+pub(crate) fn heading(v: &mut Gd<VBoxContainer>, t: &str) -> Gd<HBoxContainer> {
     let mut h = hb(14);
     v.add_child(&h);
     let l = title(t, 34, GOLD);
@@ -194,7 +194,7 @@ fn slot(a: Option<Squad>, marked: bool, size: f32) -> Gd<Button> {
     c.set_v_grow_direction(GrowDirection::BOTH);
     b
 }
-fn scroll(host: &mut Gd<impl Inherits<Node> + GodotClass>, w: f32, h: f32) -> Gd<ScrollContainer> {
+pub(crate) fn scroll(host: &mut Gd<impl Inherits<Node> + GodotClass>, w: f32, h: f32) -> Gd<ScrollContainer> {
     let mut s = ScrollContainer::new_alloc();
     min_size(&s, w, h);
     s.set_horizontal_scroll_mode(ScrollMode::DISABLED);
@@ -202,14 +202,14 @@ fn scroll(host: &mut Gd<impl Inherits<Node> + GodotClass>, w: f32, h: f32) -> Gd
     host.clone().upcast::<Node>().add_child(&s);
     s
 }
-fn list_box(host: &mut Gd<VBoxContainer>, h: f32) -> Gd<VBoxContainer> {
+pub(crate) fn list_box(host: &mut Gd<VBoxContainer>, h: f32) -> Gd<VBoxContainer> {
     let mut s = scroll(host, 446.0, h);
     let v = vb(5);
     expand(&v);
     s.add_child(&v);
     v
 }
-fn send<T: Copy + 'static>(b: &Gd<Button>, sig: &str, ch: &Chan<T>, v: T) {
+pub(crate) fn send<T: Copy + 'static>(b: &Gd<Button>, sig: &str, ch: &Chan<T>, v: T) {
     let c = ch.clone();
     on(b, sig, move || c.send(v));
 }
@@ -223,6 +223,8 @@ enum Hire {
     Done,
 }
 pub async fn recruit(who: &str, ids: &'static [Id]) {
+    crate::teach::first("hire").await;
+    crate::teach::first("lead").await;
     let mut w = Win::open(0.45);
     let mut v = w.center(1200.0);
     let ch: Chan<Hire> = Chan::new();
@@ -329,6 +331,7 @@ enum Army {
     Way,
 }
 pub async fn army() {
+    crate::teach::first("army").await;
     let mut w = Win::open(0.45);
     let mut v = w.center(1200.0);
     let ch: Chan<Army> = Chan::new();
@@ -721,6 +724,7 @@ const TABS: [(&str, &str, &[&str]); 8] = [
 ];
 /// Спорядження: слоти довкола героїні та ряд слотів коня ліворуч, торба сіткою праворуч.
 pub async fn gear() {
+    crate::teach::first("gear").await;
     let mut w = Win::open(0.45);
     let mut v = w.center(1232.0);
     v.add_theme_constant_override("separation", 8);
@@ -1138,6 +1142,7 @@ fn scrolls(key: &str) -> &'static [&'static str] {
     }
 }
 pub async fn shop(who: &str, key: &'static str) {
+    crate::teach::first("spell").await;
     let mut w = Win::open(0.45);
     let mut v = w.center(860.0);
     let ch: Chan<Shop> = Chan::new();
@@ -1316,6 +1321,7 @@ enum Skl {
 }
 thread_local!(static BRANCH: Cell<usize> = const { Cell::new(0) });
 pub async fn skills() {
+    crate::teach::first("skills").await;
     let mut w = Win::open(0.65);
     let mut v = w.center(1220.0);
     let ch: Chan<Skl> = Chan::new();
@@ -1831,6 +1837,7 @@ fn paint_map(o: &mut Gd<Control>, sel: Option<usize>, near: bool, tex: &Gd<Textu
     o.draw_colored_polygon(&PackedVector2Array::from([p + f * 17.0, p - f * 9.0 + s * 10.0, p - f * 4.0, p - f * 9.0 - s * 10.0]), Color::WHITE);
 }
 pub async fn map() {
+    crate::teach::first("map").await;
     if !world::ready() {
         return;
     }
@@ -2002,20 +2009,27 @@ pub async fn settings() {
     }
     let yes = |b: bool| if b { "Так" } else { "Ні" };
     let names = ["Швидка", "Збалансована", "Висока"];
-    let read = move |k: usize| match k {
-        0 => names[cfg().quality.clamp(0, 2) as usize],
-        1 => yes(cfg().full),
-        2 => yes(cfg().invert),
-        _ => db::HARD[g().diff.clamp(0, 2) as usize].0,
+    let read = move |k: usize| -> String {
+        match k {
+            0 => names[cfg().quality.clamp(0, 2) as usize].into(),
+            1 => yes(cfg().full).into(),
+            2 => match cfg().fps {
+                0 => format!("Як в екрана ({} Гц)", game::hertz()),
+                n => format!("{n} Гц"),
+            },
+            3 => yes(cfg().invert).into(),
+            4 => yes(cfg().tips).into(),
+            _ => db::HARD[g().diff.clamp(0, 2) as usize].0.into(),
+        }
     };
     // складність змінюється лише в самій грі
     let play = crate::player::ready();
-    for (k, t) in ["Графіка", "На весь екран", "Інвертувати камеру", "Складність боїв"].into_iter().enumerate().take(if play { 4 } else { 3 }) {
+    for (k, t) in ["Графіка", "На весь екран", "Частота кадрів", "Інвертувати камеру", "Підказки", "Складність боїв"].into_iter().enumerate().take(if play { 6 } else { 5 }) {
         gr.add_child(&label(t, 22, TEXT));
         let me: Rc<RefCell<Option<Gd<Button>>>> = Rc::default();
         let m = me.clone();
-        let b = button(read(k), 360.0, move || {
-            if k == 3 {
+        let b = button(&read(k), 360.0, move || {
+            if k == 5 {
                 let mut s = gm();
                 s.diff = (s.diff + 1) % 3;
             } else {
@@ -2023,19 +2037,34 @@ pub async fn settings() {
                 match k {
                     0 => c.quality = (c.quality + 1) % 3,
                     1 => c.full = !c.full,
-                    _ => c.invert = !c.invert,
+                    2 => {
+                        c.fps = match c.fps {
+                            0 => 30,
+                            30 => 40,
+                            40 => 60,
+                            _ => 0,
+                        }
+                    }
+                    3 => c.invert = !c.invert,
+                    _ => c.tips = !c.tips,
                 }
             }
             if k == 1 {
                 game::apply_window();
             }
+            if k == 2 {
+                game::apply_fps();
+            }
             if let Some(b) = m.borrow_mut().as_mut() {
-                b.set_text(read(k));
+                b.set_text(&read(k));
             }
         });
         *me.borrow_mut() = Some(b.clone());
         gr.add_child(&b);
     }
+    let mut n = wrap("Для 40 Гц на Steam Deck постав 40 і в меню «…» на самій консолі: так рух буде рівний, а батареї вистачить довше.", 650.0, 18, DIM);
+    center(&mut n);
+    v.add_child(&n);
     let c = ch.clone();
     v.add_child(&button("Готово", 0.0, move || c.send(())));
     focus(&gr);
@@ -2050,6 +2079,7 @@ pub enum Pause {
     Settings,
     Help,
     Mates,
+    Deeds,
     Menu,
 }
 pub async fn pause(can_save: bool) -> Pause {
@@ -2059,8 +2089,8 @@ pub async fn pause(can_save: bool) -> Pause {
     let mut t = title("Пауза", 34, GOLD);
     center(&mut t);
     v.add_child(&t);
-    for (t, p) in [("Продовжити", Pause::Back), ("Зберегти гру", Pause::Save), ("Супутники", Pause::Mates), ("Налаштування", Pause::Settings), ("Керування", Pause::Help), ("Вийти в меню", Pause::Menu)] {
-        if !matches!(p, Pause::Save | Pause::Mates) || can_save {
+    for (t, p) in [("Продовжити", Pause::Back), ("Зберегти гру", Pause::Save), ("Супутники", Pause::Mates), ("Літопис", Pause::Deeds), ("Налаштування", Pause::Settings), ("Керування", Pause::Help), ("Вийти в меню", Pause::Menu)] {
+        if !matches!(p, Pause::Save | Pause::Mates | Pause::Deeds) || can_save {
             let c = ch.clone();
             v.add_child(&button(t, 0.0, move || c.send(p)));
         }
@@ -2085,6 +2115,7 @@ pub async fn help() {
         ["Взаємодія", "A", "E"],
         ["Військо", "X", "Tab"],
         ["Карта, вміння, спорядження", "Select, хрестовина вгору, вниз", "M, K, U"],
+        ["Літопис: вороги, медалі, поради", "Хрестовина ліворуч", "J"],
         ["Вкладки у вікнах", "LB, RB", "F, V"],
         ["Меню", "Start", "Esc"],
         ["Бій: вибір гекса", "Лівий стік або хрестовина", "Миша"],
@@ -2119,6 +2150,7 @@ enum Keep {
 }
 /// Вікно застави: що збудовано, що дасть наступний рівень. Повертає, куди далі.
 pub async fn outpost() -> i32 {
+    crate::teach::first("keep").await;
     let mut w = Win::open(0.45);
     let mut v = w.center(1080.0);
     let ch: Chan<Keep> = Chan::new();
@@ -2232,6 +2264,7 @@ enum Mate {
 }
 /// Вікно супутників. Повертає того, з ким хочуть поговорити.
 pub async fn mates() -> Option<Id> {
+    crate::teach::first("mates").await;
     let mut w = Win::open(0.45);
     let mut v = w.center(1080.0);
     let ch: Chan<Mate> = Chan::new();

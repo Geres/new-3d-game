@@ -1,5 +1,6 @@
 //! Дані гри: загони, закляття, бої, спорядження, землі. Самі таблиці лежать у `data/*.json`.
 use godot::builtin::{Color, Vector3};
+use crate::files;
 use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::borrow::Borrow;
@@ -681,7 +682,51 @@ pub struct Camp {
     pub hire: Vec<(Id, i32, Vec<Id>)>,
 }
 
+/// Досягнення, медалі й бестіарій.
+#[derive(Deserialize)]
+pub struct Awards {
+    pub feats: Map<Feat>,
+    pub medals: Map<Medal>,
+    /// Скільки треба здолати, щоб вивчити ворога: за силою загону.
+    pub study: [i32; 3],
+}
+/// Що рахуємо: лічильник `stat` має дійти до `n`.
+#[derive(Deserialize)]
+pub struct Feat {
+    pub name: String,
+    pub text: String,
+    pub icon: Id,
+    pub stat: Id,
+    pub n: i32,
+    #[serde(default)]
+    pub gold: i32,
+}
+/// Медаль має три ступені; кожен додає `bonus` до показника `gives`.
+#[derive(Deserialize)]
+pub struct Medal {
+    pub name: String,
+    pub text: String,
+    pub icon: Id,
+    pub stat: Id,
+    pub steps: [i32; 3],
+    pub gives: Id,
+    pub bonus: [i32; 3],
+}
+/// Розділ порадника: підказки з'являються самі, коли до них доходить.
+#[derive(Deserialize)]
+pub struct Chapter {
+    pub name: String,
+    pub tips: Map<Tip>,
+}
+#[derive(Deserialize)]
+pub struct Tip {
+    pub name: String,
+    pub text: String,
+}
+
 pub struct Db {
+    pub aw: Awards,
+    pub guide: Vec<Chapter>,
     pub c: Camp,
     pub u: Units,
     pub m: Magic,
@@ -700,16 +745,52 @@ thread_local! {
 }
 
 fn load() -> Db {
-    fn p<T: for<'a> Deserialize<'a>>(n: &str, s: &str) -> T {
-        serde_json::from_str(s).unwrap_or_else(|e| panic!("data/{n}.json: {e}"))
+    let d = tables(true);
+    match d.check() {
+        None => d,
+        Some(e) => {
+            files::mismatch(e);
+            tables(false)
+        }
     }
-    let mut u: Units = p("units", include_str!("../data/units.json"));
+}
+/// `open` — читати відкриті файли з теки гри, інакше лише вбудовані.
+fn tables(open: bool) -> Db {
+    macro_rules! t {
+        ($n:literal) => {
+            files::table($n, include_str!(concat!("../data/", $n, ".json")), open)
+        };
+    }
+    let mut u: Units = t!("units");
     for (k, v) in u.units.iter_mut() {
         v.id = Some(*k);
     }
-    let b: Battles = p("battles", include_str!("../data/battles.json"));
-    let w: WorldData = p("world", include_str!("../data/world.json"));
-    Db { c: p("camp", include_str!("../data/camp.json")), u, m: p("magic", include_str!("../data/magic.json")), battles: b.battles, i: p("items", include_str!("../data/items.json")), lands: w.lands, notes: w.notes, side: w.side }
+    let b: Battles = t!("battles");
+    let w: WorldData = t!("world");
+    Db { c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
+}
+impl Db {
+    /// Чи сходяться посилання між таблицями. Повертає першу розбіжність.
+    fn check(&self) -> Option<String> {
+        let unit = |i: &Id| self.u.units.contains_key(i);
+        for (k, b) in &self.battles {
+            if let Some(q) = b.enemies.iter().chain(&b.army).find(|q| !unit(&q.0)) {
+                return Some(format!("у бою {k} загін {}, якого немає в units.json", q.0));
+            }
+            if let Some(l) = b.loot.filter(|l| !self.i.items.contains_key(l)) {
+                return Some(format!("у бою {k} здобич {l}, якої немає в items.json"));
+            }
+        }
+        for (k, h) in &self.m.heroes {
+            if let Some(q) = h.army.iter().find(|q| !unit(&q.0)) {
+                return Some(format!("у героїні {k} загін {}, якого немає в units.json", q.0));
+            }
+        }
+        if let Some(q) = self.c.hire.iter().flat_map(|q| &q.2).find(|q| !unit(q)) {
+            return Some(format!("на заставі наймають {q}, а в units.json такого немає"));
+        }
+        None
+    }
 }
 
 pub fn db() -> &'static Db {

@@ -2,7 +2,7 @@ name: Збірка гри (Windows і Steam Deck)
 on:
   push:
     branches: [main]
-    paths: ['game/**', 'rust/**', 'steamdeck/**', '.github/workflows/build.yml']
+    paths: ['game/**', 'rust/**', 'steamdeck/**', 'dist/**', '.github/workflows/build.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -66,50 +66,72 @@ jobs:
           wget -q $B/Godot_v${GODOT}_export_templates.tpz
           D=~/.local/share/godot/export_templates/${GODOT/-/.}; mkdir -p $D
           unzip -q -j Godot_v${GODOT}_export_templates.tpz templates/linux_release.x86_64 templates/windows_release_x86_64.exe templates/version.txt -d $D
+      - uses: actions/cache@v4
+        with:
+          path: game/.godot
+          key: import-${{ env.GODOT }}-${{ hashFiles('game/assets/**', 'game/shaders/**') }}
       - name: Імпорт ресурсів
         run: |
           ./godot-bin --headless --path game --import > import.log 2>&1 || true
           ! grep -E -A3 'ERROR|panic' import.log
-      - name: Експортувати гру
+      - name: Експортувати гру й розкласти на розділи
         id: export
         run: |
           mkdir -p game/build
           ./godot-bin --headless --path game --export-release "Linux" build/PopilIPrysiaha.x86_64
-          ./godot-bin --headless --path game --export-release "Windows" build/PopilIPrysiaha.exe
-          VER=$(grep -m1 -oP '^version = "\K[^"]+' rust/Cargo.toml)
-          echo "{\"build\": ${{ github.run_number }}, \"ver\": \"$VER\"}" > game/build/version.json
-          cp steamdeck/* game/build/; cp game/icon.png game/build/icon.png
-          (cd game/build && zip -q PopilIPrysiaha-Windows.zip PopilIPrysiaha.exe popil.dll)
-          ls -la game/build
-          [ $(stat -c%s game/build/PopilIPrysiaha.exe) -gt 100000000 ]
           [ $(stat -c%s game/build/PopilIPrysiaha.x86_64) -gt 70000000 ]
-          echo "ver=$VER" >> $GITHUB_OUTPUT
+          dist/build.sh game/build ~/.local/share/godot/export_templates/${GODOT/-/.} ${{ github.run_number }} out
+          cp steamdeck/* out/release/; cp game/icon.png out/release/icon.png
+          # повний файл потрібен лише старому лаунчеру: він завантажить його один раз і далі оновлюватиметься частинами
+          cp game/build/PopilIPrysiaha.x86_64 game/build/libpopil.so out/release/
+          ls -la out/release out/linux out/linux/packs
+          echo "ver=$(grep -m1 -oP '^version = "\K[^"]+' rust/Cargo.toml)" >> $GITHUB_OUTPUT
       - name: Пройти готову гру автоматом (Linux)
         run: |
-          cd game/build
-          for c in first quest quest3 quest4 quest5 camp mates side magic saves reach pad grid; do
+          cd out/linux
+          for c in first quest quest3 quest4 quest5 camp mates deeds side magic saves reach pad grid; do
             timeout 400 ./PopilIPrysiaha.x86_64 --headless -- --check=$c > /tmp/$c.log 2>&1 || true
             tail -30 /tmp/$c.log | cut -c1-200
             grep -q "CHECK DONE" /tmp/$c.log
             ! grep -qi "panic" /tmp/$c.log
           done
+      - name: Лаунчер завантажує гру частинами
+        run: |
+          export HOME=/tmp/deck PP_REL=file://$PWD/out/release
+          mkdir -p $HOME
+          sed 's/^exec .*/exit 0/' steamdeck/popil-launcher.sh | bash
+          cd $HOME/Games/PopilIPrysiaha && ls -la . packs data
+          timeout 300 ./PopilIPrysiaha.x86_64 --headless -- --check=first 2>&1 | tee /tmp/l.log | tail -5
+          grep -q "CHECK DONE" /tmp/l.log
       - uses: actions/upload-artifact@v4
         with:
-          name: game
-          path: game/build/*
+          name: release
+          path: out/release/*
 
   windows:
     name: Пройти готову гру автоматом (Windows)
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: game
+          name: release
+          path: release
+      - shell: powershell
+        run: |
+          Expand-Archive release/PopilIPrysiaha-Windows.zip game
+          # вдаємо, що таблиці застаріли, а код пошкоджено: оновлення має повернути лише їх
+          (Get-Content game/parts.txt) -replace '^(data|code-windows) .*', '$1 old' | Set-Content game/parts.txt -Encoding Ascii
+          Remove-Item game/popil.dll
+          powershell -NoProfile -ExecutionPolicy Bypass -File game/onovyty.ps1 -From "$PWD/release" -Quiet
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path game/popil.dll)) { exit 1 }
+          Get-ChildItem game
       - shell: bash
         run: |
-          for c in quest pad; do
+          cd game
+          for c in quest pad deeds; do
             timeout 400 ./PopilIPrysiaha.exe --headless --log-file "$PWD/$c.log" -- --check=$c || true
             tail -30 $c.log | cut -c1-200
             grep -q "CHECK DONE" $c.log
@@ -123,13 +145,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: game
+          name: release
           path: out
+      - name: Прибрати файли старої розкладки
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in PopilIPrysiaha.exe popil.dll; do gh release delete-asset latest $f -y -R ${{ github.repository }} || true; done
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: Попіл і Присяга ${{ needs.build.outputs.ver }}
           body: |
-            **Windows:** завантажте **PopilIPrysiaha-Windows.zip**, розпакуйте в одну папку й запустіть PopilIPrysiaha.exe. Файл popil.dll має лежати поруч.
+            **Windows:** завантажте **PopilIPrysiaha-Windows.zip**, розпакуйте всю папку й запустіть PopilIPrysiaha.exe. Далі гра оновлюється частинами: запустіть Onovyty-hru.cmd.
+            **Файли part-…zip** — розділи гри, їх завантажує оновлення, вручну вони не потрібні.
             **Steam Deck:** у режимі робочого стола завантажте **Install-PopilIPrysiaha.desktop**, двічі натисніть і підтвердьте запуск. Гра з'явиться в бібліотеці Steam, у розділі «Не зі Steam», і далі оновлюватиметься сама.
           files: out/*

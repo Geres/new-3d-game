@@ -84,6 +84,7 @@ pub fn setup() {
     k("b_info", &[Key::T], Some(JoyButton::BACK));
     k("map", &[Key::M], Some(JoyButton::BACK));
     k("talents", &[Key::K], Some(JoyButton::DPAD_UP));
+    k("deeds", &[Key::J], Some(JoyButton::DPAD_LEFT));
     k("gear", &[Key::U], Some(JoyButton::DPAD_DOWN));
     k("b_rl", &[Key::Q], None);
     k("b_rr", &[Key::E], None);
@@ -129,6 +130,7 @@ pub fn key(a: &str) -> &'static str {
         "map" => ("M", "⧉"),
         "talents" => ("K", "↑"),
         "gear" => ("U", "↓"),
+        "deeds" => ("J", "←"),
         "ui_accept" => ("Enter", "A"),
         "ui_cancel" => ("Esc", "B"),
         _ => ("?", "?"),
