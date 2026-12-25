@@ -1,0 +1,35 @@
+{
+"spells": {
+  "fire": {"name": "Вогняна стріла", "school": "Вогонь", "col": [1.0, 0.45, 0.12, 1.0], "target": "enemy", "cost": [5, 6, 7], "power": [55, 90, 140], "text": "Завдає ворожому загону %d шкоди вогнем."},
+  "heal": {"name": "Подих життя", "school": "Світло", "col": [1.0, 0.9, 0.5, 1.0], "target": "ally", "cost": [5, 6, 7], "power": [50, 90, 150], "text": "Відновлює загону %d здоров'я й повертає полеглих у стрій."},
+  "stone": {"name": "Кам'яна шкіра", "school": "Земля", "col": [0.65, 0.75, 0.5, 1.0], "target": "ally", "cost": [4, 5, 6], "power": [25, 35, 45], "text": "На 3 раунди зменшує шкоду, яку отримує загін, на %d%%."}
+},
+"paths": {
+  "order": {"name": "Порядок", "col": [0.95, 0.82, 0.45, 1.0]},
+  "power": {"name": "Сила", "col": [0.95, 0.38, 0.28, 1.0]},
+  "anarchy": {"name": "Анархія", "col": [0.75, 0.45, 0.9, 1.0]},
+  "mastery": {"name": "Майстерність", "col": [0.4, 0.72, 0.98, 1.0]}
+},
+"talents": {
+  "o1": {"path": "order", "ring": 1, "icon": "crown_a", "name": "Стяг застави", "text": "Лідерство +15"},
+  "o2": {"path": "order", "ring": 2, "icon": "shield", "name": "Вишкіл", "text": "Захист +2"},
+  "o3": {"path": "order", "ring": 2, "icon": "suit_hearts", "name": "Турбота про своїх", "text": "«Подих життя» і «Перев'язка» лікують на 30% більше"},
+  "o4": {"path": "order", "ring": 3, "icon": "crown_b", "name": "Голос капітанки", "text": "Лідерство +25"},
+  "o5": {"path": "order", "ring": 3, "icon": "structure_wall", "name": "Перша лінія", "text": "У першому раунді військо отримує на 25% менше шкоди"},
+  "p1": {"path": "power", "ring": 1, "icon": "sword", "name": "Важка рука", "text": "Атака +2"},
+  "p2": {"path": "power", "ring": 2, "icon": "resource_lumber", "name": "Натиск", "text": "Ближній бій: шкода +12%"},
+  "p3": {"path": "power", "ring": 2, "icon": "chess_knight", "name": "Звірина міць", "text": "Вовки й лиси завдають на 20% більше шкоди"},
+  "p4": {"path": "power", "ring": 3, "icon": "award", "name": "Лють", "text": "Атака +3"},
+  "p5": {"path": "power", "ring": 3, "icon": "arrow_clockwise", "name": "Швидкий марш", "text": "У першому раунді всі загони проходять на 1 гекс далі"},
+  "a1": {"path": "anarchy", "ring": 1, "icon": "pouch", "name": "Здобич", "text": "Золота за бої на 25% більше"},
+  "a2": {"path": "anarchy", "ring": 2, "icon": "bow", "name": "Влучне око", "text": "Постріли: шкода +12%"},
+  "a3": {"path": "anarchy", "ring": 2, "icon": "fire", "name": "Вогняна кров", "text": "«Вогняна стріла» б'є на 25% сильніше"},
+  "a4": {"path": "anarchy", "ring": 3, "icon": "skull", "name": "Без жалю", "text": "Шкода +20% по загонах, де вже є полеглі"},
+  "a5": {"path": "anarchy", "ring": 3, "icon": "hand", "name": "Підступність", "text": "Удари у відповідь слабші на 30%"},
+  "m1": {"path": "mastery", "ring": 1, "icon": "flask_half", "name": "Глибокий подих", "text": "Мана +6"},
+  "m2": {"path": "mastery", "ring": 2, "icon": "book_open", "name": "Рунна грамота", "text": "Магія +2"},
+  "m3": {"path": "mastery", "ring": 2, "icon": "hourglass", "name": "Ощадне слово", "text": "Закляття коштують на 1 ману менше"},
+  "m4": {"path": "mastery", "ring": 3, "icon": "book_closed", "name": "Друге слово", "text": "Два закляття за раунд"},
+  "m5": {"path": "mastery", "ring": 3, "icon": "flask_full", "name": "Невичерпність", "text": "Мана +10"}
+}
+}

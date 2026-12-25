@@ -2,18 +2,63 @@ name: Збірка гри (Windows і Steam Deck)
 on:
   push:
     branches: [main]
-    paths: ['game/**', 'steamdeck/**', '.github/workflows/build.yml']
+    paths: ['game/**', 'rust/**', 'steamdeck/**', '.github/workflows/build.yml']
   workflow_dispatch:
 permissions:
   contents: write
 env:
   GODOT: 4.7.1-stable
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  dll:
+    name: Код гри для Windows
+    runs-on: windows-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: win-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Скомпілювати
+        shell: bash
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          cd rust && cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dll
+          path: rust/target/release/popil.dll
+          if-no-files-found: error
+
+  build:
+    name: Збірка й проходження
+    needs: dll
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    outputs:
+      ver: ${{ steps.export.outputs.ver }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: linux-${{ hashFiles('rust/Cargo.lock') }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: dll
+          path: game/bin
+      - name: Скомпілювати код гри для Steam Deck
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          (cd rust && cargo build --release --locked)
+          cp rust/target/release/libpopil.so game/bin/
+          ls -la game/bin
       - name: Завантажити Godot і шаблони експорту
         run: |
           B=https://github.com/godotengine/godot/releases/download/${GODOT}
@@ -24,30 +69,67 @@ jobs:
       - name: Імпорт ресурсів
         run: |
           ./godot-bin --headless --path game --import > import.log 2>&1 || true
-          ! grep -E -A3 'SCRIPT ERROR|Parse Error' import.log
-      - name: Проходження завдання автоматом
-        run: |
-          timeout 300 ./godot-bin --headless --path game -- --check=quest | tee check.log
-          grep -q "CHECK DONE" check.log
-          ! grep -q "SCRIPT ERROR" check.log
+          ! grep -E -A3 'ERROR|panic' import.log
       - name: Експортувати гру
+        id: export
         run: |
           mkdir -p game/build
           ./godot-bin --headless --path game --export-release "Linux" build/PopilIPrysiaha.x86_64
           ./godot-bin --headless --path game --export-release "Windows" build/PopilIPrysiaha.exe
-          VER=$(grep -oP 'VERSION := "\K[^"]+' game/scripts/db.gd)
+          VER=$(grep -m1 -oP '^version = "\K[^"]+' rust/Cargo.toml)
           echo "{\"build\": ${{ github.run_number }}, \"ver\": \"$VER\"}" > game/build/version.json
           cp steamdeck/* game/build/; cp game/icon.png game/build/icon.png
+          (cd game/build && zip -q PopilIPrysiaha-Windows.zip PopilIPrysiaha.exe popil.dll)
           ls -la game/build
           [ $(stat -c%s game/build/PopilIPrysiaha.exe) -gt 100000000 ]
           [ $(stat -c%s game/build/PopilIPrysiaha.x86_64) -gt 70000000 ]
-          echo "VER=$VER" >> $GITHUB_ENV
-      - name: Опублікувати
-        uses: softprops/action-gh-release@v2
+          echo "ver=$VER" >> $GITHUB_OUTPUT
+      - name: Пройти готову гру автоматом (Linux)
+        run: |
+          cd game/build
+          for c in quest pad grid; do
+            timeout 400 ./PopilIPrysiaha.x86_64 --headless -- --check=$c > /tmp/$c.log 2>&1 || true
+            tail -30 /tmp/$c.log | cut -c1-200
+            grep -q "CHECK DONE" /tmp/$c.log
+            ! grep -qi "panic" /tmp/$c.log
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game
+          path: game/build/*
+
+  windows:
+    name: Пройти готову гру автоматом (Windows)
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: game
+      - shell: bash
+        run: |
+          for c in quest pad; do
+            timeout 400 ./PopilIPrysiaha.exe --headless --log-file "$PWD/$c.log" -- --check=$c || true
+            tail -30 $c.log | cut -c1-200
+            grep -q "CHECK DONE" $c.log
+            ! grep -qi "panic" $c.log
+          done
+
+  publish:
+    name: Опублікувати
+    needs: [build, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: game
+          path: out
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Попіл і Присяга ${{ env.VER }}
+          name: Попіл і Присяга ${{ needs.build.outputs.ver }}
           body: |
-            **PopilIPrysiaha.exe** — для Windows: завантажте й запустіть.
-            **Steam Deck** — у режимі робочого стола завантажте **Install-PopilIPrysiaha.desktop**, двічі натисніть і підтвердьте запуск. Гра з'явиться в бібліотеці Steam, у розділі «Не зі Steam», і далі оновлюватиметься сама.
-          files: game/build/*
+            **Windows:** завантажте **PopilIPrysiaha-Windows.zip**, розпакуйте в одну папку й запустіть PopilIPrysiaha.exe. Файл popil.dll має лежати поруч.
+            **Steam Deck:** у режимі робочого стола завантажте **Install-PopilIPrysiaha.desktop**, двічі натисніть і підтвердьте запуск. Гра з'явиться в бібліотеці Steam, у розділі «Не зі Steam», і далі оновлюватиметься сама.
+          files: out/*

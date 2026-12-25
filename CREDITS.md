@@ -18,3 +18,8 @@
 | Шрифти Alegreya, Alegreya Sans | Juan Pablo del Peral, Huerta Tipográfica | github.com/google/fonts (OFL 1.1, `game/assets/fonts/OFL.txt`) |
 
 Лук, спис, коса, посох, сідло, скирти, камені мандрів, портали, ліхтарі, намети, лінзи й промені, крига, рельєф, вода й візуальні ефекти створено кодом гри.
+
+## Бібліотеки коду
+
+- [godot-rust/gdext](https://github.com/godot-rust/gdext) (MPL-2.0): зв'язок коду на Rust із Godot.
+- [serde, serde_json](https://serde.rs) та [indexmap](https://github.com/indexmap-rs/indexmap) (MIT / Apache-2.0): таблиці даних і збереження.

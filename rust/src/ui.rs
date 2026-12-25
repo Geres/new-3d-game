@@ -1,0 +1,323 @@
+//! Спільний вигляд інтерфейсу.
+use crate::db::unit;
+use crate::util::*;
+use crate::{faces, inp, snd};
+use godot::builtin::{Side, vdict};
+use godot::classes::control::{LayoutPreset, LayoutPresetMode, MouseFilter, SizeFlags};
+use godot::classes::text_server::AutowrapMode;
+use godot::classes::texture_rect::{ExpandMode, StretchMode};
+use godot::classes::*;
+use godot::global::{HorizontalAlignment, VerticalAlignment};
+use godot::prelude::*;
+use std::cell::RefCell;
+
+pub const GOLD: Color = Color::from_rgb(0.93, 0.76, 0.45);
+pub const TEXT: Color = Color::from_rgb(0.93, 0.89, 0.82);
+pub const DIM: Color = Color::from_rgb(0.72, 0.67, 0.6);
+pub const BG: Color = Color::from_rgba(0.075, 0.06, 0.06, 0.94);
+pub const NONE: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.0);
+pub const EDGE: Color = Color::from_rgb(0.42, 0.31, 0.18);
+
+struct Look {
+    theme: Gd<Theme>,
+    head: Gd<Font>,
+    bold: Gd<Font>,
+}
+struct Hint {
+    panel: Gd<PanelContainer>,
+    label: Gd<Label>,
+    action: String,
+}
+thread_local! {
+    static LOOK: RefCell<Option<Look>> = const { RefCell::new(None) };
+    static HINTS: RefCell<Vec<Hint>> = const { RefCell::new(Vec::new()) };
+}
+pub fn drop_all() {
+    LOOK.with(|l| *l.borrow_mut() = None);
+    HINTS.with(|l| l.borrow_mut().clear());
+}
+
+pub fn style(bg: Color, border: Color, w: i32, r: i32, pad: f32) -> Gd<StyleBoxFlat> {
+    let mut b = StyleBoxFlat::new_gd();
+    b.set_bg_color(bg);
+    b.set_border_color(border);
+    b.set_border_width_all(w);
+    b.set_corner_radius_all(r);
+    b.set_content_margin_all(pad);
+    b
+}
+pub fn side_pad(b: &mut Gd<StyleBoxFlat>, p: f32) {
+    b.set_content_margin(Side::LEFT, p);
+    b.set_content_margin(Side::RIGHT, p);
+}
+
+pub fn theme() -> Gd<Theme> {
+    LOOK.with(|l| l.borrow_mut().get_or_insert_with(make_theme).theme.clone())
+}
+pub fn head() -> Gd<Font> {
+    LOOK.with(|l| l.borrow_mut().get_or_insert_with(make_theme).head.clone())
+}
+pub fn bold() -> Gd<Font> {
+    LOOK.with(|l| l.borrow_mut().get_or_insert_with(make_theme).bold.clone())
+}
+fn make_theme() -> Look {
+    let mut th = Theme::new_gd();
+    let mut f = FontVariation::new_gd();
+    f.set_base_font(&res::<Font>("res://assets/fonts/Alegreya.ttf"));
+    f.set_variation_opentype(&vdict! { "wght" => 700 }.upcast_any_dictionary());
+    let bold: Gd<Font> = res("res://assets/fonts/AlegreyaSans-Bold.ttf");
+    th.set_default_font(&res::<Font>("res://assets/fonts/AlegreyaSans-Medium.ttf"));
+    th.set_default_font_size(22);
+    th.set_color("font_color", "Label", TEXT);
+    th.set_stylebox("panel", "PanelContainer", &style(BG, rgba(0.52, 0.38, 0.2, 0.9), 2, 8, 22.0));
+    let b = |bg: Color, bd: Color, w: i32| {
+        let mut s = style(bg, bd, w, 5, 10.0);
+        side_pad(&mut s, 20.0);
+        s
+    };
+    let hv = b(rgb(0.3, 0.19, 0.12), GOLD, 2);
+    th.set_stylebox("normal", "Button", &b(rgba(0.17, 0.125, 0.1, 0.95), EDGE, 1));
+    th.set_stylebox("hover", "Button", &hv);
+    th.set_stylebox("focus", "Button", &hv);
+    th.set_stylebox("pressed", "Button", &b(rgb(0.45, 0.22, 0.1), GOLD, 2));
+    th.set_stylebox("disabled", "Button", &b(rgba(0.11, 0.1, 0.1, 0.8), rgb(0.25, 0.23, 0.2), 1));
+    th.set_color("font_color", "Button", TEXT);
+    th.set_color("font_hover_color", "Button", Color::WHITE);
+    th.set_color("font_focus_color", "Button", Color::WHITE);
+    th.set_color("font_disabled_color", "Button", rgb(0.5, 0.47, 0.44));
+    th.set_font("font", "Button", &bold);
+    th.set_font_size("font_size", "Button", 23);
+    th.set_stylebox("slider", "HSlider", &style(rgb(0.2, 0.16, 0.13), rgb(0.4, 0.3, 0.2), 1, 5, 4.0));
+    th.set_stylebox("grabber_area", "HSlider", &style(rgb(0.75, 0.45, 0.18), NONE, 0, 5, 4.0));
+    th.set_stylebox("grabber_area_highlight", "HSlider", &style(GOLD, NONE, 0, 5, 4.0));
+    th.set_stylebox("focus", "HSlider", &style(NONE, GOLD, 2, 5, 4.0));
+    Look { theme: th, head: f.upcast(), bold }
+}
+
+pub fn ctl<T: Inherits<Control> + GodotClass>(c: &Gd<T>) -> Gd<Control> {
+    c.clone().upcast()
+}
+pub fn pass<T: Inherits<Control> + GodotClass>(c: &Gd<T>) {
+    ctl(c).set_mouse_filter(MouseFilter::IGNORE);
+}
+/// Розтягує на весь батьківський прямокутник.
+pub fn fill<T: Inherits<Control> + GodotClass>(c: &Gd<T>) {
+    ctl(c).set_anchors_and_offsets_preset(LayoutPreset::FULL_RECT);
+}
+/// Притискає до краю або кута, з відступом; розмір бере за вмістом.
+pub fn dock<T: Inherits<Control> + GodotClass>(c: &Gd<T>, p: LayoutPreset, margin: i32) {
+    ctl(c).set_anchors_and_offsets_preset_ex(p).resize_mode(LayoutPresetMode::MINSIZE).margin(margin).done();
+}
+pub fn min_size<T: Inherits<Control> + GodotClass>(c: &Gd<T>, w: f32, h: f32) {
+    ctl(c).set_custom_minimum_size(v2(w, h));
+}
+/// Не розтягувати по ширині: стояти на початку або посередині.
+pub fn shrink<T: Inherits<Control> + GodotClass>(c: &Gd<T>, center: bool) {
+    ctl(c).set_h_size_flags(if center { SizeFlags::SHRINK_CENTER } else { SizeFlags::SHRINK_BEGIN });
+}
+pub fn expand<T: Inherits<Control> + GodotClass>(c: &Gd<T>) {
+    ctl(c).set_h_size_flags(SizeFlags::EXPAND_FILL);
+}
+pub fn gap(w: f32, h: f32) -> Gd<Control> {
+    let c = Control::new_alloc();
+    min_size(&c, w, h);
+    pass(&c);
+    c
+}
+
+pub fn label(t: &str, size: i32, col: Color) -> Gd<Label> {
+    let mut l = Label::new_alloc();
+    l.set_text(t);
+    l.add_theme_font_size_override("font_size", size);
+    l.add_theme_color_override("font_color", col);
+    l
+}
+pub fn strong(t: &str, size: i32, col: Color) -> Gd<Label> {
+    let mut l = label(t, size, col);
+    l.add_theme_font_override("font", &bold());
+    l
+}
+pub fn title(t: &str, size: i32, col: Color) -> Gd<Label> {
+    let mut l = label(t, size, col);
+    l.add_theme_font_override("font", &head());
+    l
+}
+/// Текст, що переноситься на задану ширину.
+pub fn wrap(t: &str, w: f32, size: i32, col: Color) -> Gd<Label> {
+    let mut l = label(t, size, col);
+    l.set_autowrap_mode(AutowrapMode::WORD_SMART);
+    min_size(&l, w, 0.0);
+    l
+}
+pub fn center(l: &mut Gd<Label>) {
+    l.set_horizontal_alignment(HorizontalAlignment::CENTER);
+}
+pub fn outline(l: &mut Gd<Label>, n: i32) {
+    l.add_theme_constant_override("outline_size", n);
+    l.add_theme_color_override("font_outline_color", rgba(0.03, 0.02, 0.02, 0.85));
+}
+/// Фокус іде за мишею, а рух фокуса чути.
+pub fn lively(b: &Gd<Button>) {
+    now_on(b, "focus_entered", || snd::play("move", 0.25));
+    let mut x = b.clone();
+    now_on(b, "mouse_entered", move || {
+        if !x.is_disabled() {
+            x.grab_focus();
+        }
+    });
+}
+pub fn button(t: &str, w: f32, f: impl Fn() + 'static) -> Gd<Button> {
+    let mut b = Button::new_alloc();
+    b.set_text(t);
+    min_size(&b, w, 46.0);
+    on(&b, "pressed", move || {
+        snd::play("click", 0.6);
+        f();
+    });
+    lively(&b);
+    b
+}
+pub fn vb(sep: i32) -> Gd<VBoxContainer> {
+    let mut v = VBoxContainer::new_alloc();
+    v.add_theme_constant_override("separation", sep);
+    v
+}
+pub fn hb(sep: i32) -> Gd<HBoxContainer> {
+    let mut v = HBoxContainer::new_alloc();
+    v.add_theme_constant_override("separation", sep);
+    v
+}
+pub fn grid(cols: i32, h: i32, v: i32) -> Gd<GridContainer> {
+    let mut g = GridContainer::new_alloc();
+    g.set_columns(cols);
+    g.add_theme_constant_override("h_separation", h);
+    g.add_theme_constant_override("v_separation", v);
+    g
+}
+pub fn panel(s: &Gd<StyleBoxFlat>) -> Gd<PanelContainer> {
+    let mut p = PanelContainer::new_alloc();
+    p.add_theme_stylebox_override("panel", s);
+    p
+}
+pub fn bar(v: f32, max: f32, col: Color, w: f32, h: f32) -> Gd<ProgressBar> {
+    let mut p = ProgressBar::new_alloc();
+    p.set_max(max as f64);
+    p.set_step(0.001);
+    p.set_value(v as f64);
+    p.set_show_percentage(false);
+    min_size(&p, w, h);
+    p.add_theme_stylebox_override("background", &style(rgba(0.12, 0.1, 0.1, 0.9), rgb(0.35, 0.28, 0.2), 1, 3, 0.0));
+    p.add_theme_stylebox_override("fill", &style(col, NONE, 0, 3, 0.0));
+    pass(&p);
+    p
+}
+pub fn icon(name: &str, s: f32, col: Color) -> Gd<TextureRect> {
+    let mut t = TextureRect::new_alloc();
+    t.set_texture(&res::<Texture2D>(&format!("res://assets/icons/{name}.png")));
+    t.set_expand_mode(ExpandMode::IGNORE_SIZE);
+    t.set_stretch_mode(StretchMode::KEEP_ASPECT_CENTERED);
+    min_size(&t, s, s);
+    t.set_modulate(col);
+    pass(&t);
+    t
+}
+
+fn paint_hint(h: &mut Hint) {
+    let k = inp::key(&h.action);
+    h.label.set_text(k);
+    let grey = rgb(0.23, 0.21, 0.2);
+    let c = match (inp::pad(), k) {
+        (true, "A") => rgb(0.2, 0.55, 0.25),
+        (true, "B") => rgb(0.68, 0.2, 0.17),
+        (true, "X") => rgb(0.17, 0.38, 0.7),
+        (true, "Y") => rgb(0.72, 0.55, 0.12),
+        _ => grey,
+    };
+    let mut b = style(c, rgba(1.0, 1.0, 1.0, 0.45), 1, if inp::pad() { 18 } else { 5 }, 3.0);
+    if k.chars().count() > 1 {
+        side_pad(&mut b, 9.0);
+    }
+    h.panel.add_theme_stylebox_override("panel", &b);
+}
+/// Перемальовує підказки, коли гравець узяв інший пристрій.
+pub fn refresh_hints() {
+    HINTS.with(|l| {
+        let mut l = l.borrow_mut();
+        l.retain(|h| h.panel.is_instance_valid());
+        l.iter_mut().for_each(paint_hint);
+    });
+}
+/// Підказка з кнопкою: кругла для геймпада, квадратна для клавіатури. Повертає рядок і його текст.
+pub fn hint(action: &str, text: &str, size: i32) -> (Gd<HBoxContainer>, Gd<Label>) {
+    let mut row = hb(8);
+    pass(&row);
+    let mut p = PanelContainer::new_alloc();
+    pass(&p);
+    let mut l = strong("", size - 1, Color::WHITE);
+    center(&mut l);
+    l.set_vertical_alignment(VerticalAlignment::CENTER);
+    min_size(&l, size as f32 + 6.0, size as f32 + 6.0);
+    p.add_child(&l);
+    row.add_child(&p);
+    let mut t = label(text, size, TEXT);
+    outline(&mut t, 6);
+    row.add_child(&t);
+    let mut h = Hint { panel: p, label: l, action: action.into() };
+    paint_hint(&mut h);
+    HINTS.with(|l| {
+        let mut l = l.borrow_mut();
+        l.retain(|h| h.panel.is_instance_valid());
+        l.push(h);
+    });
+    (row, t)
+}
+
+pub fn pic(id: &str, s: f32) -> Gd<TextureRect> {
+    let mut t = TextureRect::new_alloc();
+    if let Some(f) = faces::get(id) {
+        t.set_texture(&f);
+    }
+    t.set_expand_mode(ExpandMode::IGNORE_SIZE);
+    t.set_stretch_mode(StretchMode::KEEP_ASPECT_COVERED);
+    min_size(&t, s, s);
+    pass(&t);
+    t
+}
+/// Картка загону: портрет, кількість, назва.
+pub fn card(id: &str, n: i32, s: f32, name_on: bool) -> Gd<VBoxContainer> {
+    let mut v = vb(2);
+    pass(&v);
+    let mut p = panel(&style(rgba(0.12, 0.1, 0.1, 0.9), unit(id).col.with_alpha(0.9), 2, 6, 2.0));
+    pass(&p);
+    shrink(&p, true);
+    p.add_child(&pic(id, s));
+    let mut l = strong(&if id == "hero" { String::new() } else { n.to_string() }, 22, Color::WHITE);
+    outline(&mut l, 8);
+    l.set_horizontal_alignment(HorizontalAlignment::RIGHT);
+    l.set_vertical_alignment(VerticalAlignment::BOTTOM);
+    p.add_child(&l);
+    v.add_child(&p);
+    if name_on {
+        let mut q = wrap(&unit(id).name, s + 26.0, 17, DIM);
+        center(&mut q);
+        v.add_child(&q);
+    }
+    v
+}
+
+/// Перша доступна кнопка всередині отримує фокус.
+pub fn focus<T: Inherits<Node> + GodotClass>(n: &Gd<T>) -> bool {
+    let n = n.clone().upcast::<Node>();
+    if let Ok(mut b) = n.clone().try_cast::<Button>()
+        && !b.is_disabled()
+        && b.is_visible_in_tree()
+    {
+        b.grab_focus();
+        return true;
+    }
+    if let Ok(mut b) = n.clone().try_cast::<HSlider>() {
+        b.grab_focus();
+        return true;
+    }
+    n.get_children().iter_shared().any(|c| focus(&c))
+}

@@ -1,0 +1,104 @@
+//! Портрети загонів: знімаються з моделей під час завантаження.
+use crate::db::{Id, Look, db};
+use crate::util::*;
+use crate::{art, hero, rt};
+use godot::classes::environment::{AmbientSource, BgMode, ToneMapper};
+use godot::classes::*;
+use godot::prelude::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+thread_local!(static T: RefCell<HashMap<Id, Gd<Texture2D>>> = RefCell::new(HashMap::new()));
+
+pub fn get(id: &str) -> Option<Gd<Texture2D>> {
+    T.with(|t| t.borrow().get(id).cloned())
+}
+pub fn drop_all() {
+    T.with(|t| t.borrow_mut().clear());
+}
+
+/// Студійне світло для портретів і вікон із моделлю.
+pub fn studio(vp: &mut Gd<SubViewport>, bg: Color, rim: bool) -> Gd<Environment> {
+    let mut we = WorldEnvironment::new_alloc();
+    let mut e = Environment::new_gd();
+    e.set_background(BgMode::COLOR);
+    e.set_bg_color(bg);
+    e.set_ambient_source(AmbientSource::COLOR);
+    e.set_ambient_light_color(rgb(0.72, 0.79, 1.0));
+    e.set_ambient_light_energy(0.58);
+    e.set_tonemapper(ToneMapper::ACES);
+    we.set_environment(&e);
+    vp.add_child(&we);
+    let mut lights = vec![(v3(-30.0, 40.0, 0.0), rgb(1.0, 0.88, 0.7), 1.8)];
+    if rim {
+        lights.push((v3(-10.0, 200.0, 0.0), rgb(0.5, 0.7, 1.0), 0.9));
+    }
+    for (r, c, n) in lights {
+        let mut l = DirectionalLight3D::new_alloc();
+        l.set_rotation_degrees(r);
+        l.set_color(c);
+        l.set_param(light_3d::Param::ENERGY, n);
+        vp.add_child(&l);
+    }
+    e
+}
+
+/// Знімає портрети всіх загонів або лише один (`only`).
+pub async fn make(mut host: Gd<Node>, only: Option<&str>) {
+    if headless() || (only.is_none() && T.with(|t| !t.borrow().is_empty())) {
+        return;
+    }
+    let mut vp = SubViewport::new_alloc();
+    vp.set_size(Vector2i::new(192, 192));
+    vp.set_use_own_world_3d(true);
+    vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
+    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    host.add_child(&vp);
+    let mut e = studio(&mut vp, Color::BLACK, false);
+    let mut c = Camera3D::new_alloc();
+    c.set_fov(24.0);
+    vp.add_child(&c);
+    let plain = Look::default();
+    let list: Vec<Id> = db().u.units.keys().copied().filter(|k| only.is_none_or(|o| *k == *o)).collect();
+    for id in list {
+        let hero = id == "hero";
+        let d = if hero { &plain } else { &db().u.units[&id].looks[0] };
+        let mut n = if hero {
+            hero::make_hero()
+        } else if d.file.is_some() {
+            art::animal(d)
+        } else {
+            art::human(d)
+        };
+        vp.add_child(&n);
+        n.set_rotation_degrees(v3(0.0, -28.0, 0.0));
+        art::play(&n, "Idle", 0.0, 1.0);
+        e.set_bg_color(if d.ash {
+            rgb(0.2, 0.09, 0.05)
+        } else if d.fog || d.frost {
+            rgb(0.05, 0.1, 0.14)
+        } else {
+            rgb(0.13, 0.17, 0.2)
+        });
+        let s = d.size();
+        let (p, t) = match d.file.map(|f| f.s()) {
+            Some("Yeti.gltf") => (v3(0.0, 1.9, 9.0) * s, v3(0.0, 1.75, 0.0) * s),
+            Some("Bull.gltf") => (v3(0.0, 2.2, 7.0), v3(-0.6, 1.5, 0.0)),
+            Some(_) => (v3(0.0, 1.0, 4.4), v3(-0.3, 0.72, 0.0)),
+            None => (v3(0.0, 1.62, 2.1) * s, v3(0.0, 1.5, 0.0) * s),
+        };
+        c.look_at_from_position(p, t);
+        // знімок готовий після двох повних кадрів малювання
+        rt::frames(2).await;
+        if !vp.is_instance_valid() {
+            return;
+        }
+        if let Some(img) = vp.get_texture().and_then(|t| t.get_image())
+            && let Some(t) = ImageTexture::create_from_image(&img)
+        {
+            T.with(|x| x.borrow_mut().insert(id, t.upcast()));
+        }
+        n.free();
+    }
+    vp.queue_free();
+}

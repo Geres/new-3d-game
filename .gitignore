@@ -2,3 +2,6 @@
 build/
 *.tmp
 godot-bin
+
+rust/target/
+game/bin/

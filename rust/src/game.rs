@@ -1,0 +1,559 @@
+//! Хід гри: меню, завантаження земель, мандрівка, бої.
+use crate::battle::{self, Outcome};
+use crate::db::{self, Id};
+use crate::g::{self, changed, g, gm, toast};
+use crate::hud::Hud;
+use crate::player::{self, Player, p, pm, save_soft};
+use crate::screens::{self, Pause, say, talk};
+use crate::ui::*;
+use crate::util::*;
+use crate::world::{self, Act, Loader, Use, World, w, wm};
+use crate::{art, check, crypt, faces, inp, rt, snd, story, views};
+use godot::classes::control::{GrowDirection, LayoutPreset};
+use godot::classes::node::PhysicsInterpolationMode;
+use godot::classes::texture_rect::{ExpandMode, StretchMode};
+use godot::classes::*;
+use godot::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::future::Future;
+
+thread_local! {
+    static HOST: RefCell<Option<Gd<Node3D>>> = const { RefCell::new(None) };
+    static UI: RefCell<Option<Gd<Control>>> = const { RefCell::new(None) };
+    static HUD: RefCell<Option<Hud>> = const { RefCell::new(None) };
+    static MENU: RefCell<Option<Gd<Control>>> = const { RefCell::new(None) };
+    static NEAR: RefCell<Option<Use>> = const { RefCell::new(None) };
+    static LOCK: Cell<bool> = const { Cell::new(false) };
+    static AUTO: Cell<Option<&'static str>> = const { Cell::new(None) };
+    static WEAR: Cell<u64> = const { Cell::new(0) };
+    /// Мана, що лишилася від попереднього бою штурму.
+    pub static SIEGE: Cell<Option<i32>> = const { Cell::new(None) };
+    static PTS: Cell<i32> = const { Cell::new(0) };
+}
+/// Назва службової перевірки, якщо гру запущено з `--check`.
+pub fn auto() -> Option<&'static str> {
+    AUTO.get()
+}
+pub fn host() -> Gd<Node3D> {
+    HOST.with(|h| h.borrow().clone()).unwrap()
+}
+pub fn ui_root() -> Gd<Control> {
+    UI.with(|h| h.borrow().clone()).unwrap()
+}
+/// Додає елемент під усі вікна.
+pub fn under(c: &Gd<Control>) {
+    let mut r = ui_root();
+    r.add_child(c);
+    r.move_child(c, 0);
+}
+pub fn apply_window() {
+    if headless() || auto().is_some() {
+        return;
+    }
+    use display_server::WindowMode as M;
+    DisplayServer::singleton().window_set_mode(if g::cfg().full { M::FULLSCREEN } else { M::WINDOWED });
+}
+
+/// Єдиний вузол сцени: передає грі кадри та натискання.
+#[derive(GodotClass)]
+#[class(base = Node3D, init)]
+pub struct PopilMain {
+    base: Base<Node3D>,
+}
+#[godot_api]
+impl INode3D for PopilMain {
+    fn ready(&mut self) {
+        for a in Os::singleton().get_cmdline_user_args().as_slice() {
+            if let Some(c) = a.to_string().strip_prefix("--check") {
+                AUTO.set(Some(Id::new(c.trim_start_matches('=')).s()));
+            }
+        }
+        g::load_cfg();
+        inp::setup();
+        self.base_mut().set_physics_interpolation_mode(PhysicsInterpolationMode::OFF);
+        tree().set_auto_accept_quit(false);
+        let host = node3();
+        self.base_mut().add_child(&host);
+        let mut layer = CanvasLayer::new_alloc();
+        self.base_mut().add_child(&layer);
+        let mut ui = Control::new_alloc();
+        ui.set_theme(&theme());
+        layer.add_child(&ui);
+        fill(&ui);
+        pass(&ui);
+        snd::setup(&mut host.clone().upcast());
+        HOST.with(|h| *h.borrow_mut() = Some(host));
+        UI.with(|h| *h.borrow_mut() = Some(ui));
+        on(&root(), "close_requested", quit);
+        g::sync();
+        if auto().is_some() {
+            rt::spawn(check::run());
+            return;
+        }
+        apply_window();
+        menu();
+    }
+    fn process(&mut self, dt: f64) {
+        rt::tick(dt);
+        if rt::failed() && auto().is_some() {
+            godot_error!("перевірку зупинила помилка");
+            tree().quit_ex().exit_code(1).done();
+        }
+        frame(dt as f32);
+    }
+    fn physics_process(&mut self, dt: f64) {
+        if player::ready() && !battle::on_field() {
+            pm().physics(dt as f32);
+        }
+    }
+    fn input(&mut self, e: Gd<InputEvent>) {
+        inp::watch(&e);
+        if screens::input(&e) {
+            root().set_input_as_handled();
+        }
+    }
+    fn unhandled_input(&mut self, e: Gd<InputEvent>) {
+        keys(&e);
+    }
+    fn exit_tree(&mut self) {
+        rt::clear();
+        shut();
+        MENU.with(|m| *m.borrow_mut() = None);
+        faces::drop_all();
+        art::drop_cache();
+        snd::drop_all();
+        crate::ui::drop_all();
+        HOST.with(|h| *h.borrow_mut() = None);
+        UI.with(|h| *h.borrow_mut() = None);
+    }
+}
+
+pub fn quit() {
+    if player::ready() && !battle::on_field() && auto().is_none() {
+        p().store();
+        g::save();
+    }
+    tree().quit();
+}
+/// Прибирає землю, бій і вікна.
+fn shut() {
+    battle::close();
+    screens::drop_all();
+    views::drop_all();
+    HUD.with(|h| *h.borrow_mut() = None);
+    player::put(None);
+    world::put(None);
+    NEAR.with(|n| *n.borrow_mut() = None);
+    SIEGE.set(None);
+    LOCK.set(false);
+}
+
+fn frame(dt: f32) {
+    views::tick(dt);
+    if battle::on_field() {
+        battle::bm().process(dt);
+    } else if player::ready() {
+        pm().process(dt);
+        roam(dt);
+    }
+    if world::ready() && player::ready() {
+        with_hud(|h| h.process());
+    }
+    if WEAR.get() != g::wear_rev() {
+        WEAR.set(g::wear_rev());
+        if player::ready() {
+            pm().redress();
+            rt::spawn(async {
+                faces::make(host().upcast(), Some("hero")).await;
+                changed();
+            });
+        }
+    }
+}
+fn with_hud(f: impl FnOnce(&mut Hud)) {
+    HUD.with(|h| {
+        if let Some(h) = h.borrow_mut().as_mut() {
+            f(h)
+        }
+    });
+}
+/// Чи вільно ходить Ярина.
+fn free() -> bool {
+    player::ready() && world::ready() && !battle::on_field() && !LOCK.get() && p().active
+}
+/// Чи доступне місце зараз.
+fn usable(u: &Use) -> bool {
+    let s = g();
+    match &u.act {
+        Act::Chest => !s.chest,
+        Act::Box { key, need, .. } => !g::found(key) && need.is_none_or(g::found),
+        Act::Gate("city") => w().land != crate::terrain::Land::Home || s.stage >= 4,
+        Act::Gate("snow") => s.city >= 6,
+        _ => true,
+    }
+}
+fn roam(dt: f32) {
+    if !free() {
+        return;
+    }
+    gm().time += dt as f64;
+    let (pos, more) = {
+        let p = p();
+        (p.pos(), if p.mounted { 1.0 } else { 0.0 })
+    };
+    let far = |u: &Use| dist2(u.pos.x, u.pos.z, pos.x, pos.z);
+    let near = w().uses.iter().filter(|u| far(u) < u.r + more && usable(u)).min_by(|a, b| far(a).total_cmp(&far(b))).cloned();
+    with_hud(|h| h.say(near.as_ref().map_or("", |u| &u.label)));
+    NEAR.with(|n| *n.borrow_mut() = near);
+    let moved = wm().tick(dt, pos);
+    if let Some(to) = moved {
+        pm().place(to);
+    }
+    let lamp = w().dark();
+    pm().lamp(lamp);
+    if wm().crypt.as_mut().is_some_and(|c: &mut crypt::Crypt| std::mem::take(&mut c.save)) {
+        save_soft();
+    }
+    // межа бою
+    let hit = w().sites.iter().find(|(_, s)| s.live && dist2(s.pos.x, s.pos.z, pos.x, pos.z) < s.r).map(|q| *q.0);
+    if let Some(id) = hit {
+        scene(story::enter(id));
+    }
+}
+/// Зупиняє мандрівку, доки триває сцена.
+pub fn scene(f: impl Future<Output = ()> + 'static) {
+    if LOCK.replace(true) {
+        return;
+    }
+    {
+        let mut p = pm();
+        p.active = false;
+        p.halt();
+    }
+    with_hud(|h| h.say(""));
+    /// Відпускає гравця, навіть якщо сцену обірвала помилка.
+    struct Free;
+    impl Drop for Free {
+        fn drop(&mut self) {
+            LOCK.set(false);
+            resume();
+        }
+    }
+    rt::spawn(async move {
+        let _free = Free;
+        f.await;
+    });
+}
+fn resume() {
+    if screens::busy() || battle::on_field() || !player::ready() {
+        return;
+    }
+    pm().active = true;
+    if auto().is_none() {
+        Input::singleton().set_mouse_mode(input::MouseMode::CAPTURED);
+    }
+}
+
+fn keys(e: &Gd<InputEvent>) {
+    if battle::on_field() {
+        battle::input(e);
+        return;
+    }
+    if !free() {
+        return;
+    }
+    if let Ok(m) = e.clone().try_cast::<InputEventMouseMotion>() {
+        if Input::singleton().get_mouse_mode() == input::MouseMode::CAPTURED {
+            pm().mouse(m.get_relative());
+        }
+        return;
+    }
+    let hit = |a: &str| e.is_action_pressed(a);
+    if hit("use") {
+        if let Some(u) = NEAR.with(|n| n.borrow().clone()) {
+            scene(story::interact(u));
+        }
+    } else if hit("horse") {
+        pm().toggle_mount();
+    } else if hit("army") {
+        snd::play("open", 0.6);
+        scene(screens::army());
+    } else if hit("map") {
+        snd::play("page", 0.8);
+        scene(screens::map());
+    } else if hit("gear") {
+        snd::play("cloth", 0.7);
+        scene(screens::gear());
+    } else if hit("talents") {
+        snd::play("open", 0.6);
+        scene(screens::talents());
+    } else if hit("pause") {
+        scene(pause(true));
+    }
+}
+pub async fn pause(can_save: bool) {
+    let was = Input::singleton().get_mouse_mode();
+    loop {
+        match screens::pause(can_save).await {
+            Pause::Save => {
+                p().store();
+                toast(if g::save() { "Гру збережено" } else { "Не вдалося зберегти гру: перевір вільне місце" });
+                break;
+            }
+            Pause::Settings => {
+                screens::settings().await;
+                wm().quality();
+                snd::apply();
+            }
+            Pause::Help => screens::help().await,
+            Pause::Menu => {
+                if can_save {
+                    p().store();
+                    g::save();
+                }
+                rt::defer(|| {
+                    rt::clear();
+                    shut();
+                    menu();
+                });
+                // сцену буде зупинено разом із рештою
+                std::future::pending::<()>().await;
+            }
+            Pause::Back => break,
+        }
+    }
+    Input::singleton().set_mouse_mode(was);
+}
+
+// ---------- меню ----------
+fn menu_do(f: impl Future<Output = ()> + 'static) {
+    rt::spawn(async move {
+        f.await;
+        if let Some(m) = MENU.with(|m| m.borrow().clone()) {
+            focus(&m);
+        }
+    });
+}
+fn menu() {
+    snd::music("menu");
+    Input::singleton().set_mouse_mode(input::MouseMode::VISIBLE);
+    let mut m = Control::new_alloc();
+    under(&m);
+    fill(&m);
+    m.add_child(&backdrop());
+    let mut v = vb(12);
+    m.add_child(&v);
+    let mut t = title("Попіл\nі Присяга", 88, GOLD);
+    t.add_theme_constant_override("line_spacing", -26);
+    outline(&mut t, 14);
+    v.add_child(&t);
+    let mut s = label("Сьома застава згоріла. Присяга лишилась.", 24, TEXT);
+    outline(&mut s, 8);
+    v.add_child(&s);
+    v.add_child(&gap(0.0, 18.0));
+    let mut add = |t: &str, f: Box<dyn Fn()>| {
+        let b = button(t, 330.0, f);
+        shrink(&b, false);
+        v.add_child(&b);
+    };
+    if g::has_save() {
+        add("Продовжити", Box::new(|| {
+            if g::load_game() {
+                rt::spawn(begin());
+            } else {
+                menu_do(async { say("Збереження", "Файл збереження пошкоджено, прочитати його не вдалося. Можна почати нову гру.").await });
+            }
+        }));
+    }
+    add("Нова гра", Box::new(|| menu_do(fresh())));
+    add("Налаштування", Box::new(|| menu_do(screens::settings())));
+    add("Керування", Box::new(|| menu_do(screens::help())));
+    add("Вийти з гри", Box::new(quit));
+    dock(&v, LayoutPreset::CENTER_LEFT, 0);
+    v.set_v_grow_direction(GrowDirection::BOTH);
+    v.set_offset(Side::LEFT, 84.0);
+    v.set_offset(Side::RIGHT, 600.0);
+    let mut ver = label(&format!("Версія {}", db::VERSION), 20, DIM);
+    outline(&mut ver, 6);
+    m.add_child(&ver);
+    dock(&ver, LayoutPreset::BOTTOM_RIGHT, 18);
+    ver.set_h_grow_direction(GrowDirection::BEGIN);
+    ver.set_v_grow_direction(GrowDirection::BEGIN);
+    focus(&v);
+    MENU.with(|x| *x.borrow_mut() = Some(m));
+}
+/// Меню для знімків перевірки.
+pub fn show_menu() {
+    menu();
+}
+async fn fresh() {
+    if g::has_save() && talk("Нова гра", "Попереднє збереження буде замінено під час наступного запису. Почати спочатку?", &["Почати", "Відступити"]).await != 0 {
+        return;
+    }
+    g::new_game();
+    begin().await;
+}
+fn backdrop() -> Gd<Control> {
+    let mut c = Control::new_alloc();
+    fill(&c);
+    pass(&c);
+    let mut layer = |t: Gd<Texture2D>, m: StretchMode| {
+        let mut r = TextureRect::new_alloc();
+        r.set_expand_mode(ExpandMode::IGNORE_SIZE);
+        r.set_stretch_mode(m);
+        r.set_texture(&t);
+        c.add_child(&r);
+        fill(&r);
+        pass(&r);
+    };
+    layer(res("res://assets/title.jpg"), StretchMode::KEEP_ASPECT_COVERED);
+    let mut gt = GradientTexture2D::new_gd();
+    gt.set_gradient(&art::gradient(&[(0.05, rgba(0.03, 0.02, 0.03, 0.88)), (0.65, rgba(0.03, 0.02, 0.03, 0.0))]));
+    layer(gt.upcast(), StretchMode::SCALE);
+    c
+}
+
+/// Починає або продовжує гру з поточного стану.
+pub async fn begin() {
+    kill(MENU.with(|m| m.borrow_mut().take()));
+    load_land(true).await;
+    let first = {
+        let mut s = gm();
+        let f = s.stage == 0 && s.time < 1.0;
+        if f {
+            s.time = 1.0;
+        }
+        f
+    };
+    if first && auto().is_none() {
+        scene(async {
+            say(db::HERO, "Три ночі тому згоріла Сьома застава. Я вивела жменьку людей. Решта лишилася там... і вранці підвелася з попелу.").await;
+            say(db::HERO, "До Вільшанки кілька хвилин дорогою. Староста Маркіян має знати, що сюди сунуть попільники. Кінь поруч, біля воза.").await;
+        });
+    }
+}
+/// Завантажує землю зі стану гри. Попередня звільняється.
+pub async fn load_land(first: bool) {
+    LOCK.set(true);
+    if player::ready() {
+        pm().active = false;
+    }
+    let mut c = Control::new_alloc();
+    ui_root().add_child(&c);
+    fill(&c);
+    c.add_child(&backdrop());
+    let ld = Loader::new(c, if first { "Готую портрети" } else { "Дорога між землями" });
+    rt::frames(2).await;
+    HUD.with(|h| *h.borrow_mut() = None);
+    player::put(None);
+    world::put(None);
+    rt::next_frame().await;
+    if first {
+        faces::make(host().upcast(), None).await;
+    }
+    ld.step(0.12, "Креслю землю").await;
+    let land = g().land;
+    let x = World::build(land, host().upcast(), &ld).await;
+    let (r, def) = (x.root.clone(), x.def);
+    world::put(Some(x));
+    player::put(Some(Player::new(&r, def.riding)));
+    WEAR.set(g::wear_rev());
+    p().cam.clone().make_current();
+    HUD.with(|h| *h.borrow_mut() = Some(Hud::new()));
+    rt::frames(2).await;
+    ld.node.clone().queue_free();
+    snd::music(&def.music);
+    PTS.set(g().points);
+    LOCK.set(false);
+    resume();
+    if !first {
+        toast(def.title.clone());
+    }
+}
+/// Перехід порталом.
+pub async fn go_land(to: &'static str) {
+    snd::play("magic", 0.9);
+    let from = g().land;
+    let (x, z, yaw) = match (to, from.s()) {
+        ("city", "crypt") => (30.0, -28.0, PI),
+        ("city", "snow") => (10.0, -69.0, PI),
+        ("city", _) => (1.0, 73.0, 0.0),
+        ("crypt", _) => (0.0, 31.0, 0.0),
+        ("snow", _) => (0.0, 92.0, 0.0),
+        _ => (-22.0, -92.5, 0.0),
+    };
+    {
+        let mut s = gm();
+        s.land = to.into();
+        s.pos = [x, z];
+        s.yaw = yaw;
+        s.horse = [x + 3.0, z - 1.0];
+    }
+    load_land(false).await;
+    // далі ще триває сцена переходу
+    LOCK.set(true);
+    pm().active = false;
+    if to == "city" && g().city == 0 {
+        gm().city = 1;
+        changed();
+        say(db::HERO, "Туман такий густий, що чути, як він дихає. І десь угорі горить один ліхтар. Отже, хтось живий.").await;
+    }
+    if to == "snow" && g().snow == 0 {
+        gm().snow = 1;
+        changed();
+        say(db::HERO, "Холод такий чистий, що дзвенить. Унизу дим із коминів, а вгорі замок, якого в жодній мапі немає. Почну з диму.").await;
+    }
+    save_soft();
+}
+pub fn travel(k: usize) {
+    let s = &w().def.stones[k];
+    let mut p = pm();
+    if p.mounted {
+        p.toggle_mount();
+    }
+    p.place(crate::terrain::on(s.x + 1.8, s.z + 1.8) + v3(0.0, 0.2, 0.0));
+    p.horse.set_position(crate::terrain::on(s.x + 4.0, s.z + 3.0));
+    drop(p);
+    snd::play("magic", 0.9);
+    save_soft();
+}
+/// Якщо з'явилося нове очко талантів, показує вікно рівня.
+pub async fn spend() {
+    if g().points > PTS.get() {
+        screens::level_up().await;
+    }
+    PTS.set(g().points);
+}
+
+/// Проводить бій і повертає гравця до мандрівки.
+pub async fn fight(id: Id) -> Outcome {
+    if p().mounted {
+        pm().toggle_mount();
+    }
+    let show = |on: bool| {
+        with_hud(|h| h.root.set_visible(on));
+        let p = p();
+        p.body.clone().set_visible(on);
+        p.horse.clone().set_visible(on && p.riding);
+        w().sites[&id].node.clone().set_visible(on);
+    };
+    show(false);
+    snd::music(match id.s() {
+        "c_lady" | "s_throne" | "s_lake" => "boss",
+        "fort" | "c_crypt" | "s_wall" | "s_yard" => "battle2",
+        _ => "battle1",
+    });
+    let fast = check::fast();
+    battle::start(id, SIEGE.get(), fast, fast > 1.0);
+    let r = battle::outcome().await;
+    battle::close();
+    p().cam.clone().make_current();
+    show(true);
+    snd::music(&w().def.music);
+    r
+}
+use godot::builtin::Side;
+/// Для перевірок: зупиняє або відпускає мандрівку.
+pub fn lock(on: bool) {
+    LOCK.set(on);
+}
