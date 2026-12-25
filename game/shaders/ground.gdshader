@@ -3,6 +3,7 @@ uniform sampler2D noise : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float paved = 0.0;
 uniform float snow = 0.0;
 uniform float bog = 0.0;
+uniform float sand = 0.0;
 varying vec3 wp;
 vec2 h2(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
 vec3 cobble(vec2 p){
@@ -35,6 +36,13 @@ void fragment(){
 		col = mix(col, mix(vec3(0.075, 0.115, 0.045), vec3(0.16, 0.2, 0.075), smoothstep(0.3, 0.7, b * 0.6 + c * 0.4)), 0.8);
 		dirt = mix(vec3(0.12, 0.1, 0.065), vec3(0.25, 0.2, 0.13), b * 0.7 + c * 0.3);
 	}
+	if (sand > 0.5){
+		float rip = sin((p.x * 0.55 + p.y) * 5.2 + b * 9.0 + c * 2.0) * 0.5 + 0.5;
+		vec3 sn = mix(vec3(0.38, 0.235, 0.095), vec3(0.54, 0.37, 0.175), smoothstep(0.25, 0.75, a * 0.55 + b * 0.45));
+		col = sn * (0.9 + 0.12 * rip) * (0.93 + 0.14 * c);
+		dirt = mix(vec3(0.36, 0.25, 0.14), vec3(0.5, 0.38, 0.23), b * 0.7 + c * 0.3);
+		rock = mix(vec3(0.25, 0.14, 0.085), vec3(0.5, 0.32, 0.19), r1 * 0.6 + r2 * 0.4);
+	}
 	vec3 tint = vec3(UV, UV2.x);
 	col = mix(col, tint * (0.72 + 0.56 * (b * 0.6 + c * 0.4)), UV2.y * smoothstep(0.25, 0.6, a * 0.5 + b * 0.5 + 0.12));
 	if (paved > 0.5 && UV2.y < 0.3){
@@ -46,7 +54,7 @@ void fragment(){
 	col = mix(col, mix(dirt, ashc, COLOR.g * 0.8), smoothstep(0.35, 0.65, COLOR.r + edge * 0.5));
 	col = mix(col, mix(vec3(0.36, 0.30, 0.2), vec3(0.085, 0.075, 0.05), bog) * (0.75 + 0.5 * c), smoothstep(0.45, 0.8, COLOR.b + edge * 0.35));
 	float slope = 1.0 - normalize(wn).y;
-	col = mix(col, rock, smoothstep(0.17, 0.3, slope + edge * 0.09));
+	col = mix(col, rock, smoothstep(0.17 + 0.12 * sand, 0.3 + 0.14 * sand, slope + edge * 0.09));
 	float ember = smoothstep(0.9, 1.0, COLOR.g) * smoothstep(0.035, 0.0, abs(texture(noise, p * 0.11).r - 0.5)) * smoothstep(0.55, 0.7, a + c * 0.25);
 	float ro = 0.95;
 	if (snow > 0.5){

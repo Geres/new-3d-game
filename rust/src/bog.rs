@@ -47,6 +47,9 @@ impl World {
         self.camp(36.0, 60.0, 215.0, rgb(0.25, 0.4, 0.2), rgb(0.8, 0.78, 0.55));
         self.portal(on(0.0, 97.0), rgb(0.45, 0.95, 0.5), 1.25, true);
         self.spot(Act::Gate("snow"), 0.0, 97.0, 3.0, "Увійти в портал: Білий Кряж");
+        // портал у піски спалахує, коли дзвони задзвонили
+        self.portal(on(-9.0, 88.0), rgb(1.0, 0.6, 0.25), 1.1, g::g().bog >= 6);
+        self.spot(Act::Gate("sand"), -9.0, 88.0, 3.0, "Увійти в портал: Вигорілі Піски");
     }
     fn bog_clear(&self, x: f32, z: f32, road: f32) -> bool {
         BOG_FLATS.iter().all(|f| dist2(x, z, f[0], f[1]) >= f[2] + 1.0) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) >= 3.5) && self.t.road(x, z) > road && self.quiet(x, z)

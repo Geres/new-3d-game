@@ -23,6 +23,7 @@ pub enum Land {
     Crypt,
     Snow,
     Bog,
+    Sand,
 }
 impl Land {
     pub fn id(self) -> &'static str {
@@ -32,6 +33,7 @@ impl Land {
             Land::Crypt => "crypt",
             Land::Snow => "snow",
             Land::Bog => "bog",
+            Land::Sand => "sand",
         }
     }
     pub fn of(id: &str) -> Land {
@@ -40,6 +42,7 @@ impl Land {
             "crypt" => Land::Crypt,
             "snow" => Land::Snow,
             "bog" => Land::Bog,
+            "sand" => Land::Sand,
             _ => Land::Home,
         }
     }
@@ -49,6 +52,7 @@ impl Land {
 const FLATS: &[[f32; 5]] = &[[-30.0, 22.0, 25.0, 16.0, 3.4], [0.0, 84.0, 9.0, 12.0, 4.0], [56.0, 46.0, 17.0, 15.0, 4.2], [-22.0, -84.0, 24.0, 24.0, 9.5], [18.0, -43.0, 13.0, 12.0, 2.0], [-86.0, -4.0, 8.0, 12.0, 6.0], [-64.0, 60.0, 17.0, 14.0, 4.4], [50.0, 8.0, 13.0, 11.0, 4.0], [-66.0, -78.0, 13.0, 12.0, 6.5], [30.0, 66.0, 7.0, 8.0, 4.2], [84.0, -62.0, 14.0, 12.0, 4.6]];
 pub const SNOW_FLATS: &[[f32; 5]] = &[[0.0, 94.0, 12.0, 12.0, 4.0], [-28.0, 60.0, 21.0, 14.0, 4.5], [36.0, 62.0, 8.0, 9.0, 5.0], [0.0, 28.0, 17.0, 10.0, 5.5], [-60.0, -4.0, 20.0, 12.0, 2.5], [58.0, -4.0, 17.0, 10.0, 8.0], [0.0, -28.0, 18.0, 10.0, 7.0], [0.0, -60.0, 24.0, 12.0, 8.0], [0.0, -92.0, 22.0, 9.0, 10.2], [80.0, 44.0, 14.0, 11.0, 7.0]];
 pub const BOG_FLATS: &[[f32; 5]] = &[[0.0, 94.0, 11.0, 10.0, 1.5], [-26.0, 57.0, 19.0, 11.0, 1.3], [36.0, 60.0, 8.0, 8.0, 1.6], [0.0, 24.0, 16.0, 8.0, 0.95], [-60.0, -6.0, 16.0, 9.0, 1.2], [56.0, -6.0, 13.0, 9.0, 1.9], [0.0, -70.0, 21.0, 9.0, 0.9]];
+pub const SAND_FLATS: &[[f32; 5]] = &[[0.0, 94.0, 12.0, 12.0, 4.0], [-28.0, 60.0, 22.0, 14.0, 4.2], [36.0, 62.0, 8.0, 9.0, 4.6], [0.0, 26.0, 17.0, 10.0, 4.6], [-60.0, -4.0, 18.0, 12.0, 3.6], [58.0, -4.0, 16.0, 10.0, 5.6], [0.0, -28.0, 18.0, 10.0, 5.6], [0.0, -60.0, 24.0, 12.0, 6.4], [0.0, -94.0, 23.0, 10.0, 7.4], [80.0, 44.0, 14.0, 11.0, 4.8]];
 const BOG_ROADS: &[Line] = &[&[[0.0, 96.0], [-4.0, 76.0], [-14.0, 62.0], [-9.0, 46.0], [0.0, 26.0], [2.0, 4.0], [-3.0, -20.0], [0.0, -48.0], [0.0, -68.0]], &[[-14.0, 62.0], [10.0, 66.0], [34.0, 60.0]], &[[2.0, 4.0], [-22.0, 4.0], [-44.0, -4.0], [-58.0, -6.0]], &[[2.0, 4.0], [26.0, 6.0], [44.0, -2.0], [54.0, -4.0]]];
 type Line = &'static [[f32; 2]];
 const SNOW_ROADS: &[Line] = &[&[[0.0, 96.0], [-4.0, 76.0], [-14.0, 62.0], [-8.0, 46.0], [0.0, 28.0], [0.0, 4.0], [0.0, -14.0], [0.0, -44.0], [0.0, -90.0]], &[[-14.0, 62.0], [10.0, 66.0], [34.0, 62.0]], &[[0.0, 8.0], [-18.0, 2.0], [-42.0, -4.0]], &[[0.0, 8.0], [22.0, 4.0], [44.0, -4.0]]];
@@ -85,6 +89,10 @@ fn look(kind: &str) -> ([f32; 4], f32, f32) {
         "spring" => ([0.2, 0.27, 0.12, 0.92], 0.8, 0.0),
         "shroom" => ([0.17, 0.12, 0.2, 0.6], 1.2, 0.5),
         "reeds" => ([0.22, 0.22, 0.07, 0.5], 0.7, -0.25),
+        "dunes" => ([0.5, 0.36, 0.17, 0.35], 2.3, 1.5),
+        "salt" => ([0.72, 0.7, 0.66, 0.85], 0.2, -0.8),
+        "oasis" => ([0.16, 0.25, 0.07, 0.85], 0.45, -0.8),
+        "glass" => ([0.13, 0.2, 0.2, 0.75], 0.7, 0.2),
         "moss" => ([0.08, 0.18, 0.05, 0.7], 1.5, 0.8),
         _ => ([0.0, 0.0, 0.0, 0.0], 1.0, 0.0),
     }
@@ -148,12 +156,14 @@ impl Terrain {
         m.set_shader_parameter("noise", &nt.to_variant());
         m.set_shader_parameter("paved", &(if matches!(land, Land::City | Land::Crypt) { 1.0 } else { 0.0 }).to_variant());
         m.set_shader_parameter("bog", &(if land == Land::Bog { 1.0 } else { 0.0 }).to_variant());
+        m.set_shader_parameter("sand", &(if land == Land::Sand { 1.0 } else { 0.0 }).to_variant());
         m.set_shader_parameter("snow", &(if land == Land::Snow { 1.0 } else { 0.0 }).to_variant());
         let mut t = Terrain { land, hm: vec![0.0; N * N], road: vec![99.0; N * N], riv: vec![99.0; N * N], zone: vec![0; N * N], tint: vec![[0.0; 4]; N * N], ground: m };
         let (n1, n2) = match land {
             Land::Home => (noise(7, 0.011, 3), noise(21, 0.06, 2)),
             Land::Snow => (noise(19, 0.012, 4), noise(5, 0.07, 5)),
             Land::Bog => (noise(41, 0.02, 3), noise(8, 0.08, 3)),
+            Land::Sand => (noise(57, 0.011, 3), noise(12, 0.05, 2)),
             _ => (noise(19, 0.014, 5), noise(5, 0.07, 5)),
         };
         match land {
@@ -164,6 +174,7 @@ impl Terrain {
             Land::City => t.road = near(&crate::db::db().lands["city"].roads.iter().map(|l| l.as_slice()).collect::<Vec<_>>(), 12),
             Land::Snow => t.road = near(SNOW_ROADS, 12),
             Land::Bog => t.road = near(BOG_ROADS, 12),
+            Land::Sand => t.road = near(SNOW_ROADS, 12),
             _ => {}
         }
         let far: Vec<Vec<[f32; 2]>> = def.roads.clone();
@@ -212,6 +223,7 @@ impl Terrain {
                     Land::Home => t.home(wx, wz, i, fine, &n1z),
                     Land::Snow => t.snow(wx, wz, i, fine, &n1z),
                     Land::Bog => t.bog(wx, wz, i, fine, &n1z),
+                    Land::Sand => t.sand(wx, wz, i, fine, &n1z),
                     Land::City => t.city(wx, wz, i, fine, &n1z),
                     Land::Crypt => t.crypt(wx, wz, i),
                 };
@@ -249,7 +261,7 @@ impl Terrain {
             });
         }
         // знахідки, скрині й камені не стоять у воді
-        if matches!(land, Land::Home | Land::Bog) {
+        if matches!(land, Land::Home | Land::Bog | Land::Sand) {
             let spots = def.finds.iter().map(|q| (q.x, q.z)).chain(def.boxes.iter().map(|q| (q.x, q.z))).chain(def.stones.iter().map(|q| (q.x, q.z)));
             for (x, z) in spots {
                 patch(x, z, 5.0, &mut |t, i, d, fine| {
@@ -260,7 +272,7 @@ impl Terrain {
         }
         // дороги далеких теренів: згладжені й сухі, через річку — насип
         for (i, d) in far_road.iter().enumerate() {
-            if *d < 6.0 && matches!(land, Land::Home | Land::Bog) {
+            if *d < 6.0 && matches!(land, Land::Home | Land::Bog | Land::Sand) {
                 let low = if land == Land::Home { 0.55 } else { 0.6 };
                 t.hm[i] = lerp(t.hm[i], t.hm[i].max(low), ss(6.0, 2.8, *d));
             }
@@ -317,6 +329,19 @@ impl Terrain {
         // мул по берегах
         self.riv[i] = 6.0 + h * 5.0;
         h - 0.08 * ss(2.4, 0.8, self.road[i])
+    }
+    /// Дюни: довгі гребені поперек вітру, між ними рівно.
+    fn sand(&mut self, wx: f32, wz: f32, i: usize, fine: f32, n1: &impl Fn(f32, f32) -> f32) -> f32 {
+        let bend = n1(wx * 0.6, wz * 0.6) * 26.0;
+        let wave = ((wx * 0.55 + wz + bend) * 0.062).sin() * 0.5 + 0.5;
+        let mut h = 2.6 + wave * wave * (2.6 + n1(wx + 300.0, wz) * 4.0).max(0.6) + n1(wx, wz) * 3.4 + fine * 0.35;
+        h = h.max(0.9);
+        h += ss(462.0, 508.0, wx.abs().max(wz.abs()) + n1(wx * 2.0, wz * 2.0) * 9.0) * 30.0 * (1.0 + fine * 0.6);
+        for f in SAND_FLATS {
+            h = lerp(h, f[4] + fine * 0.18, ss(f[2] + f[3], f[2] * 0.85, dist2(wx, wz, f[0], f[1])));
+        }
+        self.riv[i] = 40.0;
+        h - 0.1 * ss(2.6, 0.8, self.road[i])
     }
     fn city(&mut self, wx: f32, wz: f32, i: usize, fine: f32, n1: &impl Fn(f32, f32) -> f32) -> f32 {
         let mut h = 3.0 + fine * 0.12;
@@ -382,12 +407,14 @@ impl Terrain {
         if x.abs().max(z.abs()) > 105.0 {
             return if self.zone(x, z) == "burnt" { 0.45 } else { 0.0 };
         }
-        ss(52.0, 26.0, dist2(x, z, -22.0, -84.0)).max(ss(17.0, 8.0, dist2(x, z, 56.0, 46.0)) * 0.85).max(ss(14.0, 5.0, dist2(x, z, 18.0, -43.0)) * 0.7)
+        // відбудована застава вже не жевріє
+        let fort = if crate::g::g().stage >= 4 { 0.42 } else { 1.0 };
+        (ss(52.0, 26.0, dist2(x, z, -22.0, -84.0)) * fort).max(ss(17.0, 8.0, dist2(x, z, 56.0, 46.0)) * 0.85).max(ss(14.0, 5.0, dist2(x, z, 18.0, -43.0)) * 0.7)
     }
     /// Чи не можна сюди ступити: глибока вода або прірва.
     pub fn blocked(&self, from: Vector3, to: Vector3) -> bool {
         match self.land {
-            Land::Home | Land::Bog => from.y < 1.2 && self.height(to.x, to.z) < WATER - 0.55,
+            Land::Home | Land::Bog | Land::Sand => from.y < 1.2 && self.height(to.x, to.z) < WATER - 0.55,
             Land::Crypt => self.height(to.x, to.z) < -1.5,
             _ => false,
         }
@@ -453,7 +480,7 @@ impl Terrain {
         cs.set_shape(&sh);
         b.add_child(&cs);
         root.add_child(&b);
-        if matches!(self.land, Land::Home | Land::Bog) {
+        if matches!(self.land, Land::Home | Land::Bog | Land::Sand) {
             let mut p = PlaneMesh::new_gd();
             p.set_size(v2(1060.0, 1060.0));
             p.set_subdivide_width(7);
@@ -479,6 +506,7 @@ impl Terrain {
                 let hi = ss(12.0, 26.0, h) as f64;
                 let mut c = match self.land {
                     Land::Snow => rgb(0.8, 0.84, 0.88).lerp(rgb(0.52, 0.58, 0.68), hi),
+                    Land::Sand => rgb(0.72, 0.58, 0.36).lerp(rgb(0.52, 0.38, 0.22), ss(4.0, 14.0, h) as f64),
                     Land::Bog => rgb(0.38, 0.42, 0.26).lerp(rgb(0.27, 0.32, 0.2), ss(3.0, 14.0, h) as f64),
                     Land::Home => rgb(0.56, 0.53, 0.34).lerp(rgb(0.42, 0.43, 0.27), (h / 10.0).clamp(0.0, 1.0) as f64).lerp(rgb(0.62, 0.57, 0.48), ss(12.0, 22.0, h) as f64),
                     _ => rgb(0.36, 0.4, 0.45).lerp(rgb(0.24, 0.27, 0.33), ss(12.0, 24.0, h) as f64),

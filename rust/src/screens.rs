@@ -326,6 +326,7 @@ enum Army {
     Press(usize, i32),
     Alt,
     Go(i32),
+    Way,
 }
 pub async fn army() {
     let mut w = Win::open(0.45);
@@ -366,11 +367,14 @@ pub async fn army() {
     v.add_child(&f);
     f.add_child(&hint("ui_accept", "Взяти й поміняти місцями", 19).0);
     f.add_child(&hint("army", "У резерв або назад", 19).0);
+    f.add_child(&hint("b_wait", "Обрати гілку гвардії", 19).0);
     f.add_child(&spacer());
     let c = ch.clone();
     f.add_child(&button("Закрити", 160.0, move || c.send(Army::Go(0))));
     let c = ch.clone();
     w.alt(move || c.send(Army::Alt));
+    let c = ch.clone();
+    w.key("b_wait", move || c.send(Army::Way));
     let mut hold: Option<i32> = None;
     let mut at = (0usize, -1i32);
     let mut rebuild = true;
@@ -394,7 +398,7 @@ pub async fn army() {
                 };
                 let first = if k == 0 { -1 } else { 0 };
                 for i in first..if k == 0 { SLOTS } else { RES } as i32 {
-                    let a = if i < 0 { Some(Squad("hero".into(), 1, 0)) } else { l.get(i as usize).copied() };
+                    let a = if i < 0 { Some(Squad("hero".into(), 1, 0, 0)) } else { l.get(i as usize).copied() };
                     let b = slot(a, k == 0 && hold == Some(i), if k == 0 { 88.0 } else { 67.0 });
                     if a.is_some() {
                         send(&b, "focus_entered", &ch, Army::Look(k, i));
@@ -420,7 +424,7 @@ pub async fn army() {
                 if i < 0 {
                     view.show("hero".into(), 1, false);
                 } else if let Some(a) = l.get(i as usize) {
-                    view.show_as(a.0, a.1, a.2, false);
+                    view.show_as(a.0, a.1, a.2, a.3, false);
                 }
             }
             Army::Press(0, -1) => break 3,
@@ -441,6 +445,14 @@ pub async fn army() {
                 snd::play(if ok { "cloth" } else { "error" }, 0.6);
                 rebuild = true;
             }
+            Army::Way => {
+                let q = if at.0 == 0 { g().army.get(at.1.max(0) as usize).copied().filter(|_| at.1 >= 0) } else { g().reserve.get(at.1.max(0) as usize).copied() };
+                if q.is_some_and(|q| q.ripe()) {
+                    break 4;
+                }
+                snd::play("error", 0.5);
+                toast(if q.is_some_and(|q| q.3 > 0) { "Цей загін уже обрав свій шлях" } else { "Гілку обирає лише гвардія: три зірки" });
+            }
             Army::Go(n) => break n,
         }
     };
@@ -449,9 +461,41 @@ pub async fn army() {
         1 => skills().await,
         2 => map().await,
         3 => gear().await,
+        4 => {
+            choose_way(if at.0 == 0 { g::List::Army } else { g::List::Reserve }, at.1 as usize).await;
+            Box::pin(army()).await;
+        }
         _ => {}
     }
 }
+/// Гвардія обирає одну з двох гілок. `false` — відкладено.
+async fn choose_way(l: g::List, i: usize) -> bool {
+    let q = if l == g::List::Army { g().army.get(i).copied() } else { g().reserve.get(i).copied() };
+    let Some(q) = q else { return false };
+    let u = unit(&q.0);
+    let o: Vec<String> = u.ways.iter().map(|w| format!("{}: {}", w.name, w.tell())).chain(["Вирішу пізніше".into()]).collect();
+    let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
+    let k = talk(&format!("{}: гвардія", u.name), "Ці воїни пройшли з тобою все. Тепер вони просять сказати, ким їм стати. Обрати можна лише раз.", &o).await;
+    if k >= u.ways.len() {
+        return false;
+    }
+    g::set_way(l, i, k as i32 + 1);
+    snd::play("magic", 0.9);
+    toast(format!("{} стали: {}", u.name, u.ways[k].name));
+    true
+}
+/// Після бою: усі, хто щойно став гвардією.
+pub async fn ways() {
+    let mut i = 0;
+    while i < g().army.len() {
+        let ripe = g().army[i].ripe();
+        if ripe {
+            choose_way(g::List::Army, i).await;
+        }
+        i += 1;
+    }
+}
+
 /// Огляд одного загону просто в бою.
 pub async fn inspect(id: Id, n: i32, foe: bool) {
     let mut w = Win::open(0.5);
@@ -471,7 +515,7 @@ pub async fn inspect(id: Id, n: i32, foe: bool) {
 // ---------- перед боєм ----------
 #[derive(Clone, Copy)]
 enum Cmp {
-    Look(Id, i32, i32, bool),
+    Look(Id, i32, i32, i32, bool),
     Press(usize),
     Go(bool),
 }
@@ -488,7 +532,7 @@ pub async fn compare(id: Id) -> bool {
     center(&mut i);
     v.add_child(&i);
     let sum = |l: &[(Id, i32)]| l.iter().map(|e| db::power(&e.0, e.1)).sum::<f32>();
-    let theirs = sum(&b.enemies);
+    let theirs = b.enemies.iter().map(|e| db::might(db::foe(e.0, if b.drill { 1 } else { g().diff }), e.1)).sum::<f32>();
     let mine = if b.drill { db::power("hero", 1) + sum(&b.army) } else { g::power() };
     let mut h = hb(14);
     h.set_alignment(AlignmentMode::CENTER);
@@ -506,8 +550,8 @@ pub async fn compare(id: Id) -> bool {
         }
     }
     for e in &b.enemies {
-        let s = slot(Some(Squad(e.0, e.1, 0)), false, 82.0);
-        send(&s, "focus_entered", &ch, Cmp::Look(e.0, e.1, 0, true));
+        let s = slot(Some(Squad(e.0, e.1, 0, 0)), false, 82.0);
+        send(&s, "focus_entered", &ch, Cmp::Look(e.0, e.1, 0, 0, true));
         cols[1].add_child(&s);
     }
     let mut br = hb(0);
@@ -544,12 +588,12 @@ pub async fn compare(id: Id) -> bool {
         if std::mem::take(&mut rebuild) {
             clear_kids(&cols[0]);
             let l = if b.drill { g::squads(&b.army) } else { g().army.clone() };
-            let s = slot(Some(Squad("hero".into(), 1, 0)), false, 82.0);
-            send(&s, "focus_entered", &ch, Cmp::Look("hero".into(), 1, 0, false));
+            let s = slot(Some(Squad("hero".into(), 1, 0, 0)), false, 82.0);
+            send(&s, "focus_entered", &ch, Cmp::Look("hero".into(), 1, 0, 0, false));
             cols[0].add_child(&s);
             for (k, a) in l.iter().enumerate() {
                 let mut s = slot(Some(*a), hold == Some(k), 82.0);
-                send(&s, "focus_entered", &ch, Cmp::Look(a.0, a.1, a.2, false));
+                send(&s, "focus_entered", &ch, Cmp::Look(a.0, a.1, a.2, a.3, false));
                 send(&s, "pressed", &ch, Cmp::Press(k));
                 cols[0].add_child(&s);
                 if to == Some(k) {
@@ -561,7 +605,7 @@ pub async fn compare(id: Id) -> bool {
             }
         }
         match ch.recv().await {
-            Cmp::Look(i, n, x, foe) => view.show_as(i, n, x, foe),
+            Cmp::Look(i, n, x, y, foe) => view.show_as(i, n, x, y, foe),
             Cmp::Press(k) if !b.drill => {
                 match hold.take() {
                     None => hold = Some(k),
@@ -606,6 +650,9 @@ fn item_info(v: &mut Gd<VBoxContainer>, id: Id, w: f32) {
     v.add_child(&title(&if lv > 0 { format!("{} +{lv}", it.name) } else { it.name.clone() }, 25, r.col));
     v.add_child(&label(&format!("{}, {}", db().i.slots[&it.slot], r.name), 17, DIM));
     v.add_child(&wrap(&stats_or(&id, lv, "Без бонусів"), w, 20, TEXT));
+    if !g().items.contains(&id) {
+        v.add_child(&wrap("Ще не знайдено: шукай у скринях, крамницях і після боїв.", w, 17, rgb(1.0, 0.7, 0.45)));
+    }
     let cur = db().i.equip.iter().filter(|q| q.kind == it.slot).find_map(|q| g().eq.get(&q.key).copied());
     if let Some(c) = cur.filter(|c| *c != id && g::slot_of(&id).is_none()) {
         v.add_child(&wrap(&format!("Зараз: {} ({})", item(&c).name, stats_or(&c, g::item_level(&c), "без бонусів")), w, 17, DIM));
@@ -662,7 +709,7 @@ enum Gear {
     Horse,
     Done,
 }
-const TABS: [(&str, &str, &[&str]); 7] = [
+const TABS: [(&str, &str, &[&str]); 8] = [
     ("Усе", "pouch", &[]),
     ("Зброя", "sword2", &["weapon"]),
     ("Обладунки", "armor", &["head", "body", "hands", "feet", "belt"]),
@@ -670,6 +717,7 @@ const TABS: [(&str, &str, &[&str]); 7] = [
     ("Артефакти", "relic", &["relic"]),
     ("Для коня", "saddle", &["h_saddle", "h_bridle", "h_shoes", "h_cloth", "h_relic"]),
     ("Сувої", "scroll", &["#"]),
+    ("Набори", "star", &["#"]),
 ];
 /// Спорядження: слоти довкола героїні та ряд слотів коня ліворуч, торба сіткою праворуч.
 pub async fn gear() {
@@ -710,7 +758,7 @@ pub async fn gear() {
         let c = ch.clone();
         let mut b = button("", 0.0, move || c.send(Gear::Tab(i as i32)));
         b.set_focus_mode(FocusMode::NONE);
-        min_size(&b, 91.0, 46.0);
+        min_size(&b, 79.0, 46.0);
         let mut q = hb(5);
         q.set_alignment(AlignmentMode::CENTER);
         pass(&q);
@@ -809,13 +857,17 @@ pub async fn gear() {
             clear_kids(&bag);
             let hold = |t: usize, id: &Id| match t {
                 0 => true,
-                6 => false,
+                6 | 7 => false,
                 _ => TABS[t].2.contains(&item(id).slot.s()),
             };
             let all: Vec<Id> = g().items.iter().copied().filter(|i| g::slot_of(i).is_none()).collect();
             let known: Vec<Id> = db().m.spells.keys().copied().filter(|k| g::knows(k)).collect();
             for (i, b) in tabb.iter_mut().enumerate() {
-                let n = if i == 6 { known.len() } else { all.iter().filter(|q| hold(i, q)).count() };
+                let n = if i == 6 {
+                    known.len()
+                } else if i == 7 {
+                    db().i.sets.keys().filter(|k| g::set_count(k) >= 2).count()
+                } else { all.iter().filter(|q| hold(i, q)).count() };
                 let mut l: Gd<Label> = b.get_child(0).unwrap().get_child(1).unwrap().cast();
                 l.set_text(&n.to_string());
                 b.add_theme_stylebox_override("normal", &if i == tab { style(rgb(0.36, 0.25, 0.12), GOLD, 2, 5, 4.0) } else { style(rgba(0.13, 0.1, 0.09, 0.95), EDGE, 1, 5, 4.0) });
@@ -852,13 +904,43 @@ pub async fn gear() {
                     bag.add_child(&b);
                     foc.get_or_insert(b);
                 }
+            } else if tab == 7 {
+                // набори: рядок на кожен, чого бракує — тьмяне
+                bag.set_columns(1);
+                for (k, s) in &db().i.sets {
+                    let mut row = hb(6);
+                    bag.add_child(&row);
+                    let mut t = vb(0);
+                    min_size(&t, 190.0, 0.0);
+                    t.set_alignment(AlignmentMode::CENTER);
+                    row.add_child(&t);
+                    let n = g::set_count(k);
+                    t.add_child(&strong(&s.name, 19, if n >= 2 { GOLD } else { TEXT }));
+                    t.add_child(&label(&format!("Вдягнено {n}"), 16, DIM));
+                    for (id, _) in db().i.items.iter().filter(|(_, it)| it.set == Some(*k)) {
+                        let mut b = cell(Some(*id), "", 62.0);
+                        if !g().items.contains(id) {
+                            b.set_modulate(rgba(1.0, 1.0, 1.0, 0.32));
+                        } else if g::slot_of(id).is_some() {
+                            b.add_theme_stylebox_override("normal", &style(rgb(0.3, 0.21, 0.11), GOLD, 3, 7, 2.0));
+                        }
+                        send(&b, "focus_entered", &ch, Gear::Look(*id));
+                        if g().items.contains(id) {
+                            send(&b, "pressed", &ch, Gear::Wear(*id));
+                        }
+                        row.add_child(&b);
+                        if foc.is_none() || at_item == Some(*id) {
+                            foc = Some(b);
+                        }
+                    }
+                }
             } else if mine.is_empty() {
                 let mut l = wrap(if only.is_some() { "Для цього слота в торбі нічого немає. Шукай у крамницях, скринях і після боїв." } else { "У цій вкладці порожньо." }, 420.0, 19, DIM);
                 l.set_autowrap_mode(text_server::AutowrapMode::WORD_SMART);
                 bag.set_columns(1);
                 bag.add_child(&l);
             }
-            if tab == 6 || !mine.is_empty() {
+            if tab != 7 && (tab == 6 || !mine.is_empty()) {
                 bag.set_columns(8);
             }
             if at_slot.is_none() {
@@ -935,7 +1017,7 @@ pub async fn gear() {
             Gear::Look(id) => {
                 at_slot = None;
                 at_item = Some(id);
-                cur.set(Some(id));
+                cur.set(Some(id).filter(|i| g().items.contains(i)));
                 item_info(&mut info, id, 440.0);
                 let hr = item(&id).slot.starts_with("h_");
                 if hr != horse {
@@ -1040,9 +1122,17 @@ fn scrolls(key: &str) -> &'static [&'static str] {
         "pylyp" => &["curse", "hop", "bolt"],
         "snow" => &["frost", "icewall"],
         "bog" => &["wolfcall", "hop", "curse", "frost"],
+        "sand" => &["fire", "wind", "bolt", "fury"],
+        "keep" => match g::keep("tower") {
+            0 => &[],
+            1 => &["stone", "wind", "fury", "heal"],
+            2 => &["stone", "wind", "fury", "heal", "fire", "bolt", "curse", "hop"],
+            _ => &["stone", "wind", "fury", "heal", "fire", "bolt", "curse", "hop", "frost", "icewall", "wolfcall"],
+        },
         k if k.starts_with("ham_home") => &["stone", "wind", "fury"],
         k if k.starts_with("ham_city") => &["bolt", "curse", "hop"],
         k if k.starts_with("ham_snow") => &["frost", "icewall", "fury"],
+        k if k.starts_with("ham_sand") => &["fire", "heal", "bolt", "hop"],
         k if k.starts_with("ham_") => &["wolfcall", "frost", "bolt"],
         _ => &[],
     }
@@ -1385,6 +1475,7 @@ enum Pick {
     Class(Id),
     Go,
     Back,
+    Diff(i32),
 }
 /// Нова гра: чотири героїні й три вишколи. `false` — передумали.
 pub async fn choose() -> bool {
@@ -1431,6 +1522,17 @@ pub async fn choose() -> bool {
         b.set_name(id.s());
         cb.push((*id, b));
     }
+    l.add_child(&strong("Складність", 21, GOLD));
+    let mut db_: Vec<Gd<Button>> = vec![];
+    let mut dr = hb(8);
+    l.add_child(&dr);
+    for (i, q) in db::HARD.iter().enumerate() {
+        let c = ch.clone();
+        let b = button(q.0, 94.0, move || c.send(Pick::Diff(i as i32)));
+        dr.add_child(&b);
+        db_.push(b);
+    }
+    let mut diff = 1;
     let mut view = HeroView::new(330.0, 500.0);
     h.add_child(&view.node);
     let mut info = vb(8);
@@ -1460,6 +1562,10 @@ pub async fn choose() -> bool {
     hb_[0].1.grab_focus();
     let ok = loop {
         g::start_as(&hero, &class);
+        gm().diff = diff;
+        for (i, b) in db_.iter_mut().enumerate() {
+            b.add_theme_stylebox_override("normal", &if i as i32 == diff { style(rgb(0.3, 0.21, 0.11), GOLD, 3, 6, 6.0) } else { style(rgba(0.14, 0.11, 0.1, 0.95), EDGE, 1, 6, 6.0) });
+        }
         if shown != Some(hero) {
             shown = Some(hero);
             view.redress(false);
@@ -1510,6 +1616,7 @@ pub async fn choose() -> bool {
                 class = i;
                 turn.set(ids.iter().position(|q| *q == i).unwrap());
             }
+            Pick::Diff(i) => diff = i,
             Pick::Go => break true,
             Pick::Back => break false,
         }
@@ -1780,14 +1887,20 @@ pub async fn settings() {
     let read = move |k: usize| match k {
         0 => names[cfg().quality.clamp(0, 2) as usize],
         1 => yes(cfg().full),
-        _ => yes(cfg().invert),
+        2 => yes(cfg().invert),
+        _ => db::HARD[g().diff.clamp(0, 2) as usize].0,
     };
-    for (k, t) in ["Графіка", "На весь екран", "Інвертувати камеру"].into_iter().enumerate() {
+    // складність змінюється лише в самій грі
+    let play = crate::player::ready();
+    for (k, t) in ["Графіка", "На весь екран", "Інвертувати камеру", "Складність боїв"].into_iter().enumerate().take(if play { 4 } else { 3 }) {
         gr.add_child(&label(t, 22, TEXT));
         let me: Rc<RefCell<Option<Gd<Button>>>> = Rc::default();
         let m = me.clone();
         let b = button(read(k), 360.0, move || {
-            {
+            if k == 3 {
+                let mut s = gm();
+                s.diff = (s.diff + 1) % 3;
+            } else {
                 let mut c = cfg_mut();
                 match k {
                     0 => c.quality = (c.quality + 1) % 3,
@@ -1818,6 +1931,7 @@ pub enum Pause {
     Save,
     Settings,
     Help,
+    Mates,
     Menu,
 }
 pub async fn pause(can_save: bool) -> Pause {
@@ -1827,8 +1941,8 @@ pub async fn pause(can_save: bool) -> Pause {
     let mut t = title("Пауза", 34, GOLD);
     center(&mut t);
     v.add_child(&t);
-    for (t, p) in [("Продовжити", Pause::Back), ("Зберегти гру", Pause::Save), ("Налаштування", Pause::Settings), ("Керування", Pause::Help), ("Вийти в меню", Pause::Menu)] {
-        if p != Pause::Save || can_save {
+    for (t, p) in [("Продовжити", Pause::Back), ("Зберегти гру", Pause::Save), ("Супутники", Pause::Mates), ("Налаштування", Pause::Settings), ("Керування", Pause::Help), ("Вийти в меню", Pause::Menu)] {
+        if !matches!(p, Pause::Save | Pause::Mates) || can_save {
             let c = ch.clone();
             v.add_child(&button(t, 0.0, move || c.send(p)));
         }
@@ -1874,6 +1988,293 @@ pub async fn help() {
     }
     let c = ch.clone();
     v.add_child(&button("Готово", 0.0, move || c.send(())));
+    focus(&v);
+    ch.recv().await;
+    w.close();
+}
+// ---------- застава й супутники ----------
+#[derive(Clone, Copy)]
+enum Keep {
+    Look(usize),
+    Build,
+    Go(i32),
+}
+/// Вікно застави: що збудовано, що дасть наступний рівень. Повертає, куди далі.
+pub async fn outpost() -> i32 {
+    let mut w = Win::open(0.45);
+    let mut v = w.center(1080.0);
+    let ch: Chan<Keep> = Chan::new();
+    let mut top = heading(&mut v, "Сьома застава");
+    let mut gd = strong("", 23, GOLD);
+    top.add_child(&gd);
+    let mut h = hb(18);
+    v.add_child(&h);
+    let mut l = vb(6);
+    h.add_child(&l);
+    let mut info = vb(8);
+    min_size(&info, 540.0, 470.0);
+    h.add_child(&info);
+    let mut f = hb(12);
+    v.add_child(&f);
+    let c = ch.clone();
+    let mut hire = button("Найняти військо", 0.0, move || c.send(Keep::Go(1)));
+    f.add_child(&hire);
+    for (t, n) in [("Крам і сувої", 2), ("Супутники", 3)] {
+        let c = ch.clone();
+        f.add_child(&button(t, 0.0, move || c.send(Keep::Go(n))));
+    }
+    let c = ch.clone();
+    let mut till = button("", 0.0, move || c.send(Keep::Go(9)));
+    f.add_child(&till);
+    f.add_child(&spacer());
+    let c = ch.clone();
+    f.add_child(&button("Закрити", 150.0, move || c.send(Keep::Go(0))));
+    let ids: Vec<Id> = db().c.keep.keys().copied().collect();
+    let mut at = 0usize;
+    let mut rebuild = true;
+    let r = loop {
+        if std::mem::take(&mut rebuild) {
+            gd.set_text(&format!("Золото {}", g().gold));
+            hire.set_disabled(g::keep_hire().is_empty());
+            till.set_visible(g::keep("store") > 0);
+            till.set_text(&format!("Забрати з комори · {}", g::till()));
+            clear_kids(&l);
+            for (i, id) in ids.iter().enumerate() {
+                let d = &db().c.keep[id];
+                let n = g::keep(id);
+                let (mut b, mut q) = row_button(440.0, 60.0, 8);
+                q.add_child(&icon(&d.icon, 38.0, if n > 0 { GOLD } else { DIM }));
+                let t = title(&d.name, 22, if n > 0 { TEXT } else { DIM });
+                expand(&t);
+                q.add_child(&t);
+                q.add_child(&strong(&if n == 0 { "не збудовано".into() } else { format!("рівень {n} із 3") }, 18, if n > 0 { GOLD } else { DIM }));
+                send(&b, "focus_entered", &ch, Keep::Look(i));
+                send(&b, "pressed", &ch, Keep::Build);
+                l.add_child(&b);
+                if i == at {
+                    b.grab_focus();
+                }
+            }
+        }
+        match ch.recv().await {
+            Keep::Look(i) => {
+                at = i;
+                clear_kids(&info);
+                let d = &db().c.keep[&ids[i]];
+                let n = g::keep(&ids[i]) as usize;
+                info.add_child(&title(&d.name, 30, GOLD));
+                for (k, q) in d.levels.iter().enumerate() {
+                    let c = if k < n { TEXT } else { DIM };
+                    info.add_child(&strong(&format!("Рівень {}{}", k + 1, if k < n { ": збудовано".into() } else { format!(": {} золота", q.cost) }), 20, if k < n { rgb(0.6, 1.0, 0.55) } else if k == n { GOLD } else { DIM }));
+                    info.add_child(&wrap(&q.text, 530.0, 20, c));
+                }
+                if let Some(q) = d.levels.get(n) {
+                    let c = ch.clone();
+                    let mut b = button(&format!("{} · {}", if n == 0 { "Збудувати" } else { "Поліпшити" }, q.cost), 300.0, move || c.send(Keep::Build));
+                    b.set_focus_mode(FocusMode::NONE);
+                    b.set_disabled(g().gold < q.cost);
+                    shrink(&b, false);
+                    info.add_child(&b);
+                } else {
+                    info.add_child(&strong("Краще вже не буває", 20, GOLD));
+                }
+            }
+            Keep::Build => {
+                let id = ids[at];
+                if g::build(id) {
+                    crate::world::wm().raise(id);
+                    snd::pitched("wood", 1.0, 0.8);
+                    snd::play("ok", 0.8);
+                    toast(format!("{}: рівень {}", db().c.keep[&id].name, g::keep(&id)));
+                    rebuild = true;
+                } else {
+                    snd::play("error", 0.6);
+                    toast(if g::keep(&id) >= 3 { "Будівлю вже не поліпшити" } else { "Замало золота" });
+                }
+            }
+            Keep::Go(9) => {
+                let n = g::take_till();
+                snd::play(if n > 0 { "coins" } else { "error" }, 0.8);
+                toast(if n > 0 { format!("З комори: {n} золота") } else { "У коморі поки порожньо. Приходь завтра".into() });
+                g::changed();
+                rebuild = true;
+            }
+            Keep::Go(n) => break n,
+        }
+    };
+    w.close();
+    r
+}
+#[derive(Clone, Copy)]
+enum Mate {
+    Look(Id),
+    Take,
+    Talk,
+    Done,
+}
+/// Вікно супутників. Повертає того, з ким хочуть поговорити.
+pub async fn mates() -> Option<Id> {
+    let mut w = Win::open(0.45);
+    let mut v = w.center(1080.0);
+    let ch: Chan<Mate> = Chan::new();
+    heading(&mut v, "Супутники");
+    let mut h = hb(18);
+    v.add_child(&h);
+    let mut l = vb(6);
+    h.add_child(&l);
+    let mut info = vb(8);
+    min_size(&info, 560.0, 440.0);
+    h.add_child(&info);
+    let mut f = hb(20);
+    v.add_child(&f);
+    f.add_child(&hint("ui_accept", "Взяти із собою або відпустити", 19).0);
+    f.add_child(&hint("army", "Поговорити", 19).0);
+    f.add_child(&spacer());
+    let c = ch.clone();
+    let mut done = button("Закрити", 160.0, move || c.send(Mate::Done));
+    f.add_child(&done);
+    let c = ch.clone();
+    w.alt(move || c.send(Mate::Talk));
+    let known: Vec<Id> = g().mates.clone();
+    let mut at: Option<Id> = g().mate.or(known.first().copied());
+    let mut rebuild = true;
+    if known.is_empty() {
+        info.add_child(&wrap("Поруч поки нікого. У кожній землі є хтось, хто піде за тобою, якщо допомогти. Їх позначено на компасі знаком питання.", 540.0, 22, TEXT));
+    }
+    let r = loop {
+        if std::mem::take(&mut rebuild) {
+            clear_kids(&l);
+            for (id, d) in &db().c.mates {
+                let have = known.contains(id);
+                let (mut b, mut q) = row_button(440.0, 74.0, 6);
+                if have {
+                    q.add_child(&pic(&format!("m_{id}"), 58.0));
+                } else {
+                    q.add_child(&icon("hood", 58.0, rgba(1.0, 1.0, 1.0, 0.2)));
+                }
+                let mut t = vb(-2);
+                t.set_alignment(AlignmentMode::CENTER);
+                expand(&t);
+                pass(&t);
+                q.add_child(&t);
+                let land = &db().side.iter().find(|s| s.id == d.quests[0]).unwrap().land;
+                t.add_child(&title(if have { &d.name } else { "Ще не зустріли" }, 22, if have { TEXT } else { DIM }));
+                t.add_child(&label(&if have { d.title.clone() } else { format!("Земля: {}", db().lands[land].title) }, 17, DIM));
+                if g().mate == Some(*id) {
+                    q.add_child(&strong("поруч", 18, GOLD));
+                }
+                if have {
+                    send(&b, "focus_entered", &ch, Mate::Look(*id));
+                    send(&b, "pressed", &ch, Mate::Take);
+                } else {
+                    b.set_disabled(true);
+                }
+                l.add_child(&b);
+                if have && at == Some(*id) {
+                    b.grab_focus();
+                }
+            }
+            if known.is_empty() {
+                done.grab_focus();
+            }
+        }
+        match ch.recv().await {
+            Mate::Look(id) => {
+                at = Some(id);
+                clear_kids(&info);
+                let d = &db().c.mates[&id];
+                let full = g::mate_full(&id);
+                info.add_child(&title(&d.name, 30, GOLD));
+                info.add_child(&strong(&d.title, 20, DIM));
+                info.add_child(&wrap(&d.bio, 550.0, 21, TEXT));
+                let a = &db().m.acts[&d.act];
+                // опис сили рахується для того, хто поруч; для решти на мить ставимо їх
+                let was = g().mate;
+                gm().mate = Some(id);
+                let text = g::act_text(&d.act);
+                gm().mate = was;
+                let mut q = hb(10);
+                info.add_child(&q);
+                q.add_child(&icon(&a.icon, 40.0, GOLD));
+                let mut t = vb(0);
+                q.add_child(&t);
+                t.add_child(&strong(&format!("{} (раз на {} раунди)", a.name, a.cd), 20, GOLD));
+                t.add_child(&wrap(&text, 490.0, 19, DIM));
+                let st: Vec<(Id, i32)> = d.stats.iter().map(|(k, v)| (*k, v * if full { 2 } else { 1 })).collect();
+                info.add_child(&strong(&format!("Поруч дає: {}", db::stat_text(st.iter().map(|q| (&q.0, &q.1)))), 20, rgb(0.7, 0.9, 1.0)));
+                let s = db().side.iter().find(|s| s.id == d.quests[1]).unwrap();
+                let t = match g::side_state(&s.id) {
+                    2 => "Повна сила: особисту історію завершено.".into(),
+                    1 => {
+                        let (a, b) = g::side_count(s);
+                        if a >= b { "Є про що поговорити!".into() } else { format!("Особиста справа: {} ({a}/{b})", s.goal) }
+                    }
+                    _ => "Поговори, щоб дізнатися про особисту справу. Вона подвоїть силу супутника.".to_string(),
+                };
+                info.add_child(&wrap(&t, 550.0, 19, if full { rgb(0.6, 1.0, 0.55) } else { DIM }));
+                let mut r = hb(12);
+                info.add_child(&r);
+                for (t, e) in [(if g().mate == Some(id) { "Відпустити на заставу" } else { "Взяти із собою" }, Mate::Take), ("Поговорити", Mate::Talk)] {
+                    let c = ch.clone();
+                    let mut b = button(t, 0.0, move || c.send(e));
+                    b.set_focus_mode(FocusMode::NONE);
+                    r.add_child(&b);
+                }
+            }
+            Mate::Take => {
+                if let Some(id) = at {
+                    let on = g().mate != Some(id);
+                    crate::keep::take(on.then_some(id));
+                    snd::play("cloth", 0.7);
+                    toast(format!("{}: {}", db().c.mates[&id].name, if on { "іде поруч" } else { "чекатиме на заставі" }));
+                    rebuild = true;
+                }
+            }
+            Mate::Talk => {
+                if at.is_some() {
+                    break at;
+                }
+            }
+            Mate::Done => break None,
+        }
+    };
+    w.close();
+    r
+}
+/// Підсумок історії.
+pub async fn finale() {
+    let mut w = Win::open(0.75);
+    let mut v = w.center(760.0);
+    let ch: Chan<()> = Chan::new();
+    let mut t = title("Попіл і Присяга", 52, GOLD);
+    center(&mut t);
+    v.add_child(&t);
+    let mut t = label("Кінець історії", 24, TEXT);
+    center(&mut t);
+    v.add_child(&t);
+    let s = g().clone();
+    let mut gr = grid(2, 40, 8);
+    v.add_child(&gr);
+    let min = (s.time / 60.0) as i32;
+    let side = s.side.values().filter(|x| **x == 2).count();
+    for (k, x) in [
+        ("Героїня", format!("{}, рівень {}", g::hero_name(), s.level)),
+        ("Складність", db::HARD[s.diff.clamp(0, 2) as usize].0.to_string()),
+        ("Час у грі", format!("{} год {} хв, днів {}", min / 60, min % 60, s.day)),
+        ("Виграних боїв", s.won.len().to_string()),
+        ("Побічних завдань", format!("{side} із {}", db().side.len())),
+        ("Супутників", format!("{} із {}", s.mates.len(), db().c.mates.len())),
+        ("Рівнів застави", format!("{} із 21", db().c.keep.keys().map(|k| g::keep(k)).sum::<i32>())),
+        ("Речей", format!("{} із {}", s.items.len(), db().i.items.len())),
+    ] {
+        gr.add_child(&label(k, 23, DIM));
+        gr.add_child(&strong(&x, 23, TEXT));
+    }
+    let mut t = wrap("Дякую за гру. Усі землі лишаються відкритими.", 700.0, 21, DIM);
+    center(&mut t);
+    v.add_child(&t);
+    let c = ch.clone();
+    v.add_child(&button("Мандрувати далі", 0.0, move || c.send(())));
     focus(&v);
     ch.recv().await;
     w.close();

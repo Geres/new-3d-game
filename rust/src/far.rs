@@ -54,6 +54,12 @@ type Tree = (&'static [&'static str], (f32, f32), [f32; 3], f32);
 /// Що росте в краю: породи, розмір, відтінок листя, густота.
 fn trees_of(land: Land, zone: &str) -> Option<Tree> {
     Some(match (land, zone) {
+        (Land::Sand, "oasis") => (&["@Palm"], (0.8, 1.3), [0.75, 1.0, 0.5], 0.62),
+        (Land::Sand, "burnt") => (&["DeadTree_1", "DeadTree_3"], (0.5, 0.9), [1.0, 1.0, 1.0], 0.3),
+        (Land::Sand, "glass") => (&["@Glass"], (0.6, 2.0), [1.0, 1.0, 1.0], 0.42),
+        (Land::Sand, "stones") => (&["@Cactus", "DeadTree_5"], (0.7, 1.2), [1.0, 1.0, 1.0], 0.16),
+        (Land::Sand, "salt") => return None,
+        (Land::Sand, _) => (&["@Cactus"], (0.6, 1.35), [1.0, 1.0, 1.0], 0.2),
         (_, "autumn") => (&["CommonTree_3", "CommonTree_1", "CommonTree_2"], (0.85, 1.4), [1.35, 0.68, 0.3], 0.75),
         (_, "birch") => (&["CommonTree_4", "CommonTree_2"], (0.8, 1.25), [1.25, 1.2, 0.55], 0.7),
         (Land::City, "pine") => (&["Pine_2", "Pine_4"], (0.9, 1.6), [0.5, 0.65, 0.75], 0.65),
@@ -90,6 +96,7 @@ pub fn recruits(k: &str) -> &'static [Id] {
         "recruits_city" => &u.recruits_city,
         "recruits_snow" => &u.recruits_snow,
         "recruits_bog" => &u.recruits_bog,
+        "recruits_sand" => &u.recruits_sand,
         "recruits_camp" => &u.recruits_camp,
         _ => &u.recruits,
     }
@@ -161,7 +168,9 @@ impl World {
             let s = d.range(size.0, size.1);
             let b = Basis::from_axis_angle(Vector3::UP, d.next() * TAU).scaled(Vector3::ONE * s);
             sets.entry((n, tint.map(|c| c.to_bits()))).or_default().push(xform(b, v3(x, y(x, z) - 0.1, z)));
-            if let Some(_) = n.strip_prefix('@') {
+            if self.land == Land::Sand && n.starts_with('@') {
+                self.lazy(x, z, if n == "@Glass" { 0.5 * s } else { 0.3 }, 3.0);
+            } else if n.starts_with('@') {
                 if s > 4.0 {
                     self.lazy(x, z, 0.09 * s, 2.5);
                 }
@@ -171,6 +180,11 @@ impl World {
         }
         for ((n, tint), l) in sets {
             let t = tint.map(f32::from_bits);
+            if self.land == Land::Sand && n.starts_with('@') {
+                let m = self.own_mesh(n);
+                self.scatter(&m, &l, 64.0, 260.0, true, false);
+                continue;
+            }
             let m = self.mesh_of(n.trim_start_matches('@'), 7.0, if self.land == Land::Home { 0.14 } else { 0.05 }, rgb(t[0], t[1], t[2]), 0.33);
             if self.land == Land::Snow && t[2] > 0.9 {
                 for i in 0..m.0.get_surface_count() {
@@ -199,6 +213,9 @@ impl World {
         }
         for (n, l) in rocks {
             let m = self.mesh_of(n, 1.0, 0.0, if self.land == Land::City { rgb(0.6, 0.66, 0.78) } else { Color::WHITE }, 0.0);
+            if self.land == Land::Sand {
+                crate::sand::warm(&m);
+            }
             self.scatter(&m, &l, 64.0, 260.0, true, false);
         }
         self.sprouts();
@@ -229,6 +246,13 @@ impl World {
                 ("Grass_Common_Short", 520, (0.25, 0.45), [0.95, 1.2, 0.6], &["spring"], false),
                 ("Fern_1", 40, (0.5, 0.9), [0.7, 1.0, 0.6], &["spring"], false),
                 ("Flower_3_Group", 30, (0.3, 0.5), [0.8, 0.95, 0.7], &["spring"], false),
+            ],
+            Land::Sand => &[
+                ("Grass_Common_Short", 620, (0.26, 0.5), [1.0, 1.25, 0.5], &["oasis"], false),
+                ("Fern_1", 50, (0.5, 1.0), [0.75, 1.0, 0.5], &["oasis"], false),
+                ("Flower_3_Group", 60, (0.35, 0.6), [1.0, 0.8, 0.6], &["oasis"], false),
+                ("Plant_7", 30, (0.6, 1.1), [0.8, 1.0, 0.5], &["oasis"], false),
+                ("Grass_Wispy_Short", 60, (0.3, 0.55), [1.6, 1.25, 0.6], &["base", "dunes", "stones", "burnt"], false),
             ],
             _ => &[
                 ("Grass_Wispy_Tall", 380, (0.45, 0.95), [0.8, 0.95, 0.5], &["base", "reeds", "lake", "moss", "dead"], true),
@@ -265,7 +289,7 @@ impl World {
                 let ok = match self.land {
                     Land::Bog if s.wet => (-0.35..0.9).contains(&h),
                     Land::Bog => h > 0.3,
-                    Land::Home | Land::Snow => self.t.river(x, z) > 8.5,
+                    Land::Home | Land::Snow | Land::Sand => self.t.river(x, z) > 8.5,
                     _ => true,
                 };
                 if ok && self.t.normal(x, z).y > 0.84 {
@@ -408,6 +432,7 @@ impl World {
             Land::City => rgb(0.55, 0.6, 0.72),
             Land::Snow => rgb(0.72, 0.78, 0.9),
             Land::Bog => rgb(0.66, 0.72, 0.62),
+            Land::Sand => rgb(1.15, 0.95, 0.72),
             _ => Color::WHITE,
         };
         let q: Vec<&str> = p.key.split('|').collect();
@@ -504,6 +529,7 @@ impl World {
             Land::City => rgb(0.48, 0.52, 0.64),
             Land::Snow => rgb(0.6, 0.68, 0.82),
             Land::Bog => rgb(0.45, 0.5, 0.42),
+            Land::Sand => rgb(0.95, 0.75, 0.52),
             _ => rgb(0.62, 0.58, 0.55),
         };
         let c = on(p.x, p.z);
@@ -583,10 +609,10 @@ impl World {
                     let a = d.next() * TAU;
                     let o = (p.x + a.cos() * d.range(1.0, 7.5), p.z + a.sin() * d.range(1.0, 7.5));
                     let h = d.range(1.8, 4.6);
-                    self.crystal(on(o.0, o.1), h, if self.land == Land::Snow { rgb(0.45, 0.78, 1.0) } else { rgb(0.45, 1.0, 0.6) });
+                    self.crystal(on(o.0, o.1), h, self.shard_col());
                     self.solid(o.0, o.1, h * 0.35, 2.0);
                 }
-                self.far_lamp(if self.land == Land::Snow { rgb(0.5, 0.8, 1.0) } else { rgb(0.5, 1.0, 0.6) }, 2.4, 12.0, c + v3(0.0, 3.0, 0.0), 70.0);
+                self.far_lamp(self.shard_col(), 2.4, 12.0, c + v3(0.0, 3.0, 0.0), 70.0);
             }
             _ => {
                 let m = self.mesh_of("Mushroom_Common", 1.0, 0.0, rgb(0.9, 0.85, 1.2), 0.2);
@@ -604,6 +630,14 @@ impl World {
         }
         if self.land == Land::Snow && !matches!(p.key.as_str(), "shards" | "graves") {
             self.snow_since(from);
+        }
+    }
+    /// Колір кристалів цієї землі.
+    fn shard_col(&self) -> Color {
+        match self.land {
+            Land::Snow => rgb(0.45, 0.78, 1.0),
+            Land::Sand => rgb(0.55, 0.95, 0.95),
+            _ => rgb(0.45, 1.0, 0.6),
         }
     }
     fn crystal(&mut self, p: Vector3, h: f32, c: Color) {

@@ -7,7 +7,7 @@ use crate::player::{p, pm, save_soft};
 use crate::screens::{self, compare, recruit, say, shop, talk};
 use crate::terrain::Land;
 use crate::world::{Act, Use, w, wm};
-use crate::{bog, far, rt, snd};
+use crate::{bog, far, keep, rt, sand, snd};
 use godot::prelude::*;
 
 /// Портали, що чекали на рішення гравця, спалахують.
@@ -38,6 +38,13 @@ pub async fn interact(u: Use) {
         Act::Pylyp => pylyp().await,
         Act::Horytsvita => horytsvita().await,
         Act::Odarka => odarka().await,
+        Act::Solomia => solomia().await,
+        Act::Keeper => keeper().await,
+        Act::Hearth => hearth().await,
+        Act::Bowl(i) => {
+            sand::touch(i);
+            save_soft();
+        }
         Act::Hamlet(i) => hamlet(i).await,
         Act::Shrine(i) => {
             if let Some((p, k, v)) = far::bless(i) {
@@ -295,7 +302,7 @@ fn step(path: &str) {
 }
 
 // ---------- побічні завдання ----------
-async fn side(i: usize) {
+pub async fn side(i: usize) {
     let d = &db().side[i];
     let st = g::side_state(&d.id);
     if st == 0 {
@@ -321,6 +328,10 @@ async fn side(i: usize) {
     let l: Vec<&str> = d.choices.iter().map(|c| c.label.as_str()).collect();
     let c = &d.choices[talk(&d.who, &d.done, &l).await];
     gm().side.insert(d.id, 2);
+    if let Some(m) = d.mate {
+        wm().leave(i);
+        keep::welcome(m);
+    }
     step(&c.path);
     let mut got = vec![];
     if c.gold > 0 {
@@ -352,7 +363,7 @@ async fn side(i: usize) {
     }
     if let Some((u, n)) = c.units {
         // приходять уже загартованими
-        g::join(u, n, db::RANKS[1].1);
+        g::join(u, n, db::RANKS[1].1, 0);
         got.push(format!("загін: {}, {n}", db::unit(&u).name.to_lowercase()));
     }
     g::sync();
@@ -360,6 +371,13 @@ async fn side(i: usize) {
     changed();
     say(&d.who, &c.text).await;
     say("Завдання виконано", &format!("«{}». Нагорода: {}. Досвід +{}.", d.name, if got.is_empty() { "добра пам'ять".into() } else { got.join("; ") }, c.xp)).await;
+    if let Some(m) = d.mate {
+        let q = &db().c.mates[&m];
+        say("Новий супутник", &format!("{}, {}. Допомагає в бою дією «{}». Обрати, хто йде поруч, можна в меню паузи, у таборах і на заставі.", q.name, q.title.to_lowercase(), db().m.acts[&q.act].name)).await;
+    }
+    if let Some(m) = d.by {
+        say("Повна сила", &format!("{}: дія в бою стала сильнішою, а прибавка вдвічі більша.", db().c.mates[&m].name)).await;
+    }
     g::add_xp(c.xp);
     spend().await;
     save_soft();
@@ -390,7 +408,7 @@ async fn hamlet(i: usize) {
             _ => (2, 3),
         };
         let taken: Vec<Id> = g().shops.values().flatten().copied().chain(g().items.iter().copied()).collect();
-        let mut l: Vec<Id> = db().i.items.iter().filter(|(id, it)| (lo..=hi).contains(&it.rar) && it.price > 60 && !taken.contains(id) && !["x_mire", "a_oath", "a_lamp"].contains(&id.s())).map(|q| *q.0).collect();
+        let mut l: Vec<Id> = db().i.items.iter().filter(|(id, it)| (lo..=hi).contains(&it.rar) && it.price > 60 && !taken.contains(id) && !["x_mire", "a_oath", "a_lamp", "x_hearth", "x_scale", "t_watch", "a_well"].contains(&id.s())).map(|q| *q.0).collect();
         let seed: usize = key.bytes().map(|b| b as usize).sum();
         let mut out = vec![];
         for n in 0..5usize {
@@ -428,7 +446,7 @@ async fn odarka() {
                 g::put(k, None);
             }
             g::sync();
-            g::join("treants".into(), 1, db::RANKS[2].1);
+            g::join("treants".into(), 1, db::RANKS[2].1, 0);
             say(who, "Чотири рази по чотири. Чуєш, як відлунює? Лідерство +20. І дивись, хто вийшов до тебе з води. Пущовик, ветеран. Дід дякує як уміє.").await;
         } else {
             step("power");
@@ -444,10 +462,141 @@ async fn odarka() {
         snd::play("ok", 1.0);
         changed();
         save_soft();
-        say("Кінець четвертої частини", &format!("Драговина знову чує дзвони. Це версія {}, далі буде. Усі землі лишаються відкритими.", db::VERSION)).await;
+        open_portals();
+        say("Кінець четвертої частини", "Драговина знову чує дзвони. А на краю Гаті, біля старого порталу, висохла вода й розпеклося каміння: там відкрився новий, гарячий, як піч. За ним Вигорілі Піски.").await;
     }
     let line = if g().bog < 6 { "Чим допомогти?" } else { "Слухай. Дзвонять." };
     trade(who, line, "Військо Драговини", &db().u.recruits_bog, "bog").await;
+}
+
+// ---------- Вигорілі Піски ----------
+async fn solomia() {
+    let who = "Караванниця Соломія";
+    let st = g().sand;
+    if st < 2 {
+        say(who, "Стій у затінку й говори повільно. Тут і слова висихають. Ти з тих, що з півночі? Із застави?").await;
+        let a = talk(who, "Перша застава стоїть за пісками. Капітанка Жарина присягнула, що вогонь на ній не згасне ніколи. І він не згас. Скінчилися дрова, скінчилися вози, скінчилися поля. Він пішов шукати ще.", &["То це він прийшов на Сьому?", "Чому ніхто її не зупинив?"]).await;
+        let head = if a == 0 { "Він ходить від застави до застави. Ваша була сьома." } else { "Бо вона дотримала слова. Важко зупинити людину, яка дотримує слова." };
+        say(who, &format!("{head} У брамі стоїть вогняна завіса, її тримають п'ять чаш на сході. Але спершу звільни Соляний шлях і Скляне поле, бо не дійдеш. Люди й крам у мене є.")).await;
+        gm().sand = 2;
+        toast("Нове завдання: Присяга вогню");
+        snd::play("page", 1.0);
+        changed();
+    } else if st == 5 {
+        say(who, "Дим став рівний. Уперше на моїй пам'яті. Іди до вогнища, капітанко. Таке не лишають недоговореним.").await;
+    }
+    let line = match g().sand {
+        6.. => "Караван іде на північ. Уперше порожняком туди, а не звідти.",
+        _ => "Вода, тінь, військо. Чого бракує?",
+    };
+    trade(who, line, "Військо Семи Криниць", &db().u.recruits_sand, "sand").await;
+}
+/// Останнє рішення й кінець історії.
+async fn hearth() {
+    let who = "Жарина, Перша капітанка";
+    say(who, "Триста зим я не сідала. Дивно. Коліна пам'ятають, як це робиться.").await;
+    let choice = g().choice.clone();
+    say(who, if choice == "order" { "Ти присягала. Я чую це по тому, як ти стоїш. Скажи: коли присяга важча за тих, кого вона боронить, що тоді?" } else { "Ти не присягала. Я чую це по тому, як ти дихаєш. Розумна. А я от не вміла давати слово наполовину." }).await;
+    let pal = g().mate;
+    if let Some(m) = pal {
+        let (n, t) = match m.s() {
+            "taras" => ("Тарас Жук", "Я тої ночі пішов по вугілля. Для твого вогню, виходить. Більше не піду."),
+            "mriana" => ("Мряна", "Я знала одну таку. Вона теж хотіла тільки захистити."),
+            "hnat" => ("Гнат Турник", "Громко каже, що пора додому. Він рідко помиляється."),
+            "kvitka" => ("Квітка", "У вас опіки. Дуже старі. Можна я... Добре. Не можна. Але шкода."),
+            _ => ("Іскра", "Капітанко Жарино. Я прочитала їхні імена вголос. Усі до одного."),
+        };
+        say(n, t).await;
+    }
+    let a = talk(who, "Вогнище ще горить. Хтось мусить стати на варту замість мене або сказати, що варту закінчено. Тепер це твоє слово.", &["Варту прийнято. Вогонь житиме на Сьомій (шлях Порядку)", "Варту закінчено. Хай згасне (шлях Сили)"]).await;
+    if a == 0 {
+        step("order");
+        {
+            let mut s = gm();
+            *s.extra.entry("lead".into()).or_insert(0) += 30;
+            *s.extra.entry("def".into()).or_insert(0) += 3;
+            s.fin = 1;
+        }
+        say(who, "Тоді слухай перше правило, якого я не знала. Вогонь має право згаснути. Доглядай його так, наче він може піти. Лідерство +30, захист +3.").await;
+    } else {
+        step("power");
+        {
+            let mut s = gm();
+            *s.extra.entry("atk".into()).or_insert(0) += 5;
+            *s.extra.entry("magic".into()).or_insert(0) += 3;
+            s.fin = 2;
+        }
+        wm().fire_gate();
+        snd::play("fall", 0.8);
+        say(who, "...Темно. Я й забула, що вночі видно зорі. Дякую, що змінила. Атака +5, магія +3.").await;
+    }
+    g::sync();
+    gm().sand = 6;
+    snd::play("ok", 1.0);
+    changed();
+    save_soft();
+    epilogue().await;
+}
+async fn epilogue() {
+    let s = g().clone();
+    snd::music("victory");
+    let mut l: Vec<String> = vec![];
+    l.push(if s.fin == 1 { "Жменю вугілля з Першої застави принесли на Сьому в старому казані. Вогнище розпалили невелике. Коли дощ його загасив, ніхто не злякався. Просто розпалили знову." } else { "Того вечора на Першій заставі стемніло вперше за триста років. Піски охололи до ранку. На ранок у попелі знайшли зелений паросток і обгородили його камінцями." }.into());
+    l.push(if s.choice == "order" { "У Вільшанці досі розповідають, як капітанка присягнула на попелі. Староста Маркіян каже, що тоді плакав дим, а не він." } else { "Скарбниця Вільшанки знову повна. На першій сторінці нової книги записано: «Капітанці винні. Не гроші»." }.into());
+    l.push("У Сутіні щоранку відчиняють вікна. На Кряжі сварилися через першу за дев'ять років повінь і були від того щасливі. На Гаті дзвонять чотири рази по чотири.".into());
+    let kl: i32 = db().c.keep.keys().map(|k| g::keep(k)).sum();
+    l.push(if kl >= 15 { "Сьома застава стала більшою, ніж була. Подорожні плутають її з містом, а вартові не виправляють." } else if kl > 0 { "Сьома застава стоїть. Мури ще пахнуть вапном, і це найкращий запах на прикордонні." } else { "На місці Сьомої застави поки що тільки стяг. Але під ним уже збираються люди." }.into());
+    if !s.mates.is_empty() {
+        let n: Vec<&str> = s.mates.iter().map(|m| db().c.mates[m].name.as_str()).collect();
+        l.push(format!("За довгим столом тепер завжди накрито на кожного: {}. Хто запізнився, той миє казан.", n.join(", ")));
+    }
+    l.push("Попіл розвіявся. Присяга лишилась.".into());
+    for t in &l {
+        say("Попіл і присяга", t).await;
+    }
+    screens::finale().await;
+    snd::music(&w().def.music);
+    toast("Історію завершено. Мандрувати, будувати й битися можна далі");
+}
+
+// ---------- застава ----------
+async fn keeper() {
+    let who = "Управитель Северин";
+    if !g().keep.contains_key("met") {
+        gm().keep.insert("met".into(), 1);
+        say(who, "Капітанко. Я був писарем на Сьомій. Пишу швидко, бігаю погано, тому того вечора поїхав по папір.").await;
+        say(who, "Мури тримаються. Люди приходять самі. Скажи, що будувати, і дай золота. Кожну будівлю можна поліпшити двічі, і кожна щось дає тобі назавжди.").await;
+    }
+    loop {
+        match screens::outpost().await {
+            1 => recruit("Застава: військо", Vec::leak(g::keep_hire())).await,
+            2 => shop("Застава", "keep").await,
+            3 => mates().await,
+            _ => break,
+        }
+    }
+    save_soft();
+}
+/// Вікно супутників і їхні розмови.
+pub async fn mates() {
+    while let Some(m) = screens::mates().await {
+        let d = &db().c.mates[&m];
+        let i = db().side.iter().position(|q| q.id == d.quests[1]).unwrap();
+        let q = &db().side[i];
+        match g::side_state(&q.id) {
+            2 => {
+                let k = (g().won.len() + g().found.len()) % d.talks.len();
+                say(&d.name, &d.talks[k]).await;
+            }
+            0 if !keep::open(&q.land) => {
+                let k = (g().won.len() + g().day as usize) % d.talks.len();
+                say(&d.name, &d.talks[k]).await;
+                say(&d.name, &format!("Є одна справа. Але спершу треба дістатися далі: {}.", db().lands[&q.land].title)).await;
+            }
+            _ => side(i).await,
+        }
+    }
+    save_soft();
 }
 
 /// Маркітант у польовому таборі.
@@ -458,12 +607,13 @@ async fn camp() {
         let night = g::night();
         let t = if n > 0 { format!("Сідай до вогню, капітанко. Полеглих з останнього бою: {n}. За {c} золота поставлю їх на ноги.") } else { "Сідай до вогню, капітанко. Усі твої цілі, то й мені легше.".into() };
         let heal = if n > 0 { format!("Повернути полеглих ({c} зол.)") } else { "Лікувати нікого".into() };
-        match talk("Маркітант", &t, &["Найняти військо", "Подивитися крам", &heal, if night { "Відпочити до ранку" } else { "Відпочити до ночі" }, "Бувай"]).await {
+        match talk("Маркітант", &t, &["Найняти військо", "Подивитися крам", &heal, if night { "Відпочити до ранку" } else { "Відпочити до ночі" }, "Супутники", "Бувай"]).await {
             0 => {
                 let land = w().land;
                 let l = match land {
                     Land::Snow => &db().u.recruits_snow,
                     Land::Bog => &db().u.recruits_bog,
+                    Land::Sand => &db().u.recruits_sand,
                     _ => &db().u.recruits_camp,
                 };
                 recruit("Табір: військо", l).await;
@@ -496,6 +646,7 @@ async fn camp() {
                 toast(if night { "Ранок" } else { "Настала ніч" });
                 break;
             }
+            4 => mates().await,
             _ => break,
         }
     }
@@ -576,10 +727,11 @@ async fn elder() {
             }
             gm().stage = 4;
             snd::play("ok", 1.0);
+            wm().keep_yard();
             open_portals();
             changed();
             save_soft();
-            say("Кінець першої частини", "За Сьомою заставою ожив портал. Кажуть, він веде до міста, якого вже немає на картах: до Сутіні.").await;
+            say("Кінець першої частини", "За Сьомою заставою ожив портал. Кажуть, він веде до міста, якого вже немає на картах: до Сутіні. А на самій заставі люди вже розбирають попіл: управитель Северин чекає, що накажеш будувати.").await;
         }
         _ => {
             let t = if g().choice == "order" { "Вільшанка спить спокійно. Завдяки тобі." } else { "Скарбниця порожня, зате двері цілі. Дякую, капітанко." };
@@ -605,12 +757,21 @@ pub async fn enter(id: Id) {
         back(&id);
         return;
     }
+    if id == "d_gate" {
+        if g().sand < 4 {
+            say(&g::hero_name(), "У брамі стоїть вогонь. Не горить, а саме стоїть, як вартовий. Соломія казала про п'ять чаш на сході.").await;
+            back(&id);
+        } else {
+            assault(["d_gate", "d_wyrm", "d_queen"], ["Брама наша. Нагорі щось велике розправило крила.", "Жаровій упав. Далі тільки вогнище. І вона."]).await;
+        }
+        return;
+    }
     if id == "s_wall" {
         if g().snow < 4 {
             say(&g::hero_name(), "Браму затисла крига завтовшки з воза. Мечем тут не впоратися. Горицвіта казала про промені.").await;
             back(&id);
         } else {
-            assault().await;
+            assault(["s_wall", "s_yard", "s_throne"], ["Брама наша! Не спинятися, у дворі нас уже чекають.", "Двір узято. Лишилася тераса. Він там сам обрав, де стояти."]).await;
         }
         return;
     }
@@ -639,24 +800,24 @@ pub async fn enter(id: Id) {
 /// Хто полетів, а хто лишився: повертає нове військо та втрати.
 fn count(left: &[(i32, i32)]) -> (Squads, Squads) {
     let (mut army, mut lost) = (vec![], vec![]);
-    for (i, Squad(id, n, x)) in g().army.iter().enumerate() {
+    for (i, Squad(id, n, x, way)) in g().army.iter().enumerate() {
         let k = left.iter().find(|q| q.0 == i as i32).map_or(0, |q| q.1);
         if k < *n {
-            lost.push(Squad(*id, n - k, *x));
+            lost.push(Squad(*id, n - k, *x, *way));
         }
         if k > 0 {
-            army.push(Squad(*id, k, *x));
+            army.push(Squad(*id, k, *x, *way));
         }
     }
     (army, lost)
 }
-/// Штурм замку: три бої поспіль, втрати й мана переходять далі.
-async fn assault() {
+/// Штурм: три бої поспіль, втрати й мана переходять далі.
+async fn assault(ids: [&'static str; 3], words: [&'static str; 2]) {
     let was = g().army.clone();
     let mut fell: Map<i32> = Map::new();
     p().store();
     SIEGE.set(None);
-    let list: [Id; 3] = ["s_wall".into(), "s_yard".into(), "s_throne".into()];
+    let list: [Id; 3] = ids.map(Id::new);
     let mut r = Outcome::default();
     for (i, id) in list.iter().enumerate() {
         let go = compare(*id).await;
@@ -673,21 +834,21 @@ async fn assault() {
                 spend().await;
                 save_soft();
             } else if i > 0 {
-                toast("Штурм перервано. Замок знову замкнувся");
+                toast("Штурм перервано. Брама знову зачинилася");
             }
             changed();
-            back("s_wall");
+            back(ids[0]);
             return;
         }
         SIEGE.set(Some(r.mana));
         if i < 2 {
             let (army, lost) = count(&r.left);
-            for Squad(q, n, _) in lost {
+            for Squad(q, n, ..) in lost {
                 *fell.entry(q).or_insert(0) += n;
             }
             gm().army = army;
             changed();
-            talk(&g::hero_name(), ["Брама наша! Не спинятися, у дворі нас уже чекають.", "Двір узято. Лишилася тераса. Він там сам обрав, де стояти."][i], &["Уперед!"]).await;
+            talk(&g::hero_name(), words[i], &["Уперед!"]).await;
         }
     }
     SIEGE.set(None);
@@ -695,7 +856,8 @@ async fn assault() {
         gm().won.push(*id);
         wm().clear_site(*id);
         let b = db::battle(id);
-        gm().gold += b.gold;
+        let pay = (b.gold as f32 * db::HARD[g().diff.clamp(0, 2) as usize].3) as i32;
+        gm().gold += pay;
         g::add_xp(b.xp);
     }
     reward(list[2], &r).await;
@@ -703,6 +865,7 @@ async fn assault() {
         *gm().fallen.entry(id).or_insert(0) += n;
     }
     wm().gate_state();
+    wm().fire_gate();
     save_soft();
 }
 /// Нагорода за перемогу й рух завдань.
@@ -711,17 +874,17 @@ async fn reward(id: Id, r: &Outcome) {
     let (army, lost) = count(&r.left);
     // хто повернувся, той несе вже менше
     let first = !won(&id);
-    let gold = (b.gold as f32 * if first { 1.0 } else { 0.6 } * (1.0 + g::stat("spoils") as f32 / 100.0)) as i32;
+    let gold = (b.gold as f32 * if first { 1.0 } else { 0.6 } * (1.0 + g::stat("spoils") as f32 / 100.0) * db::HARD[g().diff.clamp(0, 2) as usize].3) as i32;
     let xp = (b.xp as f32 * if first { 1.0 } else { 0.6 } * (1.0 + g::skp("d_learn"))) as i32;
     // «Перша допомога» ставить частину полеглих на ноги одразу
-    let aid = g::skp("d_aid");
-    let saved: Vec<(Id, i32, i32)> = lost.iter().map(|q| (q.0, (q.1 as f32 * aid).round() as i32, q.2)).filter(|q| q.1 > 0).collect();
+    let aid = g::skp("d_aid") + 0.1 * g::keep("clinic") as f32;
+    let saved: Vec<(Id, i32, i32, i32)> = lost.iter().map(|q| (q.0, (q.1 as f32 * aid).round() as i32, q.2, q.3)).filter(|q| q.1 > 0).collect();
     let more = if g::rank_of("d_fame") > 0 { 2 } else { 1 };
     {
         let mut s = gm();
         s.army = army;
         s.fallen.clear();
-        for Squad(q, n, _) in &lost {
+        for Squad(q, n, ..) in &lost {
             *s.fallen.entry(*q).or_insert(0) += n;
         }
         s.gold += gold;
@@ -746,7 +909,7 @@ async fn reward(id: Id, r: &Outcome) {
         g::gain(l);
     }
     for q in &saved {
-        g::join(q.0, q.1, q.2);
+        g::join(q.0, q.1, q.2, q.3);
         if let Some(n) = gm().fallen.get_mut(&q.0) {
             *n -= q.1;
         }
@@ -755,10 +918,25 @@ async fn reward(id: Id, r: &Outcome) {
     let up = g::drill_army(xp);
     let back: Vec<(Id, i32)> = saved.iter().map(|q| (q.0, q.1)).collect();
     screens::result(true, id, &lost, &back, &up, gold, xp, first).await;
+    if up.iter().any(|q| q.1 >= 3) {
+        screens::ways().await;
+    }
     g::add_xp(xp);
     spend().await;
     let st = g().clone();
     match id.s() {
+        "d_queen" => {
+            g::gain("x_scale".into());
+            gm().sand = 5;
+            toast("Знайдено: Луска Жаровія. Жарина опустила меч, підійди до вогнища");
+        }
+        x if x.starts_with("d_") => {
+            if st.sand == 2 && won("d_salt") && won("d_glass") {
+                let done = found("bowls");
+                gm().sand = if done { 4 } else { 3 };
+                toast(if done { "Завіса в брамі вже згасла. Час для штурму" } else { "Шлях до вартових вогнів вільний. Вони на сході" });
+            }
+        }
         "b_heart" => {
             gm().bog = 5;
             toast("Дід Мочар заснув. Повернися до Одарки");

@@ -94,13 +94,13 @@ impl UnitView {
         UnitView { node, st, col, id: None }
     }
     pub fn show(&mut self, id: Id, n: i32, foe: bool) {
-        self.show_as(id, n, 0, foe);
+        self.show_as(id, n, 0, 0, foe);
     }
     /// Загін із досвідом: показники з урахуванням звання.
-    pub fn show_as(&mut self, id: Id, n: i32, xp: i32, foe: bool) {
+    pub fn show_as(&mut self, id: Id, n: i32, xp: i32, way: i32, foe: bool) {
         clear_kids(&self.col);
         let rank = db::rank(xp);
-        let u = db::ranked(id, rank);
+        let u = if foe { db::foe(id, g().diff) } else { db::ranked(id, rank, way) };
         let v = &mut self.col;
         let hero = id == "hero";
         v.add_child(&title(&u.name, 28, if foe { rgb(1.0, 0.55, 0.35) } else { GOLD }));
@@ -131,6 +131,14 @@ impl UnitView {
         }
         v.add_child(&strong(&u.trait_name, 20, TEXT));
         v.add_child(&wrap(&u.trait_text, 330.0, 18, DIM));
+        if way > 0
+            && let Some(w) = u.ways.get(way as usize - 1)
+        {
+            v.add_child(&strong(&format!("Гілка гвардії: {}", w.name), 19, GOLD));
+            v.add_child(&wrap(&w.tell(), 330.0, 17, DIM));
+        } else if rank >= 3 && !foe && !u.ways.is_empty() {
+            v.add_child(&strong("Може обрати гілку", 19, rgb(0.6, 1.0, 0.55)));
+        }
         if let Some(a) = if hero { Some(&db::db().m.acts[&g::hero().act]) } else { abil(&id) } {
             let mut h = hb(8);
             v.add_child(&h);

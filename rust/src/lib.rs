@@ -18,6 +18,8 @@ mod snow;
 mod player;
 mod battle;
 mod bog;
+mod sand;
+mod keep;
 mod far;
 mod battle_hud;
 mod screens;

@@ -14,20 +14,24 @@ pub const SLOTS: usize = 9;
 /// Резерв: 40 загонів, у кожному до 10 воїнів незалежно від лідерства.
 pub const RES: usize = 40;
 
-/// Загін: вид, кількість, досвід. Старі збереження досвіду не мають.
+/// Загін: вид, кількість, досвід, гілка гвардії (0 — ще не обрано). Старі збереження мають менше.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
-pub struct Squad(pub Id, pub i32, #[serde(default)] pub i32);
+pub struct Squad(pub Id, pub i32, #[serde(default)] pub i32, #[serde(default)] pub i32);
 impl Squad {
     pub fn rank(&self) -> i32 {
         db::rank(self.2)
     }
     pub fn unit(&self) -> &'static db::Unit {
-        db::ranked(self.0, self.rank())
+        db::ranked(self.0, self.rank(), self.3)
+    }
+    /// Гвардія, що ще не обрала гілки.
+    pub fn ripe(&self) -> bool {
+        self.3 == 0 && self.rank() >= 3 && !db::unit(&self.0).ways.is_empty()
     }
 }
 pub type Squads = Vec<Squad>;
 pub fn squads(l: &[(Id, i32)]) -> Squads {
-    l.iter().map(|q| Squad(q.0, q.1, 0)).collect()
+    l.iter().map(|q| Squad(q.0, q.1, 0, 0)).collect()
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -90,6 +94,21 @@ pub struct State {
     pub fallen: Map<i32>,
     pub nights: Map<i32>,
     pub lens: Vec<i32>,
+    /// Складність: 0 легка, 1 звичайна, 2 важка.
+    pub diff: i32,
+    /// П'ята частина: Вигорілі Піски.
+    pub sand: i32,
+    /// Чаші вартових вогнів: де ще горить.
+    pub bowls: Vec<bool>,
+    /// Рівні будівель застави.
+    pub keep: Map<i32>,
+    /// День, коли востаннє забирали золото з комори.
+    pub till: i32,
+    /// Супутники, що приєдналися, і той, хто йде поруч.
+    pub mates: Vec<Id>,
+    pub mate: Option<Id>,
+    /// Чим закінчилася історія: 1 — варту прийнято, 2 — вогонь згашено.
+    pub fin: i32,
 }
 
 fn map<T>(l: Vec<(&str, T)>) -> Map<T> {
@@ -113,7 +132,7 @@ impl Default for State {
             mana_max: 14,
             army: squads(&[("reapers".into(), 8), ("slingers".into(), 5), ("militia".into(), 4)]),
             reserve: vec![],
-            stock: map(vec![("huskies", 10), ("bulls", 4), ("yetis", 2), ("lampers", 8), ("stags", 6), ("reapers", 30), ("slingers", 24), ("foxes", 20), ("healers", 12), ("militia", 24), ("wolves", 12), ("archers", 14), ("swords", 10), ("runists", 6), ("axemen", 16), ("scouts", 12), ("monks", 12), ("hammers", 8), ("halberds", 10), ("dawnguard", 4), ("crossbows", 8), ("berserks", 7), ("molfars", 6), ("wasps", 14), ("eagles", 8), ("drakes", 3), ("frogs", 9), ("shrooms", 5), ("treants", 2)]),
+            stock: map(vec![("huskies", 10), ("bulls", 4), ("yetis", 2), ("lampers", 8), ("stags", 6), ("reapers", 30), ("slingers", 24), ("foxes", 20), ("healers", 12), ("militia", 24), ("wolves", 12), ("archers", 14), ("swords", 10), ("runists", 6), ("axemen", 16), ("scouts", 12), ("monks", 12), ("hammers", 8), ("halberds", 10), ("dawnguard", 4), ("crossbows", 8), ("berserks", 7), ("molfars", 6), ("wasps", 14), ("eagles", 8), ("drakes", 3), ("frogs", 9), ("shrooms", 5), ("treants", 2), ("lancers", 12), ("dancers", 9), ("dune_spiders", 8), ("firebirds", 5), ("oathguard", 4)]),
             spells: map(vec![("fire", 1), ("heal", 1), ("stone", 1)]),
             paths: map(vec![("order", 0), ("power", 0), ("anarchy", 0), ("mastery", 0)]),
             hero: "yaryna".into(),
@@ -148,6 +167,8 @@ impl Default for State {
                 ("camp", ids("r_hunter x_crown p_saddle3 p_bridle2")),
                 ("snow", ids("t_frost r_frost p_shoes2 p_cloth2 p_mane")),
                 ("bog", ids("a_bell w_maul x_toad p_saddle3 t_reed")),
+                ("sand", ids("g_forge r_merch a_glass p_sand h_herb")),
+                ("keep", ids("f_wolf r_wolf a_wolf t_merch g_giant t_herb a_herb")),
             ]),
             land: "home".into(),
             city: 0,
@@ -158,6 +179,14 @@ impl Default for State {
             fallen: Map::new(),
             nights: Map::new(),
             lens: vec![5, 3, 1, 0],
+            diff: 1,
+            sand: 0,
+            bowls: vec![false, true, true, false, false],
+            keep: Map::new(),
+            till: 0,
+            mates: vec![],
+            mate: None,
+            fin: 0,
         }
     }
 }
@@ -253,7 +282,7 @@ pub fn start_as(hero: &str, class: &str) {
     if let Some(a) = c.army {
         match s.army.iter_mut().find(|q| q.0 == a.0) {
             Some(q) => q.1 = (q.1 + a.1).min(MAX_STACK),
-            None => s.army.push(Squad(a.0, a.1, 0)),
+            None => s.army.push(Squad(a.0, a.1, 0, 0)),
         }
     }
     s.items = ids(&h.eq);
@@ -345,6 +374,16 @@ pub fn load_text(t: &str) -> bool {
     if old10 {
         migrate_1_0();
     }
+    if !old12 {
+        // крамниці, що з'явилися пізніше за збереження
+        let mut s = gm();
+        for (k, l) in &fresh.shops {
+            if !s.shops.contains_key(k) {
+                let l = l.iter().copied().filter(|i| !s.items.contains(i)).collect();
+                s.shops.insert(*k, l);
+            }
+        }
+    }
     if old12 {
         // збереження до 1.3: нові речі в крамницях і сідло для коня
         let mut s = gm();
@@ -417,10 +456,10 @@ fn migrate_1_0() {
         let mut back = 0;
         let l = l
             .into_iter()
-            .map(|Squad(id, n, x)| {
+            .map(|Squad(id, n, x, k)| {
                 let c = cap(&id);
                 back += (n - c).max(0) * db::unit(&id).cost;
-                Squad(id, n.min(c), x)
+                Squad(id, n.min(c), x, k)
             })
             .filter(|q| q.1 > 0)
             .collect();
@@ -429,7 +468,7 @@ fn migrate_1_0() {
     let (a, r) = (g().army.clone(), g().reserve.clone());
     let ((a, x), (r, y)) = (fix(a), fix(r));
     let mut s = gm();
-    s.army = if a.is_empty() { vec![Squad("reapers".into(), 8, 0)] } else { a };
+    s.army = if a.is_empty() { vec![Squad("reapers".into(), 8, 0, 0)] } else { a };
     s.reserve = r;
     s.gold += x + y;
 }
@@ -444,7 +483,10 @@ pub const PATHS: [(&str, &str, i32); 4] = [("order", "lead", 4), ("power", "atk"
 /// Очки за рівень: військові та героїні.
 pub const ARMY_POINTS: i32 = 3;
 pub const HERO_POINTS: i32 = 2;
-pub const ITEM_MAX: i32 = 5;
+/// Найвищий рівень речі; кузня застави піднімає його.
+pub fn item_max() -> i32 {
+    5 + keep("smith")
+}
 
 /// Показник речі з покращенням: головний росте щорівня, решта на десяту частину.
 pub fn item_stat(id: &str, k: &str, lv: i32) -> i32 {
@@ -468,11 +510,11 @@ pub fn item_stats(id: &str, lv: i32) -> Vec<(Id, i32)> {
 }
 pub fn upgrade_cost(id: &str) -> i32 {
     let it = db::item(id);
-    ((it.price.max(80) as f32 * 0.45 + 40.0 * it.rar as f32) * (1 + item_level(id)) as f32 / 10.0).round() as i32 * 10
+    ((it.price.max(80) as f32 * 0.45 + 40.0 * it.rar as f32) * (1 + item_level(id)) as f32 * (1.0 - 0.1 * keep("smith") as f32) / 10.0).round() as i32 * 10
 }
 /// Показник можна покращити, лише якщо він у речі є.
 pub fn can_upgrade(id: &str) -> bool {
-    item_level(id) < ITEM_MAX && !db::item(id).stats.is_empty()
+    item_level(id) < item_max() && !db::item(id).stats.is_empty()
 }
 pub fn upgrade(id: Id) -> bool {
     let c = upgrade_cost(&id);
@@ -543,6 +585,19 @@ pub fn stat(k: &str) -> i32 {
         if let Some(d) = m.skills.get(id).filter(|d| d.stat.is_some_and(|x| x == *k)) {
             v += d.vals[(*r as usize).clamp(1, d.vals.len()) - 1];
         }
+    }
+    // застава й супутник
+    let kl = |b: &str| s.keep.get(b).copied().unwrap_or(0).clamp(0, 3) as usize;
+    v += match k {
+        "lead" => [0, 4, 8, 14][kl("barracks")],
+        "mana_max" => [0, 4, 8, 14][kl("tower")],
+        "magic" => [0, 1, 2, 4][kl("tower")],
+        "ride" => [0, 8, 16, 25][kl("stable")],
+        _ => 0,
+    };
+    if let Some(d) = s.mate.and_then(|m| db().c.mates.get(&m)) {
+        let full = s.side.get(&d.quests[1]).copied().unwrap_or(0) == 2;
+        v += d.stats.get(k).copied().unwrap_or(0) * if full { 2 } else { 1 };
     }
     for (p, stat, n) in PATHS {
         if stat == k {
@@ -616,14 +671,14 @@ pub fn put(slot: Id, id: Option<Id>) {
 fn fit() {
     let len = g().army.len();
     for i in 0..len {
-        let Squad(id, n, x) = g().army[i];
+        let Squad(id, n, x, way) = g().army[i];
         let m = n - cap(&id).max(1);
         if m <= 0 {
             continue;
         }
         gm().army[i].1 -= m;
-        let k = m.min(room(&id, List::Reserve));
-        add(id, k, List::Reserve, x);
+        let k = m.min(room_as(&id, List::Reserve, way));
+        add(id, k, List::Reserve, x, way);
         if m > k {
             gm().gold += (m - k) * db::unit(&id).cost;
         }
@@ -715,6 +770,7 @@ pub fn acts() -> Vec<Id> {
     let m = &db().m;
     let mut l = vec![m.heroes[&s.hero].act];
     l.extend(s.skills.keys().filter_map(|k| m.skills.get(k)?.abil));
+    l.extend(s.mate.and_then(|k| db().c.mates.get(&k)).map(|d| d.act));
     l
 }
 pub fn knows(spell: &str) -> bool {
@@ -763,14 +819,19 @@ fn top(id: &str, l: List) -> i32 {
 }
 /// Скільки ще воїнів цього виду вміститься: у неповні загони та вільні слоти.
 pub fn room(id: &str, l: List) -> i32 {
+    room_as(id, l, 0)
+}
+/// Те саме для загону з гілкою: чужа гілка місцем не ділиться.
+fn room_as(id: &str, l: List, way: i32) -> i32 {
     let c = top(id, l);
     let q = list(l);
-    l.slots().saturating_sub(q.len()) as i32 * c + q.iter().filter(|a| a.0 == *id).map(|a| (c - a.1).max(0)).sum::<i32>()
+    l.slots().saturating_sub(q.len()) as i32 * c + q.iter().filter(|a| a.0 == *id && (way == 0 || a.3 == way)).map(|a| (c - a.1).max(0)).sum::<i32>()
 }
-fn add(id: Id, mut n: i32, l: List, xp: i32) {
+fn add(id: Id, mut n: i32, l: List, xp: i32, way: i32) {
     let c = top(&id, l).max(1);
     let mut q = list_mut(l);
-    for a in q.iter_mut().filter(|a| a.0 == id) {
+    // різні гілки не змішуються, а новачки вчаться в тих, хто є
+    for a in q.iter_mut().filter(|a| a.0 == id && (way == 0 || a.3 == way)) {
         let k = (c - a.1).clamp(0, n.max(0));
         // новачки розбавляють досвід загону
         if k > 0 {
@@ -781,7 +842,7 @@ fn add(id: Id, mut n: i32, l: List, xp: i32) {
     }
     while n > 0 {
         let k = n.min(c);
-        q.push(Squad(id, k, xp));
+        q.push(Squad(id, k, xp, way));
         n -= k;
     }
 }
@@ -794,11 +855,11 @@ pub fn cheap(price: i32) -> i32 {
     (price as f32 * (1.0 - skp("d_trade"))).round() as i32
 }
 /// Приєднує загін: у військо, а що не влізло — у резерв.
-pub fn join(id: Id, n: i32, xp: i32) {
-    let k = n.min(room(&id, List::Army));
-    add(id, k, List::Army, xp);
-    let j = (n - k).min(room(&id, List::Reserve));
-    add(id, j, List::Reserve, xp);
+pub fn join(id: Id, n: i32, xp: i32, way: i32) {
+    let k = n.min(room_as(&id, List::Army, way));
+    add(id, k, List::Army, xp, way);
+    let j = (n - k).min(room_as(&id, List::Reserve, way));
+    add(id, j, List::Reserve, xp, way);
     changed();
 }
 /// Досвід загонам після перемоги.
@@ -811,6 +872,11 @@ pub fn drill_army(xp: i32) -> Vec<(Id, i32)> {
         if a.rank() > was {
             up.push((a.0, a.rank()));
         }
+    }
+    // навчальний двір застави вчить і тих, хто чекає в резерві
+    let part = gain * [0, 1, 2, 3][keep("yard").clamp(0, 3) as usize] / 3;
+    if part > 0 {
+        gm().reserve.iter_mut().for_each(|a| a.2 += part);
     }
     up
 }
@@ -832,9 +898,10 @@ pub fn hire(id: Id, n: i32) {
         *s.stock.get_mut(&id).unwrap() -= n;
     }
     let k = n.min(room(&id, List::Army));
-    add(id, k, List::Army, 0);
+    let xp = if keep("yard") >= 3 { db::RANKS[1].1 } else { 0 };
+    add(id, k, List::Army, xp, 0);
     if n > k {
-        add(id, n - k, List::Reserve, 0);
+        add(id, n - k, List::Reserve, xp, 0);
         toast(format!("У резерв: {}, {}", db::unit(&id).name.to_lowercase(), n - k));
     }
     changed();
@@ -844,18 +911,18 @@ pub fn to_reserve(i: i32) -> bool {
         return false;
     }
     let a = g().army[i as usize];
-    if room(&a.0, List::Reserve) < a.1 {
+    if room_as(&a.0, List::Reserve, a.3) < a.1 {
         return false;
     }
     gm().army.remove(i as usize);
-    add(a.0, a.1, List::Reserve, a.2);
+    add(a.0, a.1, List::Reserve, a.2, a.3);
     changed();
     true
 }
 pub fn from_reserve(i: i32) -> bool {
     let i = i as usize;
     let Some(a) = g().reserve.get(i).copied() else { return false };
-    let n = a.1.min(room(&a.0, List::Army));
+    let n = a.1.min(room_as(&a.0, List::Army, a.3));
     if n <= 0 {
         return false;
     }
@@ -865,7 +932,7 @@ pub fn from_reserve(i: i32) -> bool {
         s.reserve.remove(i);
     }
     drop(s);
-    add(a.0, n, List::Army, a.2);
+    add(a.0, n, List::Army, a.2, a.3);
     changed();
     true
 }
@@ -894,14 +961,81 @@ pub fn add_xp(n: i32) {
 
 /// Скільки коштує повернути полеглих останнього бою.
 pub fn heal_cost() -> i32 {
-    g().fallen.iter().map(|(id, n)| (db::unit(id).cost as f32 * *n as f32 * 0.5) as i32).sum()
+    let k = 1.0 - 0.25 * keep("clinic") as f32;
+    g().fallen.iter().map(|(id, n)| (db::unit(id).cost as f32 * *n as f32 * 0.5 * k) as i32).sum()
 }
 pub fn heal() {
     let c = heal_cost();
     gm().gold -= c;
     let f = std::mem::take(&mut gm().fallen);
     for (id, n) in f {
-        join(id, n, 0);
+        join(id, n, 0, 0);
+    }
+    changed();
+}
+
+// ---------- застава й супутники ----------
+/// Рівень будівлі застави.
+pub fn keep(b: &str) -> i32 {
+    g().keep.get(b).copied().unwrap_or(0)
+}
+pub fn build(id: Id) -> bool {
+    let n = keep(&id);
+    let Some(l) = db().c.keep[&id].levels.get(n as usize) else { return false };
+    if g().gold < l.cost {
+        return false;
+    }
+    {
+        let mut s = gm();
+        s.gold -= l.cost;
+        s.keep.insert(id, n + 1);
+        if id == "store" && n == 0 {
+            s.till = s.day;
+        }
+    }
+    sync();
+    changed();
+    true
+}
+/// Скільки золота чекає в коморі.
+pub fn till() -> i32 {
+    let s = g();
+    let n = s.keep.get("store").copied().unwrap_or(0).clamp(0, 3) as usize;
+    (s.day - s.till).clamp(0, 5) * [0, 80, 190, 380][n]
+}
+pub fn take_till() -> i32 {
+    let n = till();
+    let mut s = gm();
+    s.gold += n;
+    s.till = s.day;
+    n
+}
+/// Кого зараз можна найняти на заставі.
+pub fn keep_hire() -> Vec<Id> {
+    db().c.hire.iter().filter(|q| keep(&q.0) >= q.1).flat_map(|q| q.2.iter().copied()).collect()
+}
+pub fn mate() -> Option<&'static db::MateDef> {
+    db().c.mates.get(&g().mate?)
+}
+/// Чи відкрив супутник повну силу.
+pub fn mate_full(id: &str) -> bool {
+    side_state(&db().c.mates[id].quests[1]) == 2
+}
+/// Сила дії супутника, що йде поруч.
+pub fn mate_power() -> i32 {
+    let (Some(d), Some(id)) = (mate(), g().mate) else { return 0 };
+    let k = if mate_full(&id) { 2 } else { 0 };
+    d.power[k] + d.power[k + 1] * (g().level - 1) / if d.power[0] >= 300 { 1 } else { 2 }
+}
+/// Опис бойової дії; у супутників «%» — сила.
+pub fn act_text(id: &str) -> String {
+    let t = &db().m.acts[id].text;
+    if id.starts_with("m_") { t.replace('%', &mate_power().to_string()) } else { t.clone() }
+}
+/// Гвардія обирає гілку.
+pub fn set_way(l: List, i: usize, way: i32) {
+    if let Some(q) = list_mut(l).get_mut(i) {
+        q.3 = way;
     }
     changed();
 }
@@ -943,7 +1077,7 @@ pub fn side_list() -> Vec<(&'static db::Side, String)> {
         .filter(|d| side_state(&d.id) == 1)
         .map(|d| {
             let (a, b) = side_count(d);
-            (d, if a >= b { format!("Повернися: {}", d.who) } else if d.battle.is_some() { d.goal.clone() } else { format!("{} ({a}/{b})", d.goal) })
+            (d, if a >= b { if d.by.is_some() { format!("Поговори із супутником: {}", d.who) } else { format!("Повернися: {}", d.who) } } else if d.battle.is_some() { d.goal.clone() } else { format!("{} ({a}/{b})", d.goal) })
         })
         .collect()
 }
@@ -951,6 +1085,17 @@ pub fn side_list() -> Vec<(&'static db::Side, String)> {
 pub fn quest() -> (&'static str, String) {
     let s = g();
     let n = |l: &[&str]| l.iter().filter(|x| s.won.iter().any(|w| *w == **x)).count();
+    if s.land == "sand" || s.sand > 0 {
+        let q = "Присяга вогню";
+        return match s.sand {
+            0 | 1 => (q, "Поговори з караванницею Соломією в Семи Криницях".into()),
+            2 => (q, format!("Звільни Соляний шлях і Скляне поле ({}/2)", n(&["d_salt", "d_glass"]))),
+            3 => (q, "Згаси всі вартові вогні на сході".into()),
+            4 => (q, "Візьми Першу заставу: три бої поспіль".into()),
+            5 => (q, "Підійди до вогнища Першої застави".into()),
+            _ => ("Попіл і присяга", "Історію завершено. Усі землі відкриті, застава чекає".into()),
+        };
+    }
     if s.land == "bog" || s.bog > 0 {
         let q = "Дзвони Драговини";
         return match s.bog {
@@ -959,7 +1104,7 @@ pub fn quest() -> (&'static str, String) {
             3 => (q, "Послухай камінь біля дзвонів на сході й повтори мелодію".into()),
             4 => (q, "Іди на північ, до Серця Драговини".into()),
             5 => (q, "Повернися до Одарки".into()),
-            _ => ("Тиха вода", "Дзвони знову чути над Драговиною. Далі буде".into()),
+            _ => ("Присяга вогню", "На краю Жаб'ячої Гаті відкрився гарячий портал: він веде у Вигорілі Піски".into()),
         };
     }
     if s.land == "snow" || s.snow > 0 {

@@ -141,6 +141,7 @@ fn shut() {
     battle::close();
     screens::drop_all();
     views::drop_all();
+    crate::keep::drop_all();
     HUD.with(|h| *h.borrow_mut() = None);
     player::put(None);
     world::put(None);
@@ -191,6 +192,8 @@ fn usable(u: &Use) -> bool {
         Act::Gate("city") => w().land != crate::terrain::Land::Home || s.stage >= 4,
         Act::Gate("snow") => s.city >= 6,
         Act::Gate("bog") => s.snow >= 6,
+        Act::Gate("sand") => s.bog >= 6,
+        Act::Hearth => s.sand == 5,
         Act::Side(i) => g::side_state(&db::db().side[*i].id) < 2,
         Act::Spot(i, _) => g::side_state(&db::db().side[*i].id) == 1,
         _ => true,
@@ -209,6 +212,7 @@ fn roam(dt: f32) {
     let near = w().uses.iter().filter(|u| far(u) < u.r + more && usable(u)).min_by(|a, b| far(a).total_cmp(&far(b))).cloned();
     with_hud(|h| h.say(near.as_ref().map_or("", |u| &u.label)));
     NEAR.with(|n| *n.borrow_mut() = near);
+    crate::keep::follow(dt);
     let moved = wm().tick(dt, pos);
     if let Some(to) = moved {
         pm().place(to);
@@ -310,6 +314,10 @@ pub async fn pause(can_save: bool) {
                 snd::apply();
             }
             Pause::Help => screens::help().await,
+            Pause::Mates => {
+                story::mates().await;
+                break;
+            }
             Pause::Menu => {
                 if can_save {
                     p().store();
@@ -450,6 +458,7 @@ pub async fn load_land(first: bool) {
     let ld = Loader::new(c, if first { "Готую портрети" } else { "Дорога між землями" });
     rt::frames(2).await;
     HUD.with(|h| *h.borrow_mut() = None);
+    crate::keep::drop_all();
     player::put(None);
     world::put(None);
     rt::next_frame().await;
@@ -486,7 +495,9 @@ pub async fn go_land(to: &'static str) {
         ("crypt", _) => (0.0, 31.0, 0.0),
         ("snow", "bog") => (-12.0, 70.0, 0.0),
         ("snow", _) => (0.0, 92.0, 0.0),
+        ("bog", "sand") => (-6.0, 85.0, 0.0),
         ("bog", _) => (0.0, 92.0, 0.0),
+        ("sand", _) => (0.0, 92.0, 0.0),
         _ => (-22.0, -92.5, 0.0),
     };
     {
@@ -514,6 +525,11 @@ pub async fn go_land(to: &'static str) {
         gm().bog = 1;
         changed();
         say(&g::hero_name(), "Тихо. Навіть жаби мовчать, ніби хтось підняв руку й попросив зачекати. На заході видно ліхтарі. Піду стежкою, і тільки стежкою.").await;
+    }
+    if to == "sand" && g().sand == 0 {
+        gm().sand = 1;
+        changed();
+        say(&g::hero_name(), "Повітря б'є в обличчя, як із печі. На обрії стоїть дим, рівний, мов щогла. Той самий запах, що й тієї ночі. Отже, сюди.").await;
     }
     save_soft();
 }
@@ -545,6 +561,7 @@ pub async fn fight(id: Id) -> Outcome {
         pm().toggle_mount();
     }
     let show = |on: bool| {
+        crate::keep::hide(!on);
         with_hud(|h| h.root.set_visible(on));
         let p = p();
         p.body.clone().set_visible(on);
@@ -553,8 +570,8 @@ pub async fn fight(id: Id) -> Outcome {
     };
     show(false);
     snd::music(match id.s() {
-        "c_lady" | "s_throne" | "s_lake" | "b_heart" => "boss",
-        "fort" | "c_crypt" | "s_wall" | "s_yard" | "b_dam" | "b_nest" => "battle2",
+        "c_lady" | "s_throne" | "s_lake" | "b_heart" | "d_wyrm" | "d_queen" => "boss",
+        "fort" | "c_crypt" | "s_wall" | "s_yard" | "b_dam" | "b_nest" | "d_salt" | "d_glass" | "d_gate" => "battle2",
         _ => "battle1",
     });
     let fast = check::fast();

@@ -339,7 +339,7 @@ impl Battle {
             .map(|id| {
                 let a = &db().m.acts[&id];
                 let n = battle::act_wait(self, &id);
-                Leaf { id, icon: a.icon, col: GOLD, name: a.name.clone(), sub: if n > 0 { format!("Буде готове через {n} р.") } else { "Готове".into() }, text: a.text.clone(), on: n == 0 }
+                Leaf { id, icon: a.icon, col: GOLD, name: a.name.clone(), sub: if n > 0 { format!("Буде готове через {n} р.") } else { "Готове".into() }, text: g::act_text(&id), on: n == 0 }
             })
             .collect();
         self.sheet("Уміння героїні", "", "", l, |id| {

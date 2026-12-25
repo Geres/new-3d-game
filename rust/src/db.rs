@@ -191,6 +191,56 @@ pub struct Unit {
     /// Висота прапорця над загоном; без неї рахується за виглядом.
     #[serde(default)]
     pub tall: Option<f32>,
+    /// Дві гілки, з яких обирає гвардія.
+    #[serde(default)]
+    pub ways: Vec<Way>,
+}
+/// Гілка поліпшення загону: відсотки здоров'я й шкоди, прибавки, нові особливості.
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Way {
+    pub name: String,
+    pub hp: i32,
+    pub dmg: i32,
+    pub atk: i32,
+    pub def: i32,
+    pub spd: i32,
+    pub init: i32,
+    pub shots: i32,
+    pub range: i32,
+    pub regen: i32,
+    pub tags: Vec<Id>,
+}
+impl Way {
+    /// Опис гілки словами.
+    pub fn tell(&self) -> String {
+        let mut l: Vec<String> = vec![];
+        for (n, v, p) in [("здоров'я", self.hp, "%"), ("шкода", self.dmg, "%"), ("атака", self.atk, ""), ("захист", self.def, ""), ("хід", self.spd, ""), ("черга", self.init, ""), ("постріли", self.shots, ""), ("дальність", self.range, "")] {
+            if v != 0 {
+                l.push(format!("{n} +{v}{p}"));
+            }
+        }
+        if self.regen > 0 {
+            l.push(format!("загоює {} здоров'я щораунду", self.regen));
+        }
+        for t in &self.tags {
+            l.push(
+                match t.s() {
+                    "pierce" => "захист цілі рахується наполовину",
+                    "poison" => "удари отруюють",
+                    "leech" => "третина шкоди повертається здоров'ям",
+                    "daze" => "удари вкорочують хід цілі вдвічі",
+                    "hunter" => "проти звірів шкода +30%",
+                    "calm" => "прокляття, отрута й пута діють удвічі коротше",
+                    "shield" => "стріли шкодять на 35% менше",
+                    "swift" => "вороги не відповідають на удари",
+                    _ => "літають",
+                }
+                .into(),
+            );
+        }
+        l.join(", ")
+    }
 }
 impl Unit {
     pub fn is(&self, t: &str) -> bool {
@@ -504,6 +554,7 @@ pub struct Units {
     pub recruits_city: Vec<Id>,
     pub recruits_snow: Vec<Id>,
     pub recruits_bog: Vec<Id>,
+    pub recruits_sand: Vec<Id>,
     pub recruits_camp: Vec<Id>,
 }
 #[derive(Deserialize)]
@@ -555,6 +606,12 @@ pub struct Side {
     pub spots: Vec<Spot>,
     #[serde(default)]
     pub battle: Option<Id>,
+    /// Хто приєднається після завдання.
+    #[serde(default)]
+    pub mate: Option<Id>,
+    /// Завдання супутника: просить він сам, а не хтось на дорозі.
+    #[serde(default)]
+    pub by: Option<Id>,
     pub done: String,
     pub choices: Vec<Choice>,
 }
@@ -585,7 +642,42 @@ pub struct Choice {
     pub hp: i32,
 }
 
+/// Супутник героїні.
+#[derive(Deserialize, Debug)]
+pub struct MateDef {
+    pub name: String,
+    pub title: String,
+    pub bio: String,
+    /// Дія в бою.
+    pub act: Id,
+    /// Завдання, що приводить, і завдання, що відкриває повну силу.
+    pub quests: [Id; 2],
+    pub stats: Map<i32>,
+    /// Сила дії: основа й за рівень, а далі те саме після другого завдання.
+    pub power: [i32; 4],
+    pub talks: Vec<String>,
+}
+#[derive(Deserialize, Debug)]
+pub struct Build {
+    pub name: String,
+    pub icon: Id,
+    pub levels: Vec<BuildLevel>,
+}
+#[derive(Deserialize, Debug)]
+pub struct BuildLevel {
+    pub cost: i32,
+    pub text: String,
+}
+#[derive(Deserialize)]
+pub struct Camp {
+    pub mates: Map<MateDef>,
+    pub keep: Map<Build>,
+    /// Кого можна найняти на заставі: будівля, рівень, загони.
+    pub hire: Vec<(Id, i32, Vec<Id>)>,
+}
+
 pub struct Db {
+    pub c: Camp,
     pub u: Units,
     pub m: Magic,
     pub battles: Map<BattleDef>,
@@ -596,7 +688,8 @@ pub struct Db {
 }
 
 thread_local! {
-    static RANKED: RefCell<std::collections::HashMap<(Id, i32), &'static Unit>> = RefCell::new(Default::default());
+    static FOES: RefCell<std::collections::HashMap<(Id, i32), &'static Unit>> = RefCell::new(Default::default());
+    static RANKED: RefCell<std::collections::HashMap<(Id, i32, i32), &'static Unit>> = RefCell::new(Default::default());
     static DB: &'static Db = Box::leak(Box::new(load()));
     static HERO_UNIT: Cell<Option<&'static Unit>> = const { Cell::new(None) };
 }
@@ -611,7 +704,7 @@ fn load() -> Db {
     }
     let b: Battles = p("battles", include_str!("../data/battles.json"));
     let w: WorldData = p("world", include_str!("../data/world.json"));
-    Db { u, m: p("magic", include_str!("../data/magic.json")), battles: b.battles, i: p("items", include_str!("../data/items.json")), lands: w.lands, notes: w.notes, side: w.side }
+    Db { c: p("camp", include_str!("../data/camp.json")), u, m: p("magic", include_str!("../data/magic.json")), battles: b.battles, i: p("items", include_str!("../data/items.json")), lands: w.lands, notes: w.notes, side: w.side }
 }
 
 pub fn db() -> &'static Db {
@@ -633,13 +726,13 @@ pub fn rank(xp: i32) -> i32 {
     RANKS.iter().rposition(|r| xp >= r.1).unwrap_or(0) as i32
 }
 /// Картка загону зі званням: кожне додає 8% здоров'я, 6% шкоди, атаку й захист; гвардія ще й ходить далі.
-pub fn ranked(id: Id, rank: i32) -> &'static Unit {
+pub fn ranked(id: Id, rank: i32, way: i32) -> &'static Unit {
     let base = unit(&id);
-    if rank <= 0 || id == "hero" {
+    if (rank <= 0 && way == 0) || id == "hero" {
         return base;
     }
     RANKED.with(|m| {
-        *m.borrow_mut().entry((id, rank)).or_insert_with(|| {
+        *m.borrow_mut().entry((id, rank, way)).or_insert_with(|| {
             let mut u = base.clone();
             let up = |v: i32, k: f32| (v as f32 * (1.0 + k * rank as f32)).round() as i32;
             u.hp = up(u.hp, 0.08);
@@ -647,6 +740,44 @@ pub fn ranked(id: Id, rank: i32) -> &'static Unit {
             u.atk += rank;
             u.def += rank;
             u.spd += (rank >= 3) as i32;
+            if let Some(w) = base.ways.get(way as usize - (way > 0) as usize).filter(|_| way > 0) {
+                let up = |v: i32, k: i32| (v as f32 * (1.0 + k as f32 / 100.0)).round() as i32;
+                u.name = w.name.clone();
+                u.hp = up(u.hp, w.hp);
+                u.dmg = u.dmg.map(|d| up(d, w.dmg));
+                u.atk += w.atk;
+                u.def += w.def;
+                u.spd += w.spd;
+                u.init += w.init;
+                u.regen += w.regen;
+                if u.shots > 0 {
+                    u.shots += w.shots;
+                    u.range += w.range;
+                }
+                for t in &w.tags {
+                    if !u.tags.contains(t) {
+                        u.tags.push(*t);
+                    }
+                }
+            }
+            Box::leak(Box::new(u))
+        })
+    })
+}
+/// Рівні складності: назва, здоров'я ворогів, їхня шкода, золото за бої.
+pub const HARD: [(&str, f32, f32, f32); 3] = [("Легка", 0.78, 0.72, 1.0), ("Звичайна", 1.0, 1.0, 1.0), ("Важка", 1.25, 1.2, 1.2)];
+/// Картка ворога за обраною складністю.
+pub fn foe(id: Id, diff: i32) -> &'static Unit {
+    let base = unit(&id);
+    if diff == 1 {
+        return base;
+    }
+    FOES.with(|m| {
+        *m.borrow_mut().entry((id, diff)).or_insert_with(|| {
+            let q = HARD[diff.clamp(0, 2) as usize];
+            let mut u = base.clone();
+            u.hp = ((u.hp as f32 * q.1).round() as i32).max(1);
+            u.dmg = u.dmg.map(|d| ((d as f32 * q.2).round() as i32).max(1));
             Box::leak(Box::new(u))
         })
     })

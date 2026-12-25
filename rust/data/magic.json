@@ -95,7 +95,12 @@
   "breath": {"id": "breath", "name": "Друге дихання", "icon": "wind", "kind": "self", "cd": 5, "fin": false, "text": "Героїня повертає собі здоров'я."},
   "knife": {"id": "knife", "name": "Метальний ніж", "icon": "dagger", "kind": "enemy", "cd": 2, "fin": false, "text": "Кидок до 5 гексів. Хід не закінчується.", "reach": 5},
   "flag": {"id": "flag", "name": "Бойовий стяг", "icon": "banner", "kind": "self", "cd": 4, "fin": false, "text": "Союзники в межах 4 гексів стають у захист."},
-  "charge": {"id": "charge", "name": "Порив", "icon": "boots_run", "kind": "self", "cd": 3, "fin": false, "text": "Ще 3 кроки цього ходу."}
+  "charge": {"id": "charge", "name": "Порив", "icon": "boots_run", "kind": "self", "cd": 3, "fin": false, "text": "Ще 3 кроки цього ходу."},
+  "m_taras": {"id": "m_taras", "name": "Тарас: Розжарений молот", "icon": "hammer", "kind": "enemy", "cd": 3, "fin": false, "text": "Молот летить у загін: % шкоди, і ціль у наступний хід проходить удвічі менше."},
+  "m_mriana": {"id": "m_mriana", "name": "Мряна: Завіса", "icon": "eye", "kind": "ally", "cd": 3, "fin": false, "text": "Завіса ховає загін: два раунди він отримує на % відсотків менше шкоди.", "reach": 99},
+  "m_hnat": {"id": "m_hnat", "name": "Гнат: Тур Громко", "icon": "horn", "kind": "self", "cd": 6, "fin": false, "text": "На поле виходить тур Громко зі здоров'ям % і б'ється до кінця бою."},
+  "m_kvitka": {"id": "m_kvitka", "name": "Квітка: Жива мазь", "icon": "leaf", "kind": "self", "cd": 4, "fin": false, "text": "Кожен свій загін відновлює % здоров'я, а отрута минає. Полеглі повертаються."},
+  "m_iskra": {"id": "m_iskra", "name": "Іскра: Послухай мене", "icon": "fire", "kind": "enemy", "cd": 3, "fin": false, "text": "Вогонь обіймає загін і сусідів: % шкоди цілі, половина тим, хто поруч."}
 },
 "heroes": {
   "yaryna": {"name": "Ярина", "last": "Гарт", "stem": "Ярин", "title": "Капітанка застави", "bio": "Вивела людей із палаючої застави й повернулася по решту. Воїни йдуть за нею, бо вона йде першою.", "act": "rally", "perk": "Лідерство +8, захист війська +1", "stats": {"lead": 8, "def": 1}, "hair": "Hair_Long", "hair_col": [0.62, 0.24, 0.11, 1.0], "tint": [0.9, 0.85, 0.8, 1.0], "army": [["reapers", 8], ["slingers", 5], ["militia", 4]], "eq": "w_captain b_leather f_boots p_saddle", "spells": {}},

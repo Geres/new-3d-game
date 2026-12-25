@@ -32,6 +32,13 @@ pub enum Act {
     Pylyp,
     Horytsvita,
     Odarka,
+    Solomia,
+    /// Чаша вартового вогню.
+    Bowl(usize),
+    /// Вогнище Першої застави: останнє рішення.
+    Hearth,
+    /// Управитель Сьомої застави.
+    Keeper,
     /// Далекі терени: оселя, святилище, криниця.
     Hamlet(usize),
     Shrine(usize),
@@ -123,6 +130,11 @@ pub struct World {
     pub crypt: Option<crate::crypt::Crypt>,
     pub snow: Option<crate::snow::Snow>,
     pub bog: Option<crate::bog::Bog>,
+    pub sand: Option<crate::sand::Sand>,
+    /// Будівлі застави: що вже стоїть і якого рівня.
+    pub keep: HashMap<Id, (i32, Gd<Node3D>, Vec<Gd<CollisionShape3D>>)>,
+    /// Мешканці з завданнями: супутники звідси йдуть.
+    folk: HashMap<usize, Gd<Node3D>>,
     /// Знаки побічних завдань: номер завдання й місця.
     sides: HashMap<(usize, usize), (Gd<Node3D>, Gd<MeshInstance3D>)>,
     stones: Vec<Gd<MeshInstance3D>>,
@@ -181,6 +193,7 @@ impl World {
             Land::Crypt => 9,
             Land::Snow => 53,
             Land::Bog => 88,
+            Land::Sand => 64,
         };
         let mut w = World {
             land,
@@ -199,6 +212,9 @@ impl World {
             crypt: None,
             snow: None,
             bog: None,
+            sand: None,
+            keep: HashMap::new(),
+            folk: HashMap::new(),
             sides: HashMap::new(),
             stones: vec![],
             glows: HashMap::new(),
@@ -216,6 +232,7 @@ impl World {
             Land::Crypt => w.build_crypt(ld).await,
             Land::Snow => w.build_snow(ld).await,
             Land::Bog => w.build_bog(ld).await,
+            Land::Sand => w.build_sand(ld).await,
         }
         w.side_folk();
         ld.step(0.86, "Обживаю далекі терени").await;
@@ -259,6 +276,18 @@ impl World {
     pub fn marks(&self) -> Vec<Vector3> {
         let s = g();
         let one = |x: f32, z: f32| vec![v3(x, 0.0, z)];
+        if self.land == Land::Sand {
+            return match s.sand {
+                0 | 1 => one(-22.0, 60.0),
+                3 => one(58.0, -4.0),
+                4 => one(0.0, -28.0),
+                5 => one(0.0, -106.0),
+                _ => vec![],
+            };
+        }
+        if self.land == Land::Bog && s.bog >= 6 && s.sand == 0 {
+            return one(-9.0, 88.0);
+        }
         if self.land == Land::Bog {
             return match s.bog {
                 0 | 1 | 5 => one(-22.5, 59.0),
@@ -284,8 +313,13 @@ impl World {
     /// Побічні завдання: хто чекає розмови й де ще шукати.
     pub fn side_marks(&self) -> Vec<Vector3> {
         let mut l = vec![];
+        if self.land == Land::Home && g().stage >= 4 && !g().keep.contains_key("met") {
+            l.push(v3(-18.0, 0.0, -87.5));
+        }
         for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == *self.land.id()) {
             match g::side_state(&d.id) {
+                0 if d.by.is_some() => {}
+                1 if d.by.is_some() && g::side_ready(d) => {}
                 0 => l.push(v3(d.x, 0.0, d.z)),
                 1 if g::side_ready(d) => l.push(v3(d.x, 0.0, d.z)),
                 1 => l.extend(d.spots.iter().enumerate().filter(|(k, _)| self.sides.contains_key(&(i, *k)) && !g::found(&format!("{}_{k}", d.id))).map(|(_, s)| v3(s.x, 0.0, s.z))),
@@ -309,8 +343,14 @@ impl World {
             };
             let mut l = if q[0] == "Male_Noble" { noble(q[1], col(q[2])) } else { folk(q[0], q[1], col(q[2])) };
             l.tint = Some(col(q[3]));
-            self.npc(&l, d.x, d.z, d.yaw, &d.anim);
-            self.spot(Act::Side(i), d.x, d.z, 3.0, &format!("Поговорити: {}", d.who));
+            // супутник, що вже пішов із героїнею, тут більше не стоїть, а завдання супутників дає він сам
+            if d.by.is_none() && !(d.mate.is_some() && g::side_state(&d.id) == 2) {
+                let n = self.npc(&l, d.x, d.z, d.yaw, &d.anim);
+                self.folk.insert(i, n);
+            }
+            if d.by.is_none() {
+                self.spot(Act::Side(i), d.x, d.z, 3.0, &format!("Поговорити: {}", d.who));
+            }
             for (k, s) in d.spots.iter().enumerate() {
                 if g::found(&format!("{}_{k}", d.id)) {
                     continue;
@@ -333,6 +373,10 @@ impl World {
                 self.uses.push(Use { act: Act::Spot(i, k), pos: p, r: 2.6, label: s.label.clone() });
             }
         }
+    }
+    /// Супутник рушає з місця, де чекав.
+    pub fn leave(&mut self, i: usize) {
+        kill(self.folk.remove(&i));
     }
     /// Показує знаки взятих завдань і ворогів, що їх чекають.
     pub fn side_state(&mut self) {
@@ -382,6 +426,9 @@ impl World {
         if let Some(s) = &mut self.bog {
             s.motes.set_position(p + v3(0.0, 2.0, 0.0));
         }
+        if let Some(s) = &mut self.sand {
+            s.dust.set_position(p + v3(0.0, 2.4, 0.0));
+        }
         if self.def.cycle {
             self.day(dt, p);
         }
@@ -428,7 +475,8 @@ impl World {
         let mix = |a: Color, b: Color, c: Color| a.lerp(b, warm as f64).lerp(c, d as f64);
         let snow = self.land == Land::Snow;
         let bog = self.land == Land::Bog;
-        let (top, hor, fog) = if bog { (rgb(0.26, 0.36, 0.38), rgb(0.6, 0.66, 0.54), rgb(0.5, 0.58, 0.46)) } else if snow { (rgb(0.3, 0.46, 0.72), rgb(0.78, 0.84, 0.92), rgb(0.78, 0.84, 0.92)) } else { (rgb(0.2, 0.36, 0.62), rgb(0.76, 0.72, 0.64), rgb(0.76, 0.68, 0.58)) };
+        let sand = self.land == Land::Sand;
+        let (top, hor, fog) = if sand { (rgb(0.22, 0.42, 0.68), rgb(0.92, 0.76, 0.52), rgb(0.9, 0.7, 0.45)) } else if bog { (rgb(0.26, 0.36, 0.38), rgb(0.6, 0.66, 0.54), rgb(0.5, 0.58, 0.46)) } else if snow { (rgb(0.3, 0.46, 0.72), rgb(0.78, 0.84, 0.92), rgb(0.78, 0.84, 0.92)) } else { (rgb(0.2, 0.36, 0.62), rgb(0.76, 0.72, 0.64), rgb(0.76, 0.68, 0.58)) };
         self.sun.set_color(mix(rgb(1.0, 0.95, 0.88), rgb(1.0, 0.62, 0.36), rgb(0.55, 0.7, 1.0)));
         let mut sun = lerp(1.7, 1.25, warm) * (1.0 - d) + 0.5 * d;
         if e.abs() < 0.09 {
@@ -440,6 +488,12 @@ impl World {
             amb *= 0.72;
             self.env.set_fog_density(0.0062);
             self.env.set_fog_aerial_perspective(0.25);
+        }
+        if sand {
+            sun *= 0.95;
+            amb *= 0.8;
+            self.env.set_fog_density(0.0046);
+            self.env.set_fog_aerial_perspective(0.2);
         }
         if bog {
             sun *= 0.72;
@@ -778,7 +832,7 @@ impl World {
         self.wall_box(p + v3(0.0, h * 0.5, 0.0), v3(4.6, h, 4.6), 0.0, true);
         m
     }
-    fn ruin(&mut self, x: f32, z: f32, ry: f32, n: i32, seed: i32, tone: Color) {
+    pub fn ruin(&mut self, x: f32, z: f32, ry: f32, n: i32, seed: i32, tone: Color) {
         let mut l = vec![];
         for i in 0..n {
             let k = (i * 7 + seed) % 5;
@@ -844,7 +898,7 @@ impl World {
         self.add(&i);
         i
     }
-    pub fn npc(&mut self, d: &Look, x: f32, z: f32, ry: f32, anim: &str) {
+    pub fn npc(&mut self, d: &Look, x: f32, z: f32, ry: f32, anim: &str) -> Gd<Node3D> {
         let mut n = art::human(d);
         n.set_position(on(x, z));
         n.set_rotation_degrees(v3(0.0, ry, 0.0));
@@ -852,6 +906,7 @@ impl World {
         art::play(&n, anim, 0.0, 1.0);
         art::shuffle(&n, self.rng.randf() * 2.0);
         self.solid(x, z, 0.4, 2.0);
+        n
     }
     pub fn portal(&mut self, p: Vector3, c: Color, s: f32, open: bool) {
         let mut o = art::portal(c, s);
@@ -953,7 +1008,7 @@ impl World {
             st.live = false;
             root.set_visible(false);
         }
-        if id == "s_yard" || id == "s_throne" {
+        if ["s_yard", "s_throne", "d_wyrm", "d_queen"].contains(&id.s()) {
             st.live = false;
         }
         self.sites.insert(id, st);
@@ -1208,12 +1263,17 @@ impl World {
         for (x, z) in [(-41.0, -104.0), (-3.0, -104.0), (-41.0, -65.0), (-3.0, -65.0)] {
             self.tower(x, z, 3, tone, z < -90.0, 0.4);
         }
-        self.props(
-            &[("village/Prop_Wagon", -33.0, -97.0, 30.0, 1.0, 0.0), ("props/WeaponStand", -10.0, -98.0, 200.0, 1.0, 0.0), ("props/Barrel", -8.5, -95.0, 0.0, 1.0, 0.0), ("village/Prop_Crate", -36.5, -90.0, 15.0, 1.0, 0.0), ("village/Prop_Crate", -37.0, -88.4, 50.0, 0.8, 0.0), ("props/Dummy", -7.5, -90.0, 270.0, 1.0, 0.0), ("village/Prop_Brick1", -12.0, -69.0, 0.0, 1.0, 0.0), ("village/Prop_Brick2", -31.0, -69.0, 40.0, 1.0, 0.0)],
-            rgb(0.4, 0.36, 0.36),
-        );
-        for f in [[-36.0, -96.0, 1.6], [-8.0, -76.0, 1.3], [-31.0, -66.5, 1.0], [-13.0, -66.5, 1.0], [-29.0, -101.0, 1.6]] {
-            self.fire(on(f[0], f[1]), f[2], true);
+        // відбудована застава має власні речі
+        if g().stage < 4 {
+            self.props(
+                &[("village/Prop_Wagon", -33.0, -97.0, 30.0, 1.0, 0.0), ("props/WeaponStand", -10.0, -98.0, 200.0, 1.0, 0.0), ("props/Barrel", -8.5, -95.0, 0.0, 1.0, 0.0), ("village/Prop_Crate", -36.5, -90.0, 15.0, 1.0, 0.0), ("village/Prop_Crate", -37.0, -88.4, 50.0, 0.8, 0.0), ("props/Dummy", -7.5, -90.0, 270.0, 1.0, 0.0), ("village/Prop_Brick1", -12.0, -69.0, 0.0, 1.0, 0.0), ("village/Prop_Brick2", -31.0, -69.0, 40.0, 1.0, 0.0)],
+                rgb(0.4, 0.36, 0.36),
+            );
+            for f in [[-36.0, -96.0, 1.6], [-8.0, -76.0, 1.3], [-31.0, -66.5, 1.0], [-13.0, -66.5, 1.0], [-29.0, -101.0, 1.6]] {
+                self.fire(on(f[0], f[1]), f[2], true);
+            }
+        } else {
+            self.keep_yard();
         }
     }
     fn farm(&mut self) {
