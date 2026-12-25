@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Встановити «Попіл і Присяга»
+Comment=Встановлення гри на Steam Deck
+Exec=bash -c "curl -fsSL https://github.com/Geres/new-3d-game/releases/download/latest/install-steamdeck.sh | bash"
+Icon=applications-games
+Terminal=false
+Type=Application

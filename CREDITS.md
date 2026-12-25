@@ -1,0 +1,18 @@
+# Джерела
+
+Моделі, текстури, звуки й музика мають ліцензію CC0 1.0 (суспільне надбання). Шрифти мають ліцензію SIL OFL 1.1.
+
+| Що | Автор | Звідки взято файли |
+|---|---|---|
+| Персонажі: Modular Character Outfits – Fantasy, Universal Base Characters | Quaternius (quaternius.com) | github.com/kirbycope/godot-npc-village (видання Source, файл ліцензії в наборі: CC0) |
+| Анімації: Universal Animation Library 1 і 2 | Quaternius | github.com/kirbycope/godot-npc-village |
+| Природа: Stylized Nature MegaKit | Quaternius | github.com/series-ai/jam-ready-assets |
+| Речі: Fantasy Props MegaKit | Quaternius | github.com/series-ai/jam-ready-assets |
+| Вовк: Ultimate Animated Animals | Quaternius | github.com/series-ai/jam-ready-assets |
+| Будинки: Medieval Village MegaKit | Quaternius | github.com/J-Ponzo/gltf-medieval-village-megakit |
+| Кінь: Horse Rigged All Gaits | fdoss001 (blendswap.com/blend/28627) | github.com/DeivityAndrade/ultimo-feudo |
+| Звуки: RPG Audio, Impact Sounds, Interface Sounds, UI Audio | Kenney (kenney.nl) | github.com/series-ai/jam-ready-assets |
+| Музика з OpenGameArt.org | автори перелічені в `game/assets/music/LICENSE.txt` | гра «Звитяга: Шлях Героя» |
+| Шрифти Alegreya, Alegreya Sans | Juan Pablo del Peral, Huerta Tipográfica | github.com/google/fonts (OFL 1.1, `game/assets/fonts/OFL.txt`) |
+
+Лук, спис, посох, сідло, рельєф, вода й візуальні ефекти створено кодом гри.

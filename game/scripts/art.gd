@@ -1,0 +1,272 @@
+extends Node
+## Моделі: складання персонажів із частин, анімації, матеріали.
+
+const CH := "res://assets/chars/"
+var _lib: AnimationLibrary
+var _scenes := {}
+var _ash_cache := {}
+var _tint_cache := {}
+var ash_shader: Shader = preload("res://shaders/ash.gdshader")
+
+func scene(path: String) -> PackedScene:
+	if not _scenes.has(path):
+		_scenes[path] = load(path)
+	return _scenes[path]
+
+func inst(path: String) -> Node3D:
+	return scene(path).instantiate()
+
+func find(n: Node, cls: String) -> Node:
+	if n.is_class(cls): return n
+	for c in n.get_children():
+		var r := find(c, cls)
+		if r: return r
+	return null
+
+func meshes(n: Node, out: Array = []) -> Array:
+	if n is MeshInstance3D: out.append(n)
+	for c in n.get_children(): meshes(c, out)
+	return out
+
+## Спільна бібліотека рухів (Universal Animation Library), зведена до наших скелетів.
+func lib() -> AnimationLibrary:
+	if _lib: return _lib
+	_lib = AnimationLibrary.new()
+	for f in ["UAL1", "UAL2"]:
+		var s := inst("res://assets/anims/%s.glb" % f)
+		var ap: AnimationPlayer = find(s, "AnimationPlayer")
+		for nm in ap.get_animation_list():
+			if nm == "RESET" or "Pistol" in nm or "Swim" in nm or _lib.has_animation(nm): continue
+			var a: Animation = ap.get_animation(nm).duplicate(true)
+			for t in range(a.get_track_count() - 1, -1, -1):
+				var bone := String(a.track_get_path(t).get_concatenated_subnames())
+				var ty := a.track_get_type(t)
+				var keep := ty == Animation.TYPE_ROTATION_3D or (ty == Animation.TYPE_POSITION_3D and bone == "pelvis")
+				if not keep:
+					a.remove_track(t)
+				else:
+					a.track_set_path(t, NodePath("Skeleton3D:" + bone))
+			a.loop_mode = Animation.LOOP_LINEAR if (a.loop_mode != Animation.LOOP_NONE or "Idle" in nm) else Animation.LOOP_NONE
+			_lib.add_animation(nm, a)
+		s.free()
+	return _lib
+
+## d: {body, parts?, hide?, head, hair?, hair_col?, scale?, ash?, tint?, right?, left?, back?}
+func human(d: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	var src := inst(CH + d.body + ".gltf")
+	var sk: Skeleton3D = find(src, "Skeleton3D")
+	sk.get_parent().remove_child(sk)
+	sk.owner = null
+	for m in sk.get_children(): m.owner = null
+	src.free()
+	sk.name = "Skeleton3D"
+	root.add_child(sk)
+	for m in sk.get_children():
+		if not (m is MeshInstance3D): continue
+		var nm := String(m.name)
+		var show := true
+		if d.has("parts"):
+			show = false
+			for p in d.parts:
+				if p in nm: show = true
+		for h in d.get("hide", []):
+			if h in nm: show = false
+		if not show:
+			sk.remove_child(m); m.free()
+	var female: bool = String(d.body).begins_with("Female")
+	var extra := []
+	if d.get("head", true): extra.append("Regular_Female_OnlyHead" if female else "Regular_Male_OnlyHead")
+	for h in d.get("hair", []): extra.append(h)
+	for e in extra:
+		var es := inst(CH + e + ".gltf")
+		for m in meshes(es):
+			m.get_parent().remove_child(m)
+			m.owner = null
+			sk.add_child(m)
+			m.skeleton = NodePath("..")
+			if "Hair" in e and d.has("hair_col"):
+				tint(m, d.hair_col)
+		es.free()
+	var ap := AnimationPlayer.new()
+	ap.name = "AP"
+	root.add_child(ap)
+	ap.add_animation_library("", lib())
+	if d.has("right"): hold(sk, "hand_r", d.right)
+	if d.has("left"): hold(sk, "hand_l", d.left)
+	if d.has("back"): hold(sk, "spine_03", d.back)
+	if d.has("tint"):
+		for m in sk.get_children():
+			if m is MeshInstance3D: tint(m, d.tint, true)
+	if d.get("ash", false):
+		for m in meshes(root): ashen(m)
+	root.scale = Vector3.ONE * d.get("scale", 1.0)
+	return root
+
+func hold(sk: Skeleton3D, bone: String, w: Array) -> void:
+	# w: [модель або Mesh-функція, позиція, кути, масштаб]
+	var b := BoneAttachment3D.new()
+	sk.add_child(b)
+	b.bone_name = bone
+	var o: Node3D = call(w[0].substr(1)) if String(w[0]).begins_with("@") else inst("res://assets/props/" + w[0] + ".gltf")
+	b.add_child(o)
+	o.position = w[1]
+	o.rotation_degrees = w[2]
+	o.scale = Vector3.ONE * (w[3] if w.size() > 3 else 1.0)
+
+func tint(m: MeshInstance3D, c: Color, cloth := false) -> void:
+	for i in m.mesh.get_surface_count():
+		var mt := m.get_active_material(i)
+		if cloth and not mt.resource_name in ["MI_Ranger", "MI_Peasant", "MI_Knight", "MI_Wizard", "MI_Noble"]: continue
+		var k := [mt, c]
+		if not _tint_cache.has(k):
+			var n: BaseMaterial3D = mt.duplicate()
+			n.albedo_color = c
+			_tint_cache[k] = n
+		m.set_surface_override_material(i, _tint_cache[k])
+
+func ashen(m: MeshInstance3D) -> void:
+	for i in m.mesh.get_surface_count():
+		var mt := m.get_active_material(i)
+		if not _ash_cache.has(mt):
+			var s := ShaderMaterial.new()
+			s.shader = ash_shader
+			if mt is BaseMaterial3D:
+				s.set_shader_parameter("tex", mt.albedo_texture)
+				s.set_shader_parameter("base", mt.albedo_color)
+				s.set_shader_parameter("nrm", mt.normal_texture)
+				s.set_shader_parameter("cut", mt.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED)
+			_ash_cache[mt] = s
+		m.set_surface_override_material(i, _ash_cache[mt])
+
+static func mat(c: Color, rough := 0.8, metal := 0.0, emit := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = rough
+	m.metallic = metal
+	if emit > 0.0:
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = emit
+	return m
+
+func _cyl(p: Node3D, r0: float, r1: float, h: float, y: float, m: Material) -> void:
+	var c := CylinderMesh.new()
+	c.bottom_radius = r0; c.top_radius = r1; c.height = h; c.radial_segments = 8; c.rings = 1
+	c.material = m
+	var mi := MeshInstance3D.new()
+	mi.mesh = c
+	mi.position.y = y
+	p.add_child(mi)
+
+func spear() -> Node3D:
+	var n := Node3D.new()
+	_cyl(n, 0.018, 0.018, 2.0, 0.3, mat(Color(0.35, 0.22, 0.12)))
+	_cyl(n, 0.045, 0.0, 0.28, 1.44, mat(Color(0.7, 0.72, 0.75), 0.35, 0.8))
+	_cyl(n, 0.03, 0.03, 0.08, 1.28, mat(Color(0.45, 0.3, 0.12), 0.5, 0.6))
+	return n
+
+func staff() -> Node3D:
+	var n := Node3D.new()
+	_cyl(n, 0.02, 0.026, 1.7, 0.1, mat(Color(0.28, 0.18, 0.12)))
+	var s := SphereMesh.new()
+	s.radius = 0.075; s.height = 0.15; s.radial_segments = 12; s.rings = 6
+	s.material = mat(Color(0.35, 0.8, 1.0), 0.2, 0.0, 2.5)
+	var mi := MeshInstance3D.new()
+	mi.mesh = s; mi.position.y = 1.02
+	n.add_child(mi)
+	return n
+
+func bow() -> Node3D:
+	var n := Node3D.new()
+	var wood := mat(Color(0.42, 0.25, 0.12))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts := []
+	for i in 13:
+		var t := lerpf(-1.0, 1.0, i / 12.0)
+		pts.append(Vector3(0.0, t * 0.62, 0.16 - 0.2 * t * t + (0.05 * pow(absf(t), 6.0))))
+	for i in 12:
+		for k in 6:
+			var a0 := TAU * k / 6.0; var a1 := TAU * (k + 1) / 6.0
+			var r0 := 0.02 * (1.15 - absf(i - 6.0) / 8.0); var r1 := 0.02 * (1.15 - absf(i - 5.0) / 8.0)
+			var q := [pts[i] + Vector3(cos(a0), 0, sin(a0)) * r0, pts[i] + Vector3(cos(a1), 0, sin(a1)) * r0, pts[i + 1] + Vector3(cos(a1), 0, sin(a1)) * r1, pts[i + 1] + Vector3(cos(a0), 0, sin(a0)) * r1]
+			for j in [0, 2, 1, 0, 3, 2]:
+				st.add_vertex(q[j])
+	st.generate_normals()
+	st.set_material(wood)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	n.add_child(mi)
+	_cyl(n, 0.004, 0.004, 1.24, 0.0, mat(Color(0.9, 0.88, 0.8)))
+	n.get_child(1).position.z = 0.01
+	return n
+
+func animal(d: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	var s := inst("res://assets/animals/" + d.file)
+	s.name = "M"
+	root.add_child(s)
+	var ap: AnimationPlayer = find(s, "AnimationPlayer")
+	for nm in ap.get_animation_list():
+		if nm.get_slice("|", nm.get_slice_count("|") - 1) in ["Idle", "Idle_2", "Walk", "Gallop", "Canter", "Trot", "Graze", "Eating"]:
+			ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
+	if d.get("ash", false):
+		for m in meshes(s): ashen(m)
+	root.scale = Vector3.ONE * d.get("scale", 1.0)
+	return root
+
+func player_of(n: Node) -> AnimationPlayer:
+	return find(n, "AnimationPlayer")
+
+func play(n: Node, nm: String, blend := 0.2, speed := 1.0) -> float:
+	var ap := player_of(n)
+	if ap == null: return 0.0
+	if not ap.has_animation(nm):
+		for x in ap.get_animation_list():
+			if x.ends_with("|" + nm): nm = x
+	if not ap.has_animation(nm): return 0.0
+	ap.play(nm, blend, speed)
+	return ap.get_animation(nm).length / speed
+
+## Зливає багато статичних деталей в одну модель (менше викликів малювання).
+var _mats := {}
+func merged(parts: Array, tone := Color.WHITE) -> MeshInstance3D:
+	var by := {}
+	for p in parts:
+		var s := scene("res://assets/" + p[0] + ".gltf")
+		var key: String = p[0]
+		if not _parts.has(key):
+			var n := s.instantiate()
+			var l := []
+			_flat(n, Transform3D(), l)
+			_parts[key] = l
+			n.free()
+		for q in _parts[key]:
+			for i in q[0].get_surface_count():
+				var m: Material = q[0].surface_get_material(i)
+				var k := "%s|%s|%s" % [key.get_slice("/", 0), m.resource_name, tone.to_html()]
+				if not by.has(k):
+					var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+					by[k] = st
+					if not _mats.has(k):
+						if tone != Color.WHITE and m is BaseMaterial3D:
+							m = m.duplicate(); m.albedo_color = m.albedo_color * tone
+						_mats[k] = m
+				by[k].append_from(q[0], i, p[1] * q[1])
+	var am := ArrayMesh.new()
+	for k in by:
+		by[k].commit(am)
+		am.surface_set_material(am.get_surface_count() - 1, _mats[k])
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	return mi
+
+var _parts := {}
+func _flat(n: Node, t: Transform3D, out: Array) -> void:
+	var tt: Transform3D = t * n.transform if n is Node3D else t
+	if n is MeshInstance3D: out.append([n.mesh, tt])
+	for c in n.get_children(): _flat(c, tt, out)
+
+static func xf(x: float, y: float, z: float, ry := 0.0, sc := 1.0) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(ry)).scaled(Vector3.ONE * sc), Vector3(x, y, z))

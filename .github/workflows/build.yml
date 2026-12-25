@@ -1,0 +1,53 @@
+name: Збірка гри (Windows і Steam Deck)
+on:
+  push:
+    branches: [main]
+    paths: ['game/**', 'steamdeck/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GODOT: 4.7.1-stable
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Завантажити Godot і шаблони експорту
+        run: |
+          B=https://github.com/godotengine/godot/releases/download/${GODOT}
+          wget -q $B/Godot_v${GODOT}_linux.x86_64.zip && unzip -q Godot_v${GODOT}_linux.x86_64.zip && mv Godot_v${GODOT}_linux.x86_64 godot-bin
+          wget -q $B/Godot_v${GODOT}_export_templates.tpz
+          D=~/.local/share/godot/export_templates/${GODOT/-/.}; mkdir -p $D
+          unzip -q -j Godot_v${GODOT}_export_templates.tpz templates/linux_release.x86_64 templates/windows_release_x86_64.exe templates/version.txt -d $D
+      - name: Імпорт ресурсів
+        run: |
+          ./godot-bin --headless --path game --import > import.log 2>&1 || true
+          ! grep -E -A3 'SCRIPT ERROR|Parse Error' import.log
+      - name: Коротка перевірка боїв
+        run: |
+          timeout 300 ./godot-bin --headless --path game -- --check=balance | tee check.log
+          grep -q "CHECK DONE" check.log
+          ! grep -q "SCRIPT ERROR" check.log
+      - name: Експортувати гру
+        run: |
+          mkdir -p game/build
+          ./godot-bin --headless --path game --export-release "Linux" build/PopilIPrysiaha.x86_64
+          ./godot-bin --headless --path game --export-release "Windows" build/PopilIPrysiaha.exe
+          VER=$(grep -oP 'VERSION := "\K[^"]+' game/scripts/db.gd)
+          echo "{\"build\": ${{ github.run_number }}, \"ver\": \"$VER\"}" > game/build/version.json
+          cp steamdeck/* game/build/; cp game/icon.png game/build/icon.png
+          ls -la game/build
+          [ $(stat -c%s game/build/PopilIPrysiaha.exe) -gt 100000000 ]
+          [ $(stat -c%s game/build/PopilIPrysiaha.x86_64) -gt 70000000 ]
+          echo "VER=$VER" >> $GITHUB_ENV
+      - name: Опублікувати
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Попіл і Присяга ${{ env.VER }}
+          body: |
+            **PopilIPrysiaha.exe** — для Windows: завантажте й запустіть.
+            **Steam Deck** — у режимі робочого стола завантажте **Install-PopilIPrysiaha.desktop**, двічі натисніть і підтвердьте запуск. Гра з'явиться в бібліотеці Steam, у розділі «Не зі Steam», і далі оновлюватиметься сама.
+          files: game/build/*
