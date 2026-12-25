@@ -23,7 +23,23 @@ func build() -> void:
 		var i := TextureRect.new(); i.texture = load("res://assets/icons/%s.png" % d.icon); i.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; i.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; i.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 14); i.mouse_filter = MOUSE_FILTER_IGNORE; b.add_child(i); b.set_meta("i", i)
 		b.pressed.connect(func(): picked.emit(t)); b.mouse_entered.connect(b.grab_focus)
 		b.focus_entered.connect(func(): Snd.play("move", 0.25); hovered.emit(t))
+	# сусіди для хрестовини й стіка: найближчий талант у потрібному напрямку
+	for t in btns:
+		for q in [[SIDE_LEFT, Vector2.LEFT], [SIDE_RIGHT, Vector2.RIGHT], [SIDE_TOP, Vector2.UP], [SIDE_BOTTOM, Vector2.DOWN]]:
+			var best := ""; var bs := 1e9
+			for k in btns:
+				if k == t: continue
+				var v := at(k) - at(t); var c := v.normalized().dot(q[1])
+				if c < 0.55: continue
+				var s := v.length() / (c * c)
+				if s < bs: bs = s; best = k
+			if best != "": btns[t].set_focus_neighbor(q[0], btns[t].get_path_to(btns[best]))
 	refresh()
+
+func first() -> Button:
+	for t in btns:
+		if G.can_learn(t): return btns[t]
+	return btns["o1"]
 
 func refresh() -> void:
 	for t in btns:

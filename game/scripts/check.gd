@@ -174,7 +174,7 @@ func pad() -> void:
 		if main.screens.busy(): await btn(JOY_BUTTON_A)
 	print("pad: stage ", G.s.stage, " closed ", not main.screens.busy())
 	await btn(JOY_BUTTON_X); print("pad: army ", main.screens.busy()); await btn(JOY_BUTTON_B); print("pad: army closed ", not main.screens.busy())
-	await btn(JOY_BUTTON_DPAD_UP); print("pad: talents ", main.screens.busy()); await btn(JOY_BUTTON_B)
+	G.s.points = 1; await btn(JOY_BUTTON_DPAD_UP); print("pad: talents ", main.screens.busy()); await btn(JOY_BUTTON_DPAD_RIGHT); await btn(JOY_BUTTON_A); print("pad: learned ", G.s.talents, " points ", G.s.points); await btn(JOY_BUTTON_B)
 	await btn(JOY_BUTTON_BACK); print("pad: map ", main.screens.busy()); await btn(JOY_BUTTON_B); print("pad: map closed ", not main.screens.busy())
 	await btn(JOY_BUTTON_START); print("pad: pause ", main.screens.busy()); await btn(JOY_BUTTON_B); print("pad: pause closed ", not main.screens.busy())
 	p.position = w.sites.farm.pos + Vector3(-6, 0.3, 0); await get_tree().create_timer(0.3).timeout

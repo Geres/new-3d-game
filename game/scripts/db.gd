@@ -1,7 +1,7 @@
 extends Node
 ## Дані гри: загони, заклинання, бої, діалоги.
 
-const VERSION := "1.1.0"
+const VERSION := "1.1.1"
 const MAX_STACK := 10    # найбільше воїнів в одному загоні
 const HERO := "Ярина Гарт"
 

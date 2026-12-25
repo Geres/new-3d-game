@@ -244,8 +244,8 @@ func talents() -> void:
 		if G.can_learn(t): G.learn(t); Snd.play("magic"); w.refresh(); sh.call(t)
 		else: Snd.play("error", 0.5))
 	var sp := Control.new(); sp.size_flags_vertical = SIZE_EXPAND_FILL; s.add_child(sp)
-	s.add_child(UI.hint("ui_accept", "Вивчити", 19)); s.add_child(UI.button("Готово", func(): closed.emit(0)))
-	w.build(); w.btns["o1"].grab_focus()
+	s.add_child(UI.hint("ui_accept", "Вивчити", 19)); s.add_child(UI.hint("ui_cancel", "Закрити", 19)); s.add_child(UI.button("Готово", func(): closed.emit(0)))
+	w.build(); w.first().grab_focus()
 	await closed
 	_close(r)
 
