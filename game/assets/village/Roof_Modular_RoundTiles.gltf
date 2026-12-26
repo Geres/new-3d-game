@@ -71,17 +71,17 @@
 		{
 			"mimeType":"image/png",
 			"name":"T_RoundTiles_Normal",
-			"uri":"T_RoundTiles_Normal.png"
+			"uri":"T_RoundTiles_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_RoundTiles_BaseColor",
-			"uri":"T_RoundTiles_BaseColor.png"
+			"uri":"T_RoundTiles_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_RoundTiles_Roughness",
-			"uri":"T_RoundTiles_Roughness.png"
+			"uri":"T_RoundTiles_Roughness.jpg"
 		}
 	],
 	"accessors":[

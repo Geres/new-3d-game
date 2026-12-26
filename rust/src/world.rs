@@ -132,6 +132,9 @@ pub struct World {
     pub chest: Option<Gd<Node3D>>,
     /// Перешкоди для гексів: x, z, радіус.
     pub blockers: Vec<[f32; 3]>,
+    /// Мешканці, що ходять і працюють, і ті, з ким розмовляють.
+    pub souls: Vec<crate::life::Soul>,
+    pub hosts: Vec<crate::life::Host>,
     pub crypt: Option<crate::crypt::Crypt>,
     pub snow: Option<crate::snow::Snow>,
     pub bog: Option<crate::bog::Bog>,
@@ -263,6 +266,8 @@ impl World {
             grass,
             chest: None,
             blockers: vec![],
+            souls: vec![],
+            hosts: vec![],
             crypt: None,
             snow: None,
             bog: None,
@@ -515,6 +520,7 @@ impl World {
     }
     /// Щокадру: час доби, нічні вороги, пастки землі. Повертає місце, якщо Ярину кудись перенесло.
     pub fn tick(&mut self, dt: f32, p: Vector3) -> Option<Vector3> {
+        self.live(dt, p);
         self.follow(p, false);
         self.age_in -= dt;
         if self.age_in <= 0.0 {
@@ -1018,7 +1024,12 @@ impl World {
         self.add(&n);
         art::play(&n, anim, 0.0, 1.0);
         art::shuffle(&n, self.rng.randf() * 2.0);
-        self.solid(x, z, 0.4, 2.0);
+        let mut s = CylinderShape3D::new_gd();
+        s.set_radius(0.4);
+        s.set_height(2.0);
+        let c = self.shape(&s.upcast(), v3(x, y(x, z) + 0.7, z), 0.0);
+        self.blockers.push([x, z, 0.4]);
+        self.host(&n, c, anim);
         n
     }
     pub fn portal(&mut self, p: Vector3, c: Color, s: f32, open: bool) {
@@ -1309,7 +1320,7 @@ impl World {
         }
     }
     fn meadow(&mut self) {
-        for (k, n, a, b) in [("Grass_Common_Short", 52000, 0.26, 0.5), ("Grass_Wispy_Tall", 5000, 0.3, 0.5), ("Flower_3_Group", 420, 0.35, 0.5), ("Flower_4_Group", 320, 0.3, 0.42), ("Clover_1", 900, 0.3, 0.5)] {
+        for (k, n, a, b) in [("Grass_Common_Short", 96000, 0.2, 0.4), ("Grass_Wispy_Tall", 14000, 0.28, 0.5), ("Flower_3_Group", 420, 0.35, 0.5), ("Flower_4_Group", 320, 0.3, 0.42), ("Clover_1", 900, 0.3, 0.5)] {
             let mut l = vec![];
             for _ in 0..n {
                 let (x, z) = (self.rr(-100.0, 100.0), self.rr(-100.0, 100.0));
@@ -1319,7 +1330,7 @@ impl World {
                 let s = self.rr(a, b);
                 l.push(self.plant(x, z, s, 0.0, 0.0));
             }
-            let m = self.mesh_of(k, 1.4, 0.14, if k.starts_with("Grass") { rgb(1.5, 1.35, 0.75) } else { rgb(0.9, 0.95, 0.6) }, 1.0);
+            let m = self.mesh_of(k, 1.4, 0.14, if k.starts_with("Grass") { rgb(1.08, 1.05, 0.8) } else { rgb(0.9, 0.95, 0.6) }, 1.0);
             self.scatter(&m, &l, 16.0, 46.0, false, true);
         }
         self.quality();
@@ -1427,6 +1438,7 @@ impl World {
         self.npc(&folk("Male_Peasant", "Hair_Buzzed", rgb(0.4, 0.26, 0.14)), -31.6, 18.4, 200.0, "Idle_Talking");
         let bow = db::unit("archers").looks[0].left.clone().or_else(|| db::unit("archers").looks[0].right.clone());
         self.npc(&Look { left: bow, ..folk("Female_Ranger", "", Color::WHITE) }, -11.0, 9.0, 170.0, "Idle_FoldArms");
+        self.villagers();
         self.spot(Act::Elder, -29.0, 26.0, 3.2, "Поговорити: староста Маркіян");
         self.spot(Act::Recruiter, -18.6, 26.0, 3.2, "Найняти військо: Богдан Кремінь");
         self.spot(Act::Drill, -11.0, 9.0, 3.0, "Навчальний двір: Зоряна");

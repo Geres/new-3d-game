@@ -154,6 +154,9 @@ impl Terrain {
         let nt = crate::art::noise_tex(512, 0.02, 5, None);
         let mut m = shader("ground");
         m.set_shader_parameter("noise", &nt.to_variant());
+        for (k, f) in [("det", "ground_c"), ("bmp", "ground_n")] {
+            m.set_shader_parameter(k, &res::<TextureLayered>(&format!("res://assets/ground/{f}.jpg")).to_variant());
+        }
         m.set_shader_parameter("paved", &(if matches!(land, Land::City | Land::Crypt) { 1.0 } else { 0.0 }).to_variant());
         m.set_shader_parameter("bog", &(if land == Land::Bog { 1.0 } else { 0.0 }).to_variant());
         m.set_shader_parameter("sand", &(if land == Land::Sand { 1.0 } else { 0.0 }).to_variant());
@@ -486,6 +489,7 @@ impl Terrain {
             p.set_subdivide_width(7);
             p.set_subdivide_depth(7);
             let mut w = shader("water");
+            w.set_shader_parameter("wave", &res::<Texture2D>("res://assets/ground/water.jpg").to_variant());
             w.set_shader_parameter("noise", &self.ground.get_shader_parameter("noise"));
             w.set_shader_parameter("bog", &(if self.land == Land::Bog { 1.0 } else { 0.0 }).to_variant());
             p.set_material(&w);

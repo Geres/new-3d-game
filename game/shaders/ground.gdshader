@@ -1,22 +1,24 @@
 shader_type spatial;
 uniform sampler2D noise : repeat_enable, filter_linear_mipmap_anisotropic;
+// вісім поверхонь: трава, стежка, скеля, пісок, сніг, болото, бруківка, попіл
+uniform sampler2DArray det : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2DArray bmp : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float paved = 0.0;
 uniform float snow = 0.0;
 uniform float bog = 0.0;
 uniform float sand = 0.0;
 varying vec3 wp;
-vec2 h2(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
-vec3 cobble(vec2 p){
-	vec2 i = floor(p); vec2 f = fract(p); float d1 = 9.0; float d2 = 9.0; float id = 0.0;
-	for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){
-		vec2 g = vec2(float(x), float(y)); vec2 o = h2(i + g) * 0.55 + 0.22; float d = length(g + o - f);
-		if (d < d1){ d2 = d1; d1 = d; id = h2(i + g + 3.0).x; } else if (d < d2) d2 = d; }
-	return vec3(d2 - d1, id, d1);
-}
 varying vec3 wn;
 void vertex(){ wp = VERTEX; wn = NORMAL; }
+// накопичує рельєф і соковитість поверхні; `w` — скільки її тут видно
+void lay(float id, float w, vec2 uv, vec2 dx, vec2 dy, inout vec3 tone, inout vec3 rel){
+	if (w < 0.02) return;
+	tone += textureGrad(det, vec3(uv, id), dx, dy).rgb * w;
+	rel += (textureGrad(bmp, vec3(uv, id), dx, dy).rgb * vec3(2.0, 2.0, 1.0) - vec3(1.0, 1.0, 0.0)) * w;
+}
 void fragment(){
 	vec2 p = wp.xz;
+	float far = length(VERTEX);
 	float a = texture(noise, p * 0.012).r;
 	float b = texture(noise, p * 0.07 + 0.3).r;
 	float c = texture(noise, p * 0.31 + 0.7).r;
@@ -30,8 +32,10 @@ void fragment(){
 	vec3 ashc = mix(vec3(0.085, 0.08, 0.085), vec3(0.25, 0.235, 0.23), b * 0.5 + c * 0.5);
 	float edge = (b - 0.5) * 0.9 + (c - 0.5) * 0.6;
 	vec3 col = grass;
-	col = mix(col, dirt * 0.95, smoothstep(0.35, 0.75, COLOR.a + edge * 0.8));
-	col = mix(col, ashc, smoothstep(0.3, 0.62, COLOR.g + edge * 0.6));
+	float w_d = smoothstep(0.35, 0.75, COLOR.a + edge * 0.8);
+	float w_a = smoothstep(0.3, 0.62, COLOR.g + edge * 0.6);
+	col = mix(col, dirt * 0.95, w_d);
+	col = mix(col, ashc, w_a);
 	if (bog > 0.5){
 		col = mix(col, mix(vec3(0.075, 0.115, 0.045), vec3(0.16, 0.2, 0.075), smoothstep(0.3, 0.7, b * 0.6 + c * 0.4)), 0.8);
 		dirt = mix(vec3(0.12, 0.1, 0.065), vec3(0.25, 0.2, 0.13), b * 0.7 + c * 0.3);
@@ -46,17 +50,19 @@ void fragment(){
 	vec3 tint = vec3(UV, UV2.x);
 	col = mix(col, tint * (0.72 + 0.56 * (b * 0.6 + c * 0.4)), UV2.y * smoothstep(0.25, 0.6, a * 0.5 + b * 0.5 + 0.12));
 	if (paved > 0.5 && UV2.y < 0.3){
-		vec3 k = cobble(p * 2.5); float gap = smoothstep(0.04, 0.17, k.x);
-		vec3 st = mix(vec3(0.2, 0.215, 0.24), vec3(0.37, 0.375, 0.39), k.y) * (0.8 + 0.4 * c) * (1.0 - 0.25 * k.z);
-		dirt = mix(vec3(0.07, 0.075, 0.075), st, gap);
+		dirt = mix(vec3(0.19, 0.2, 0.22), vec3(0.33, 0.335, 0.35), b * 0.6 + c * 0.4);
 		col = mix(col * vec3(0.7, 0.75, 0.8), vec3(0.15, 0.14, 0.13), 0.35);
 	}
-	col = mix(col, mix(dirt, ashc, COLOR.g * 0.8), smoothstep(0.35, 0.65, COLOR.r + edge * 0.5));
+	float w_p = smoothstep(0.35, 0.65, COLOR.r + edge * 0.5);
+	col = mix(col, mix(dirt, ashc, COLOR.g * 0.8), w_p);
 	col = mix(col, mix(vec3(0.36, 0.30, 0.2), vec3(0.085, 0.075, 0.05), bog) * (0.75 + 0.5 * c), smoothstep(0.45, 0.8, COLOR.b + edge * 0.35));
 	float slope = 1.0 - normalize(wn).y;
-	col = mix(col, rock, smoothstep(0.17 + 0.12 * sand, 0.3 + 0.14 * sand, slope + edge * 0.09));
+	float w_r = smoothstep(0.17 + 0.12 * sand, 0.3 + 0.14 * sand, slope + edge * 0.09);
+	col = mix(col, rock, w_r);
 	float ember = smoothstep(0.9, 1.0, COLOR.g) * smoothstep(0.035, 0.0, abs(texture(noise, p * 0.11).r - 0.5)) * smoothstep(0.55, 0.7, a + c * 0.25);
 	float ro = 0.95;
+	float w_ice = 0.0;
+	float w_warm = 0.0;
 	if (snow > 0.5){
 		vec3 sn = mix(vec3(0.50, 0.57, 0.68), vec3(0.68, 0.72, 0.78), smoothstep(0.25, 0.7, b * 0.6 + c * 0.4));
 		vec3 pathc = mix(vec3(0.34, 0.33, 0.34), vec3(0.5, 0.52, 0.56), smoothstep(0.35, 0.7, c));
@@ -69,10 +75,53 @@ void fragment(){
 		sn = mix(sn, tint * (0.65 + 0.6 * c), warm * smoothstep(0.24, 0.36, b * 0.7 + c * 0.3 + warm * 0.05));
 		sn = mix(sn, pathc, smoothstep(0.35, 0.65, COLOR.r + edge * 0.5));
 		sn = mix(sn, icec, ice);
-		col = mix(sn, rock * vec3(0.95, 1.0, 1.1), smoothstep(0.24, 0.42, slope + edge * 0.12));
+		w_r = smoothstep(0.24, 0.42, slope + edge * 0.12);
+		w_ice = ice;
+		w_warm = warm;
+		col = mix(sn, rock * vec3(0.95, 1.0, 1.1), w_r);
 		ro = mix(0.85, 0.12, ice);
 	}
 	if (bog > 0.5) ro = mix(0.92, 0.35, smoothstep(0.45, 0.8, COLOR.b + edge * 0.35));
+	// зблизька видно травинки, камінці й тріщини; вдалині лишається сама барва
+	float near = 1.0 - smoothstep(38.0, 85.0, far);
+	vec3 nn = normalize(wn);
+	if (near > 0.0){
+		vec3 tone = vec3(0.0);
+		vec3 rel = vec3(0.0);
+		// легке викривлення ховає повтори
+		vec2 q = p;
+		vec2 dx = dFdx(p);
+		vec2 dy = dFdy(p);
+		float open = 1.0 - w_r;
+		float road = open * w_p;
+		float soft = open - road;
+		float bare = soft * max(w_d, w_a * 0.0) * (1.0 - snow);
+		float burnt = (soft - bare) * w_a * (1.0 - snow);
+		float base = soft - bare - burnt;
+		float green = snow > 0.5 ? w_warm * 0.8 : 1.0;
+		lay(sand > 0.5 ? 3.0 : bog > 0.5 ? 5.0 : 0.0, base * green, q * 0.42, dx * 0.42, dy * 0.42, tone, rel);
+		lay(4.0, base * (1.0 - green) * (1.0 - w_ice), q * 0.24, dx * 0.24, dy * 0.24, tone, rel);
+		tone += vec3(0.42) * base * (1.0 - green) * w_ice;
+		lay(1.0, bare + (paved > 0.5 ? 0.0 : road), q * 0.34, dx * 0.34, dy * 0.34, tone, rel);
+		lay(6.0, paved > 0.5 ? road : 0.0, p * 0.36, dx * 0.36, dy * 0.36, tone, rel);
+		lay(7.0, burnt, q * 0.3, dx * 0.3, dy * 0.3, tone, rel);
+		if (w_r > 0.02){
+			// скеля малюється з двох боків, щоб не тягнулась на кручах
+			float k = clamp((abs(nn.x) - abs(nn.z)) * 4.0 + 0.5, 0.0, 1.0);
+			vec2 u1 = vec2(wp.x, -wp.y) * 0.2;
+			vec2 u2 = vec2(wp.z, -wp.y) * 0.2;
+			lay(2.0, w_r * (1.0 - k), u1, dFdx(u1), dFdy(u1), tone, rel);
+			lay(2.0, w_r * k, u2, dFdx(u2), dFdy(u2), tone, rel);
+		}
+		col *= mix(vec3(1.0), pow(tone / 0.42, vec3(1.25)), near);
+		vec3 t = normalize(vec3(1.0, 0.0, 0.0) - nn * nn.x);
+		vec3 u = cross(t, nn);
+		nn = normalize(nn + (t * rel.x - u * rel.y) * near * 1.15);
+		NORMAL = normalize((VIEW_MATRIX * vec4(nn, 0.0)).xyz);
+		AO = mix(1.0, clamp(0.45 + rel.z * 0.9, 0.0, 1.0), near);
+		AO_LIGHT_AFFECT = 0.3;
+		ro = clamp(ro - (rel.z - 0.5) * 0.10 - (paved > 0.5 ? road * 0.25 * rel.z : 0.0), 0.05, 1.0);
+	}
 	ALBEDO = col;
 	EMISSION = vec3(1.0, 0.25, 0.03) * ember * 1.6 * (0.7 + 0.3 * sin(TIME * 1.3 + p.x));
 	ROUGHNESS = ro;

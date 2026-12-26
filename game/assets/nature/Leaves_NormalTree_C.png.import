@@ -2,20 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dfx3ol8c83jhb"
-path="res://.godot/imported/Leaves_NormalTree_C.png-dfe9d58e89f7a009d10bf14c46fe48a1.ctex"
+uid="uid://bnmvlf7c61xnr"
+path.s3tc="res://.godot/imported/Leaves_NormalTree_C.png-dfe9d58e89f7a009d10bf14c46fe48a1.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/nature/Leaves_NormalTree_C.png"
-dest_files=["res://.godot/imported/Leaves_NormalTree_C.png-dfe9d58e89f7a009d10bf14c46fe48a1.ctex"]
+dest_files=["res://.godot/imported/Leaves_NormalTree_C.png-dfe9d58e89f7a009d10bf14c46fe48a1.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

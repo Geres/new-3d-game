@@ -107,32 +107,32 @@
 		{
 			"mimeType":"image/png",
 			"name":"T_WoodTrim_Normal",
-			"uri":"T_WoodTrim_Normal.png"
+			"uri":"T_WoodTrim_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_WoodTrim_BaseColor",
-			"uri":"T_WoodTrim_BaseColor.png"
+			"uri":"T_WoodTrim_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_WoodTrim_Roughness",
-			"uri":"T_WoodTrim_Roughness.png"
+			"uri":"T_WoodTrim_Roughness.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_UnevenBrick_Normal",
-			"uri":"T_UnevenBrick_Normal.png"
+			"uri":"T_UnevenBrick_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_UnevenBrick_BaseColor",
-			"uri":"T_UnevenBrick_BaseColor.png"
+			"uri":"T_UnevenBrick_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_UnevenBrick_Roughness",
-			"uri":"T_UnevenBrick_Roughness.png"
+			"uri":"T_UnevenBrick_Roughness.jpg"
 		}
 	],
 	"accessors":[

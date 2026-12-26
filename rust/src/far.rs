@@ -232,39 +232,39 @@ impl World {
         type S = (&'static str, usize, (f32, f32), [f32; 3], &'static [&'static str], bool);
         let l: &[S] = match self.land {
             Land::Home => &[
-                ("Grass_Common_Short", 850, (0.26, 0.5), [1.5, 1.35, 0.75], &["base", "meadow", "birch", "lake", "flowers"], false),
-                ("Grass_Common_Short", 700, (0.24, 0.46), [1.9, 1.1, 0.45], &["autumn"], false),
-                ("Grass_Wispy_Tall", 260, (0.35, 0.65), [1.7, 1.45, 0.6], &["meadow", "stones", "lake"], false),
+                ("Grass_Common_Short", 1445, (0.22, 0.42), [1.08, 1.05, 0.8], &["base", "meadow", "birch", "lake", "flowers"], false),
+                ("Grass_Common_Short", 1190, (0.20, 0.39), [1.45, 0.92, 0.5], &["autumn"], false),
+                ("Grass_Wispy_Tall", 442, (0.30, 0.55), [1.2, 1.12, 0.7], &["meadow", "stones", "lake"], false),
                 ("Fern_1", 60, (0.5, 0.95), [0.8, 0.95, 0.6], &["pine", "birch"], false),
-                ("Grass_Common_Short", 260, (0.22, 0.4), [1.0, 1.1, 0.6], &["pine", "stones"], false),
+                ("Grass_Common_Short", 442, (0.19, 0.34), [1.0, 1.1, 0.6], &["pine", "stones"], false),
                 ("Flower_3_Group", 90, (0.35, 0.6), [0.9, 0.95, 0.6], &["flowers"], false),
                 ("Flower_4_Group", 80, (0.3, 0.55), [0.9, 0.95, 0.6], &["flowers", "meadow"], false),
                 ("Bush_Common", 9, (0.5, 0.9), [0.6, 0.7, 0.45], &["autumn"], false),
                 ("Mushroom_Common", 14, (0.5, 1.1), [1.0, 1.0, 1.0], &["pine", "autumn"], false),
-                ("Grass_Wispy_Short", 120, (0.25, 0.4), [0.5, 0.45, 0.4], &["burnt"], false),
+                ("Grass_Wispy_Short", 204, (0.21, 0.34), [0.5, 0.45, 0.4], &["burnt"], false),
             ],
             Land::City => &[
-                ("Grass_Wispy_Short", 420, (0.25, 0.5), [0.55, 0.7, 0.75], &["base", "meadow", "stones", "pine", "dead", "quarter"], false),
-                ("Grass_Common_Short", 420, (0.25, 0.45), [0.55, 0.75, 0.7], &["orchard", "meadow"], false),
+                ("Grass_Wispy_Short", 714, (0.21, 0.42), [0.55, 0.7, 0.75], &["base", "meadow", "stones", "pine", "dead", "quarter"], false),
+                ("Grass_Common_Short", 714, (0.21, 0.38), [0.55, 0.75, 0.7], &["orchard", "meadow"], false),
                 ("Flower_4_Group", 34, (0.3, 0.5), [0.6, 0.7, 0.9], &["orchard", "meadow"], false),
             ],
             Land::Snow => &[
-                ("Grass_Wispy_Short", 60, (0.3, 0.5), [0.85, 0.85, 0.8], &["base", "taiga", "stones", "dead"], false),
-                ("Grass_Common_Short", 520, (0.25, 0.45), [0.95, 1.2, 0.6], &["spring"], false),
+                ("Grass_Wispy_Short", 102, (0.26, 0.42), [0.85, 0.85, 0.8], &["base", "taiga", "stones", "dead"], false),
+                ("Grass_Common_Short", 884, (0.21, 0.38), [0.95, 1.2, 0.6], &["spring"], false),
                 ("Fern_1", 40, (0.5, 0.9), [0.7, 1.0, 0.6], &["spring"], false),
                 ("Flower_3_Group", 30, (0.3, 0.5), [0.8, 0.95, 0.7], &["spring"], false),
             ],
             Land::Sand => &[
-                ("Grass_Common_Short", 620, (0.26, 0.5), [1.0, 1.25, 0.5], &["oasis"], false),
+                ("Grass_Common_Short", 1054, (0.22, 0.42), [1.0, 1.25, 0.5], &["oasis"], false),
                 ("Fern_1", 50, (0.5, 1.0), [0.75, 1.0, 0.5], &["oasis"], false),
                 ("Flower_3_Group", 60, (0.35, 0.6), [1.0, 0.8, 0.6], &["oasis"], false),
                 ("Plant_7", 30, (0.6, 1.1), [0.8, 1.0, 0.5], &["oasis"], false),
-                ("Grass_Wispy_Short", 60, (0.3, 0.55), [1.6, 1.25, 0.6], &["base", "dunes", "stones", "burnt"], false),
+                ("Grass_Wispy_Short", 102, (0.26, 0.47), [1.6, 1.25, 0.6], &["base", "dunes", "stones", "burnt"], false),
             ],
             _ => &[
-                ("Grass_Wispy_Tall", 380, (0.45, 0.95), [0.8, 0.95, 0.5], &["base", "reeds", "lake", "moss", "dead"], true),
-                ("Grass_Wispy_Tall", 420, (0.6, 1.2), [1.1, 1.0, 0.5], &["reeds"], false),
-                ("Grass_Common_Short", 420, (0.28, 0.5), [0.75, 0.9, 0.45], &["base", "moss", "flowers", "lake", "shroom"], false),
+                ("Grass_Wispy_Tall", 646, (0.38, 0.81), [0.8, 0.95, 0.5], &["base", "reeds", "lake", "moss", "dead"], true),
+                ("Grass_Wispy_Tall", 714, (0.51, 1.02), [1.1, 1.0, 0.5], &["reeds"], false),
+                ("Grass_Common_Short", 714, (0.24, 0.42), [0.75, 0.9, 0.45], &["base", "moss", "flowers", "lake", "shroom"], false),
                 ("Fern_1", 60, (0.6, 1.1), [0.6, 0.85, 0.5], &["moss", "base", "shroom"], false),
                 ("Mushroom_Common", 46, (0.6, 1.8), [0.8, 1.0, 1.1], &["shroom"], false),
                 ("Mushroom_Laetiporus", 10, (0.8, 1.6), [1.0, 1.0, 1.0], &["shroom", "moss"], false),
@@ -491,6 +491,7 @@ impl World {
         let she = i % 2 == 0;
         let (x, z) = at(3.4, -3.4);
         self.npc(&Look { tint: Some(tone), ..folk(if she { "Female_Peasant" } else { "Male_Peasant" }, if she { "Hair_Long" } else { "Hair_Buzzed" }, rgb(0.35, 0.22, 0.12)) }, x, z, p.yaw + 200.0, ["Idle", "Fixing_Kneeling", "Idle_FoldArms"][i % 3]);
+        self.crowd(on(p.x, p.z), 9.0, 2, tone);
     }
     /// Святилище: коло каменів і світло, що чекає одного дотику.
     pub fn shrine(&mut self, i: usize, p: &'static Poi) {

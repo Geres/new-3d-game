@@ -141,17 +141,17 @@
 		{
 			"mimeType":"image/png",
 			"name":"T_Trim_Furniture_Normal",
-			"uri":"T_Trim_Furniture_Normal.png"
+			"uri":"T_Trim_Furniture_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Trim_Furniture_BaseColor",
-			"uri":"T_Trim_Furniture_BaseColor.png"
+			"uri":"T_Trim_Furniture_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Trim_Furniture_ORM",
-			"uri":"T_Trim_Furniture_ORM.png"
+			"uri":"T_Trim_Furniture_ORM.jpg"
 		},
 		{
 			"mimeType":"image/png",
@@ -171,17 +171,17 @@
 		{
 			"mimeType":"image/png",
 			"name":"T_Trim_Props_Normal",
-			"uri":"T_Trim_Props_Normal.png"
+			"uri":"T_Trim_Props_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Trim_Props_BaseColor",
-			"uri":"T_Trim_Props_BaseColor.png"
+			"uri":"T_Trim_Props_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Trim_Props_ORM",
-			"uri":"T_Trim_Props_ORM.png"
+			"uri":"T_Trim_Props_ORM.jpg"
 		}
 	],
 	"accessors":[

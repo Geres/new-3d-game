@@ -219,6 +219,11 @@ fn folk_head(sk: &mut Gd<Skeleton3D>, d: &Look, girl: bool, body: bool) {
     let tone = format!("{:.2},{:.2},{:.2}", col.r, col.g, col.b);
     for mut m in meshes(&src) {
         adopt(sk, &mut m);
+        if !m.get_name().to_string().contains("Head") {
+            // очі й вії здалеку не видно, зайвих малювань не треба
+            m.set_visibility_range_end(22.0);
+            no_shadow(&mut m);
+        }
         let n = m.get_active_material(0).map(|x| x.get_name().to_string()).unwrap_or_default();
         m.set_surface_override_material(0, &face_mat(&k, &if n == "Skin" { format!("Skin {tone}") } else { n }));
     }
@@ -779,6 +784,30 @@ fn flat_parts(n: &Gd<Node>, t: Transform3D, out: &mut Vec<(Gd<Mesh>, Transform3D
         flat_parts(&c, tt, out);
     }
 }
+/// Каміння: одна тріщинувата порода з мохом, накладена з трьох боків, щоб не тягнулась.
+fn boulder(m: &mut Gd<Mesh>) {
+    let mut n: Gd<Mesh> = m.duplicate_resource().cast();
+    for i in 0..n.get_surface_count() {
+        let Some(old) = n.surface_get_material(i).and_then(|x| x.try_cast::<BaseMaterial3D>().ok()) else { continue };
+        let k = format!("boulder {}", old.get_name());
+        let new = A.with(|a| a.borrow().mats.get(&k).cloned()).unwrap_or_else(|| {
+            let mut b: Gd<BaseMaterial3D> = old.duplicate_resource().cast();
+            b.set_texture(TextureParam::ALBEDO, &res::<Texture2D>("res://assets/nature/Rocks_Diffuse.jpg"));
+            b.set_feature(base_material_3d::Feature::NORMAL_MAPPING, true);
+            b.set_texture(TextureParam::NORMAL, &res::<Texture2D>("res://assets/nature/Rocks_Normal.jpg"));
+            b.set_normal_scale(1.1);
+            b.set_flag(base_material_3d::Flags::UV1_USE_TRIPLANAR, true);
+            b.set_uv1_scale(Vector3::ONE * 0.42);
+            b.set_roughness(0.9);
+            b.set_specular(0.25);
+            let b: Gd<Material> = b.upcast();
+            A.with(|a| a.borrow_mut().mats.insert(k.clone(), b.clone()));
+            b
+        });
+        n.surface_set_material(i, &new);
+    }
+    *m = n;
+}
 pub fn parts_of(key: &str) -> Vec<(Gd<Mesh>, Transform3D)> {
     if let Some(l) = A.with(|a| a.borrow().parts.get(key).cloned()) {
         return l;
@@ -787,6 +816,9 @@ pub fn parts_of(key: &str) -> Vec<(Gd<Mesh>, Transform3D)> {
     let mut l = vec![];
     flat_parts(&n.clone().upcast(), Transform3D::IDENTITY, &mut l);
     n.free();
+    if key.contains("Rock") || key.contains("Pebble") {
+        l.iter_mut().for_each(|(m, _)| boulder(m));
+    }
     A.with(|a| a.borrow_mut().parts.insert(key.to_owned(), l.clone()));
     l
 }

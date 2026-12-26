@@ -70,17 +70,17 @@
 		{
 			"mimeType":"image/png",
 			"name":"T_WoodTrim_Normal",
-			"uri":"T_WoodTrim_Normal.png"
+			"uri":"T_WoodTrim_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_WoodTrim_BaseColor",
-			"uri":"T_WoodTrim_BaseColor.png"
+			"uri":"T_WoodTrim_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_WoodTrim_Roughness",
-			"uri":"T_WoodTrim_Roughness.png"
+			"uri":"T_WoodTrim_Roughness.jpg"
 		}
 	],
 	"accessors":[

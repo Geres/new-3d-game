@@ -244,6 +244,17 @@ pub async fn run() {
     if has("look_sand") {
         look_sand().await;
     }
+    if has("vista") {
+        // краєвиди з /tmp/vista.json: земля, x, z, поворот, назва, година 0..1
+        let l: Vec<(String, f32, f32, f32, String, f32)> = serde_json::from_str(&std::fs::read_to_string("/tmp/vista.json").unwrap()).unwrap();
+        for (land, x, z, yaw, n, t) in l {
+            if g().land != *land {
+                go_land(Id::new(&land).s()).await;
+            }
+            gm().clock = t;
+            at(x, z, yaw, &n).await;
+        }
+    }
     if has("cards") {
         cards().await;
     }
@@ -2284,6 +2295,7 @@ async fn studio() {
         bg: Option<[f32; 3]>,
         things: Vec<Thing>,
     }
+    crate::life::craft_moves();
     let l: Vec<Shot> = serde_json::from_str(&std::fs::read_to_string("/tmp/studio.json").unwrap()).unwrap();
     for q in l {
         let mut vp = SubViewport::new_alloc();
@@ -2311,6 +2323,10 @@ async fn studio() {
                     }
                 }
                 crate::hero::make_hero()
+            } else if let Some(u) = t.unit.as_ref().filter(|u| u.starts_with('+')) {
+                let n = crate::art::shape(&crate::world::folk("Male_Peasant", "Hair_Buzzed Hair_Beard", rgb(0.2, 0.12, 0.07)));
+                crate::life::tool(&n, Box::leak(u[1..].to_owned().into_boxed_str())).set_visible(true);
+                n
             } else if let Some(u) = &t.unit {
                 crate::art::figure(u, 0)
             } else {
@@ -2539,7 +2555,10 @@ async fn troops() {
                 "brace" => me.stone > 0,
                 "provoke" => me.lure > 0 && me.guard,
                 "frenzy" | "warcry" => me.rage > 0,
-                "howl" | "coldwave" => true,
+                "howl" | "coldwave" | "flash" => true,
+                "wall" | "spears" => me.guard,
+                "ward" => q.stone > 0,
+                "sweep" => me.sweep,
                 "renew" => me.total() > own,
                 "mend" => q.total() > was && q.poison.1 == 0,
                 "madness" => x.alive(1).len() < 5 || x.stacks.iter().any(|s| s.side == 1 && s.total() < s.full()),

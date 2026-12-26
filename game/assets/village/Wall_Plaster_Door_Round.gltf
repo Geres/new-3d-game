@@ -145,47 +145,47 @@
 		{
 			"mimeType":"image/png",
 			"name":"T_WoodTrim_Normal",
-			"uri":"T_WoodTrim_Normal.png"
+			"uri":"T_WoodTrim_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_WoodTrim_BaseColor",
-			"uri":"T_WoodTrim_BaseColor.png"
+			"uri":"T_WoodTrim_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_WoodTrim_Roughness",
-			"uri":"T_WoodTrim_Roughness.png"
+			"uri":"T_WoodTrim_Roughness.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Plaster_Normal",
-			"uri":"T_Plaster_Normal.png"
+			"uri":"T_Plaster_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Plaster_BaseColor",
-			"uri":"T_Plaster_BaseColor.png"
+			"uri":"T_Plaster_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Plaster_ORM",
-			"uri":"T_Plaster_ORM.png"
+			"uri":"T_Plaster_ORM.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_RockTrim_Normal",
-			"uri":"T_RockTrim_Normal.png"
+			"uri":"T_RockTrim_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_RockTrim_BaseColor",
-			"uri":"T_RockTrim_BaseColor.png"
+			"uri":"T_RockTrim_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_RockTrim_ORM",
-			"uri":"T_RockTrim_ORM.png"
+			"uri":"T_RockTrim_ORM.jpg"
 		}
 	],
 	"accessors":[

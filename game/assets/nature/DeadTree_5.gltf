@@ -64,12 +64,12 @@
 		{
 			"mimeType":"image/png",
 			"name":"Bark_DeadTree_Normal",
-			"uri":"Bark_DeadTree_Normal.png"
+			"uri":"Bark_DeadTree_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"Bark_DeadTree",
-			"uri":"Bark_DeadTree.png"
+			"uri":"Bark_DeadTree.jpg"
 		}
 	],
 	"accessors":[
