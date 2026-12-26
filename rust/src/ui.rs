@@ -276,6 +276,8 @@ pub fn pic(id: &str, s: f32) -> Gd<TextureRect> {
     let mut t = TextureRect::new_alloc();
     if let Some(f) = faces::get(id) {
         t.set_texture(&f);
+    } else {
+        faces::want(id, &t);
     }
     t.set_expand_mode(ExpandMode::IGNORE_SIZE);
     t.set_stretch_mode(StretchMode::KEEP_ASPECT_COVERED);

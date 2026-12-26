@@ -381,6 +381,7 @@ pub fn furry(m: &mut Gd<MeshInstance3D>, long: f32, dye: Color, bare: &[&str]) {
             (nm, mt.map_or(Color::WHITE, |x| x.get_albedo()) * dye)
         })
         .collect();
+    let fine = cols.iter().any(|q| q.0.contains("Whisker"));
     let h = mesh.get_aabb().size.y;
     m.set_mesh(&soft(&mesh, true));
     for (i, (nm, c)) in cols.into_iter().enumerate() {
@@ -396,6 +397,8 @@ pub fn furry(m: &mut Gd<MeshInstance3D>, long: f32, dye: Color, bare: &[&str]) {
                 let mut q = shader("fur");
                 q.set_shader_parameter("col", &c.to_variant());
                 q.set_shader_parameter("shell", &(s as f32 / SHELLS as f32).to_variant());
+                // кіт має дрібніше хутро: інакше пасма більші за мордочку
+                q.set_shader_parameter("dens", &(if fine { 300.0f32 } else { 120.0 }).to_variant());
                 q.set_shader_parameter("len", &(long * h).to_variant());
                 if let Some(x) = &next {
                     q.set_next_pass(x);

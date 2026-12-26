@@ -15,14 +15,14 @@ float n3(vec3 p){
 void vertex(){
 	op = CUSTOM0.xyz;
 	vec3 lay = normalize(NORMAL + vec3(0.0, -0.5, -0.7) * shell * 0.7);
-	VERTEX += lay * len * shell; dn = NORMAL.y;
+	VERTEX += lay * len * shell * COLOR.a; dn = NORMAL.y;
 }
 void fragment(){
 	vec3 p = op * dens;
 	float strand = n3(vec3(p.x, p.y * 0.8, p.z * 0.4)) * 0.8 + n3(p * 0.33) * 0.2;
 	if (shell > 0.0 && strand < 0.28 + shell * 0.42) discard;
 	float big = n3(op * 5.0); float mid = n3(op * 17.0);
-	vec3 a = col.rgb * mix(0.62, 1.12, big * 0.5 + mid * 0.5);
+	vec3 a = col.rgb * COLOR.rgb * mix(0.62, 1.12, big * 0.5 + mid * 0.5);
 	a *= mix(0.42, 1.12, shell) * mix(0.8, 1.15, strand);
 	a = mix(a, a * vec3(1.12, 1.08, 1.0), smoothstep(-0.2, 0.9, dn));
 	ALBEDO = a; ROUGHNESS = 0.92; SPECULAR = 0.2;

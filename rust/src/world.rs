@@ -397,7 +397,7 @@ impl World {
         };
         (0..400).map(|k| (k as f32 * 2.4, 0.9 * (k as f32).sqrt())).map(|(a, r)| (x0 + r * a.cos(), z0 + r * a.sin())).find(|q| ok(q.0, q.1)).unwrap_or((x0, z0))
     }
-    /// Покинуте гніздо з трьома малятами чекає, доки хтось обере собі помічника.
+    /// Покинуте гніздо з чотирма малятами чекає, доки хтось обере собі помічника.
     fn nest(&mut self) {
         if self.land == Land::Crypt || g().pet.is_some() {
             return;

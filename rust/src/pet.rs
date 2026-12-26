@@ -44,7 +44,7 @@ pub fn stat(k: &str, s: &State) -> i32 {
     def(&id).stats.get(k).copied().unwrap_or(0) * (1 + (l - 1) / 3) * if way(s, &id, "loyal") { 2 } else { 1 }
 }
 pub fn is_act(id: &str) -> bool {
-    ["pj_", "pw_", "pg_"].iter().any(|q| id.starts_with(q))
+    ["pj_", "pw_", "pg_", "pc_"].iter().any(|q| id.starts_with(q))
 }
 pub fn acts() -> Vec<Id> {
     let Some(id) = g().pet else { return vec![] };
@@ -56,6 +56,9 @@ pub fn power_at(act: &str, l: i32, wild: bool) -> i32 {
     let h = g().level;
     let v = match act {
         "pj_ember" => 35 + 15 * l + 3 * h,
+        "pc_claw" => 38 + 15 * l + 3 * h,
+        "pc_shade" => 8 + 2 * l,
+        "pc_lives" => 40 + 20 * l + 4 * h,
         "pw_bite" | "pg_dive" => 42 + 16 * l + 3 * h,
         "pj_rain" => 14 + 8 * l + 2 * h,
         "pj_blind" | "pw_howl" => 12 + 2 * l,
@@ -255,7 +258,7 @@ pub fn nest(q: (f32, f32)) -> Gd<Node3D> {
         n.add_child(&m);
     }
     for (i, id) in db().c.pets.keys().enumerate() {
-        let a = TAU * i as f32 / 3.0 + 0.4;
+        let a = TAU * i as f32 / db().c.pets.len() as f32 + 0.4;
         let mut f = art::figure(&unit_id(id), 0);
         let s = f.get_scale();
         f.set_scale(s * 0.36);

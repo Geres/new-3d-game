@@ -8,6 +8,7 @@
 | Анімації: Universal Animation Library 1 і 2 | Quaternius | github.com/kirbycope/godot-npc-village |
 | Природа: Stylized Nature MegaKit | Quaternius | github.com/series-ai/jam-ready-assets |
 | Речі: Fantasy Props MegaKit | Quaternius | github.com/series-ai/jam-ready-assets |
+| Кіт Кеп: модель, хутро й рухи | власна робота проєкту | art/cat.py |
 | Вовк, лис, пес і тур: Ultimate Animated Animals | Quaternius | github.com/series-ai/jam-ready-assets |
 | Жаби: Ultimate Monsters | Quaternius | github.com/mlflabs/brain |
 | Павуки, змії, оси: Easy Enemy Pack | Quaternius | github.com/trebeljahr/quaternius-showcase |

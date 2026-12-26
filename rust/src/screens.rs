@@ -4,8 +4,8 @@ use crate::g::{self, RES, SLOTS, Squad, cfg, cfg_mut, changed, g, gm, toast};
 use crate::rt::Chan;
 use crate::ui::*;
 use crate::util::*;
-use crate::views::{HeroView, UnitView};
-use crate::{faces, game, player, snd, tree, world};
+use crate::views::{HeroView, HireCard, UnitView};
+use crate::{game, player, snd, tree, world};
 use godot::builtin::Side;
 use godot::classes::box_container::AlignmentMode;
 use godot::classes::control::{FocusMode, GrowDirection, LayoutPreset, LayoutPresetMode, SizeFlags};
@@ -142,9 +142,14 @@ fn have(id: &str) -> i32 {
 }
 /// Кнопка-рядок із власним умістом.
 pub(crate) fn row_button(w: f32, h: f32, margin: i32) -> (Gd<Button>, Gd<HBoxContainer>) {
+    let r = still_button(w, h, margin);
+    lively(&r.0);
+    r
+}
+/// Те саме, але миша лише проходить повз: обирає тільки натиск.
+fn still_button(w: f32, h: f32, margin: i32) -> (Gd<Button>, Gd<HBoxContainer>) {
     let mut b = Button::new_alloc();
     min_size(&b, w, h);
-    lively(&b);
     let q = hb(10);
     b.add_child(&q);
     dock(&q, LayoutPreset::FULL_RECT, margin);
@@ -217,94 +222,195 @@ pub(crate) fn send<T: Copy + 'static>(b: &Gd<Button>, sig: &str, ch: &Chan<T>, v
 // ---------- вербування ----------
 #[derive(Clone, Copy)]
 enum Hire {
+    /// Загін, якого наймають.
     Look(Id),
-    One(Option<Id>),
-    All,
+    /// Свій загін для порівняння.
+    Mine(usize),
+    /// Свій загін у резерв, щоб звільнити місце.
+    Send(usize),
+    Take(Option<Id>, i32),
     Done,
 }
+/// Вікно найму: ліворуч своє військо, праворуч новобранці, посередині дві картки поруч.
 pub async fn recruit(who: &str, ids: &'static [Id]) {
     crate::teach::first("hire").await;
     crate::teach::first("lead").await;
-    let mut w = Win::open(0.45);
-    let mut v = w.center(1200.0);
+    let mut w = Win::open(0.55);
+    let mut v = w.center(1236.0);
+    v.add_theme_constant_override("separation", 10);
     let ch: Chan<Hire> = Chan::new();
     let mut top = hb(10);
     v.add_child(&top);
-    top.add_child(&title(who, 34, GOLD));
+    top.add_child(&title(who, 32, GOLD));
     let mut info = right("", 21, GOLD);
     top.add_child(&info);
-    let mut h = hb(16);
+    let mut h = hb(12);
     v.add_child(&h);
-    let mut rows = vb(5);
-    expand(&rows);
-    scroll(&mut h, 560.0, 500.0).add_child(&rows);
-    let mut side = vb(10);
-    h.add_child(&side);
-    let mut view = UnitView::new(430.0);
-    side.add_child(&view.node);
+    // своє військо
+    let mut mine = vb(6);
+    h.add_child(&mine);
+    mine.add_child(&strong("Військо", 20, GOLD));
+    let mut slots = grid(2, 5, 5);
+    mine.add_child(&slots);
+    let mut res = label("", 17, DIM);
+    mine.add_child(&res);
+    // дві картки
+    let mut old = HireCard::new(EDGE);
+    let mut new = HireCard::new(GOLD);
+    for (t, c) in [("Твій загін", &old), ("Новобранці", &new)] {
+        let mut q = vb(6);
+        h.add_child(&q);
+        q.add_child(&strong(t, 20, GOLD));
+        q.add_child(&c.node);
+    }
+    // кого наймають
+    let mut shop = vb(6);
+    h.add_child(&shop);
+    shop.add_child(&strong("Наймають", 20, GOLD));
+    let mut goods = grid(4, 5, 5);
+    scroll(&mut shop, 322.0, 530.0).add_child(&goods);
+    // клацання мишею по іншому загону лише обирає його, по обраному наймає
+    let fresh: Rc<Cell<bool>> = Rc::default();
     let mut upd = vec![];
     for id in ids {
-        let (b, mut q) = row_button(536.0, 52.0, 5);
-        rows.add_child(&b);
-        q.add_child(&pic(id, 44.0));
-        let nm = title(&unit(id).name, 22, TEXT);
-        expand(&nm);
-        q.add_child(&nm);
-        let pr = label("", 18, DIM);
-        q.add_child(&pr);
-        send(&b, "focus_entered", &ch, Hire::Look(*id));
-        send(&b, "pressed", &ch, Hire::One(Some(*id)));
-        upd.push((*id, nm, pr));
+        let mut b = Button::new_alloc();
+        min_size(&b, 75.0, 98.0);
+        let mut q = vb(0);
+        b.add_child(&q);
+        dock(&q, LayoutPreset::FULL_RECT, 4);
+        pass(&q);
+        let mut p = pic(id, 62.0);
+        shrink(&p, true);
+        q.add_child(&p);
+        let mut n = strong("", 17, Color::WHITE);
+        outline(&mut n, 6);
+        p.add_child(&n);
+        n.set_anchors_and_offsets_preset(LayoutPreset::BOTTOM_RIGHT);
+        n.set_h_grow_direction(GrowDirection::BEGIN);
+        n.set_v_grow_direction(GrowDirection::BEGIN);
+        let mut c = label("", 16, GOLD);
+        center(&mut c);
+        q.add_child(&c);
+        let (cc, f, i) = (ch.clone(), fresh.clone(), *id);
+        now_on(&b, "focus_entered", move || {
+            f.set(Input::singleton().is_mouse_button_pressed(godot::global::MouseButton::LEFT));
+            snd::play("move", 0.25);
+            cc.send(Hire::Look(i));
+        });
+        let (cc, f) = (ch.clone(), fresh.clone());
+        on(&b, "pressed", move || {
+            if !f.replace(false) {
+                cc.send(Hire::Take(Some(i), 1));
+            }
+        });
+        goods.add_child(&b);
+        upd.push((*id, b, p, n, c));
     }
-    let mut bb = hb(10);
-    side.add_child(&bb);
-    for (t, e, wd) in [("Найняти 1", Hire::One(None), 170.0), ("Найняти всіх", Hire::All, 190.0)] {
-        let c = ch.clone();
-        let mut b = button(t, wd, move || c.send(e));
-        b.set_focus_mode(FocusMode::NONE);
-        bb.add_child(&b);
-    }
-    let mut f = hb(24);
+    let mut f = hb(12);
     v.add_child(&f);
-    f.add_child(&hint("ui_accept", "Найняти одного", 19).0);
-    f.add_child(&hint("army", "Найняти всіх", 19).0);
+    let mut price = wrap("", 320.0, 19, TEXT);
+    f.add_child(&price);
     f.add_child(&spacer());
+    let mut take: Vec<(Gd<Button>, i32)> = vec![];
+    for (k, t, n, wd) in [("ui_accept", "Найняти 1", 1, 140.0), ("b_wait", "Найняти 5", 5, 140.0), ("army", "Найняти всіх", 99, 170.0)] {
+        f.add_child(&hint(k, "", 19).0);
+        let c = ch.clone();
+        let mut b = button(t, wd, move || c.send(Hire::Take(None, n)));
+        b.set_focus_mode(FocusMode::NONE);
+        f.add_child(&b);
+        take.push((b, n));
+    }
     let c = ch.clone();
-    f.add_child(&button("Готово", 180.0, move || c.send(Hire::Done)));
+    let mut done = button("Готово", 130.0, move || c.send(Hire::Done));
+    done.set_focus_mode(FocusMode::NONE);
+    f.add_child(&done);
     let c = ch.clone();
-    w.alt(move || c.send(Hire::All));
+    w.alt(move || c.send(Hire::Take(None, 99)));
+    let c = ch.clone();
+    w.key("b_wait", move || c.send(Hire::Take(None, 5)));
     let mut sel = ids[0];
-    focus(&rows);
+    let mut mate: Option<usize> = None;
+    let mut rebuild = true;
     loop {
-        {
-            let s = g();
-            info.set_text(&format!("Золото {}     Лідерство {} на кожен загін     Загонів {}/{SLOTS}     Резерв {}/{RES}", s.gold, g::stat("lead"), s.army.len(), s.reserve.len()));
+        if std::mem::take(&mut rebuild) {
+            clear_kids(&slots);
+            let l = g().army.clone();
+            for i in 0..SLOTS {
+                let mut b = slot(l.get(i).copied(), false, 72.0);
+                if i < l.len() {
+                    send(&b, "focus_entered", &ch, Hire::Mine(i));
+                    send(&b, "pressed", &ch, Hire::Send(i));
+                } else {
+                    b.set_focus_mode(FocusMode::NONE);
+                }
+                slots.add_child(&b);
+            }
+            upd.iter_mut().find(|q| q.0 == sel).unwrap().1.grab_focus();
+            res.set_text(&format!("Резерв {}/{RES}", g().reserve.len()));
         }
-        for (id, nm, pr) in &mut upd {
-            let c = g::cap(id);
-            let u = unit(id);
-            let stock = g().stock.get(id).copied().unwrap_or(0);
-            pr.set_text(&if c < 1 { format!("замало лідерства (треба {})", u.lead) } else { format!("{} зол.   є {stock}   у тебе {}   до {c} в загоні", g::cost(id), have(id)) });
-            nm.set_modulate(rgba(1.0, 1.0, 1.0, if g::can_hire(id) > 0 { 1.0 } else { 0.5 }));
+        // свій загін для порівняння: обраний, інакше такий самий вид, інакше перший
+        let army = g().army.clone();
+        let own = mate.filter(|i| *i < army.len()).or_else(|| army.iter().position(|a| a.0 == sel)).or(if army.is_empty() { None } else { Some(0) });
+        info.set_text(&format!("Золото {}     Лідерство {} на кожен загін     Загонів {}/{SLOTS}", g().gold, g::stat("lead"), army.len()));
+        for (id, b, p, n, c) in &mut upd {
+            let ok = g::can_hire(id) > 0;
+            n.set_text(&g().stock.get(id).copied().unwrap_or(0).to_string());
+            c.set_text(&format!("{} зол.", g::cost(id)));
+            p.set_modulate(if ok { Color::WHITE } else { rgba(0.55, 0.5, 0.5, 0.8) });
+            c.set_modulate(if ok { Color::WHITE } else { rgb(1.0, 0.45, 0.4) });
+            b.add_theme_stylebox_override("normal", &if *id == sel { style(rgb(0.35, 0.25, 0.1), GOLD, 3, 6, 4.0) } else { style(rgba(0.12, 0.1, 0.09, 0.95), EDGE, 1, 6, 4.0) });
         }
-        view.show(sel, have(&sel), false);
-        let n = match ch.recv().await {
+        let stock = g().stock.get(&sel).copied().unwrap_or(0);
+        let with = own.map(|i| (army[i].0, army[i].2, army[i].3));
+        new.show((sel, 0, 0), &format!("у тебе {}", have(&sel)), with);
+        match with {
+            Some(q) => old.show(q, &format!("воїнів {} із {}", army[own.unwrap()].1, g::cap(&q.0)), None),
+            None => old.empty("У тебе ще немає жодного загону. Найми перший."),
+        }
+        let can = g::can_hire(&sel);
+        price.set_text(&if g::cap(&sel) < 1 {
+            format!("Замало лідерства: на одного треба {}", unit(&sel).lead)
+        } else if stock < 1 {
+            "Тут їх більше немає. Нові прийдуть згодом".into()
+        } else if g().gold < g::cost(&sel) {
+            format!("Бракує золота: один коштує {}", g::cost(&sel))
+        } else if can < 1 {
+            "Немає місця ні у війську, ні в резерві".into()
+        } else {
+            format!("Один: {} зол.    Усі {can}: {} зол.", g::cost(&sel), g::cost(&sel) * can)
+        });
+        for (b, n) in &mut take {
+            b.set_disabled(can < if *n == 99 { 1 } else { *n });
+        }
+        match ch.recv().await {
             Hire::Look(id) => {
                 sel = id;
-                continue;
+                mate = mate.filter(|_| !army.iter().any(|a| a.0 == id));
             }
-            Hire::One(id) => {
+            Hire::Mine(i) => mate = Some(i),
+            Hire::Send(i) => {
+                let ok = army.len() > 1 && g::to_reserve(i as i32);
+                snd::play(if ok { "cloth" } else { "error" }, 0.6);
+                if ok {
+                    toast("Загін пішов у резерв");
+                    mate = None;
+                    rebuild = true;
+                }
+            }
+            Hire::Take(id, n) => {
                 sel = id.unwrap_or(sel);
-                1
+                let can = g::can_hire(&sel);
+                let n = if n == 99 { can } else { n };
+                if n < 1 || can < n {
+                    snd::play("error", 0.5);
+                    continue;
+                }
+                hire(sel, n);
+                mate = None;
+                rebuild = true;
             }
-            Hire::All => g::can_hire(&sel),
             Hire::Done => break,
-        };
-        if n < 1 || g::can_hire(&sel) < n {
-            snd::play("error", 0.5);
-            continue;
         }
-        hire(sel, n);
     }
     w.close();
 }
@@ -1568,10 +1674,14 @@ enum Pick {
 pub async fn choose() -> bool {
     let mut again = false;
     while choose_hero(again).await {
-        if first_army().await {
+        again = true;
+        let q = {
+            let s = g();
+            format!("{}. Клас: {}. Складність: {}. Далі обираєш три перші загони.", g::hero_name(), db().m.classes[&s.class].name.to_lowercase(), db::HARD[s.diff as usize].0.to_lowercase())
+        };
+        if talk("Усе вирішено?", &q, &["Так, до війська", "Назад"]).await == 0 && first_army().await {
             return true;
         }
-        again = true;
     }
     false
 }
@@ -1693,7 +1803,7 @@ async fn choose_hero(again: bool) -> bool {
     h.add_child(&l);
     let mut hb_: Vec<(Id, Gd<Button>)> = vec![];
     for (id, d) in &db().m.heroes {
-        let (b, mut q) = row_button(300.0, 84.0, 10);
+        let (b, mut q) = still_button(300.0, 84.0, 10);
         q.add_child(&icon(&db().m.acts[&d.act].icon, 48.0, d.hair_col.lightened(0.35)));
         let mut t = vb(-2);
         t.set_alignment(AlignmentMode::CENTER);
@@ -1705,7 +1815,7 @@ async fn choose_hero(again: bool) -> bool {
         t.add_child(&n);
         t.add_child(&label(&d.title, 17, DIM));
         send(&b, "focus_entered", &ch, Pick::Hero(*id));
-        send(&b, "pressed", &ch, Pick::Go);
+        now_on(&b, "focus_entered", || snd::play("move", 0.25));
         l.add_child(&b);
         hb_.push((*id, b));
     }
@@ -1719,9 +1829,8 @@ async fn choose_hero(again: bool) -> bool {
         let i = icon(&d.icon, 0.0, TEXT);
         b.add_child(&i);
         dock(&i, LayoutPreset::FULL_RECT, 8);
-        lively(&b);
+        now_on(&b, "focus_entered", || snd::play("move", 0.25));
         send(&b, "focus_entered", &ch, Pick::Class(*id));
-        send(&b, "pressed", &ch, Pick::Class(*id));
         cr.add_child(&b);
         b.set_name(id.s());
         cb.push((*id, b));
@@ -1737,14 +1846,14 @@ async fn choose_hero(again: bool) -> bool {
         db_.push(b);
     }
     let mut diff = if again { g().diff } else { 1 };
-    let mut view = HeroView::new(330.0, 500.0);
+    let mut view = HeroView::new(330.0, 560.0);
     h.add_child(&view.node);
     let mut info = vb(8);
-    min_size(&info, 490.0, 500.0);
+    min_size(&info, 490.0, 560.0);
     h.add_child(&info);
     let mut f = hb(20);
     v.add_child(&f);
-    f.add_child(&hint("ui_accept", "Обрати цю героїню", 19).0);
+    f.add_child(&hint("army", "Далі", 19).0);
     f.add_child(&hint("b_def", "", 19).0);
     f.add_child(&hint("b_abil", "Змінити клас", 19).0);
     f.add_child(&spacer());
@@ -1752,6 +1861,8 @@ async fn choose_hero(again: bool) -> bool {
     f.add_child(&button("Далі: військо", 220.0, move || c.send(Pick::Go)));
     let c = ch.clone();
     f.add_child(&button("Назад", 150.0, move || c.send(Pick::Back)));
+    let c = ch.clone();
+    w.alt(move || c.send(Pick::Go));
     let turn: Rc<Cell<usize>> = Rc::new(Cell::new(0));
     let ids: Vec<Id> = db().m.classes.keys().copied().collect();
     for (k, d) in [("b_def", db().m.classes.len() - 1), ("b_abil", 1)] {
@@ -1787,7 +1898,7 @@ async fn choose_hero(again: bool) -> bool {
         info.add_child(&title(&g::hero_name(), 32, GOLD));
         info.add_child(&strong(&d.title, 20, DIM));
         info.add_child(&wrap(&d.bio, 490.0, 21, TEXT));
-        info.add_child(&strong(&format!("Перевага: {}", d.perk), 20, TEXT));
+        info.add_child(&wrap(&format!("Перевага: {}", d.perk), 490.0, 20, TEXT));
         let mut q = hb(10);
         info.add_child(&q);
         q.add_child(&icon(&a.icon, 40.0, GOLD));
@@ -1807,10 +1918,8 @@ async fn choose_hero(again: bool) -> bool {
         info.add_child(&r);
         for s in &g().army {
             let mut p = vb(0);
-            if faces::get(&s.0).is_some() {
-                p.add_child(&card(&s.0, s.1, 60.0, false));
-            }
-            let mut n = wrap(&format!("{} {}", unit(&s.0).name, s.1), 104.0, 17, DIM);
+            p.add_child(&card(&s.0, s.1, 60.0, false));
+            let mut n = wrap(&unit(&s.0).name, 91.0, 16, DIM);
             center(&mut n);
             p.add_child(&n);
             r.add_child(&p);
@@ -2557,7 +2666,7 @@ pub async fn pets() -> bool {
     let done = button("Закрити", 160.0, move || c.send(PetEv::Done));
     f.add_child(&done);
     if g().pet.is_none() {
-        info.add_child(&wrap("Поки що ти сама. Десь край дороги стоїть перекинутий кошик із трьома малятами: його позначено на компасі знаком питання. Обереш одного, і він ростиме разом із тобою.", 580.0, 22, TEXT));
+        info.add_child(&wrap("Поки що ти сама. Десь край дороги стоїть перекинутий кошик із чотирма малятами: його позначено на компасі знаком питання. Обереш одного, і він ростиме разом із тобою.", 580.0, 22, TEXT));
         focus(&f);
         ch.recv().await;
         w.close();

@@ -13,7 +13,44 @@ thread_local!(static T: RefCell<HashMap<Id, Gd<Texture2D>>> = RefCell::new(HashM
 pub fn get(id: &str) -> Option<Gd<Texture2D>> {
     T.with(|t| t.borrow().get(id).cloned())
 }
+thread_local! {
+    static WANT: RefCell<Vec<(Id, Gd<TextureRect>)>> = const { RefCell::new(Vec::new()) };
+    static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+fn next_want() -> Option<(Id, Gd<TextureRect>)> {
+    WANT.with(|w| {
+        let mut w = w.borrow_mut();
+        if w.is_empty() { None } else { Some(w.remove(0)) }
+    })
+}
+/// Портрета ще немає (наприклад, у меню до початку гри): зняти його й поставити в рамку, щойно буде готовий.
+pub fn want(id: &str, at: &Gd<TextureRect>) {
+    if headless() || id == "hero" || !db().u.units.contains_key(id) {
+        return;
+    }
+    WANT.with(|w| w.borrow_mut().push((Id::new(id), at.clone())));
+    if BUSY.replace(true) {
+        return;
+    }
+    rt::spawn(async {
+        while let Some((id, mut at)) = next_want() {
+            if !at.is_instance_valid() {
+                continue;
+            }
+            if get(&id).is_none() {
+                make(crate::game::host().upcast(), Some(&id)).await;
+            }
+            if let Some(t) = get(&id)
+                && at.is_instance_valid()
+            {
+                at.set_texture(&t);
+            }
+        }
+        BUSY.set(false);
+    });
+}
 pub fn drop_all() {
+    WANT.with(|w| w.borrow_mut().clear());
     T.with(|t| t.borrow_mut().clear());
 }
 
@@ -64,7 +101,7 @@ fn sweep(keep: &[String]) {
 
 /// Знімає портрети всіх загонів або лише один (`only`).
 pub async fn make(mut host: Gd<Node>, only: Option<&str>) {
-    if headless() || (only.is_none() && T.with(|t| !t.borrow().is_empty())) {
+    if headless() {
         return;
     }
     let mut vp = SubViewport::new_alloc();
@@ -86,6 +123,9 @@ pub async fn make(mut host: Gd<Node>, only: Option<&str>) {
         let file = shelf(&id, d);
         if !hero {
             kept.push(file.clone());
+            if get(&id).is_some() {
+                continue;
+            }
             let ready = std::path::Path::new(&file).exists().then(|| Image::load_from_file(&file)).flatten().and_then(|i| ImageTexture::create_from_image(&i));
             if let Some(t) = ready {
                 T.with(|x| x.borrow_mut().insert(id, t.upcast()));

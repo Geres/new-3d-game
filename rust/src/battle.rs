@@ -781,7 +781,7 @@ impl Battle {
             return 0.0;
         };
         let d = z - home;
-        let at = z - v3(d.x, 0.0, d.z).normalized_or_zero() * 1.0 + v3(0.0, if id == "pup" { 0.0 } else { 0.9 }, 0.0);
+        let at = z - v3(d.x, 0.0, d.z).normalized_or_zero() * 1.0 + v3(0.0, if pet::def(&id).lift > 0.0 || id == "chick" { 0.9 } else { 0.0 }, 0.0);
         let t = 0.25 + d.length() * 0.035;
         let (mut m, k) = (n.clone(), self.fast);
         let face = m.get_rotation();
@@ -1239,7 +1239,7 @@ impl Battle {
             "falcon" => 1.0 + g::skp("u1"),
             "knife" => g::skp("h_knife"),
             "m_taras" | "m_iskra" => return Some(g::mate_power()),
-            "pj_ember" | "pw_bite" | "pg_dive" => return Some(pet::power(id)),
+            "pj_ember" | "pw_bite" | "pg_dive" | "pc_claw" => return Some(pet::power(id)),
             _ => return None,
         };
         Some((mid * k) as i32)
@@ -2358,7 +2358,7 @@ async fn use_abil(s: usize, t: usize) {
                 }
             }
         }
-        id @ ("pj_ember" | "pw_bite" | "pg_dive") => {
+        id @ ("pj_ember" | "pw_bite" | "pg_dive" | "pc_claw") => {
             snd::pitched("cloth", 0.7, 1.3);
             let far = bm().pup_act(Some(t));
             wait(far).await;
@@ -2368,7 +2368,7 @@ async fn use_abil(s: usize, t: usize) {
             let c = x.stacks[t].pos() + v3(0.0, 0.8, 0.0);
             let col = match id {
                 "pj_ember" => rgb(1.0, 0.55, 0.15),
-                "pw_bite" => rgb(0.9, 0.3, 0.25),
+                "pw_bite" | "pc_claw" => rgb(0.9, 0.3, 0.25),
                 _ => rgb(0.7, 0.66, 0.6),
             };
             x.burst(c, col, 34, 0.15, 4.0, 0.8);
@@ -2379,19 +2379,22 @@ async fn use_abil(s: usize, t: usize) {
                 match id {
                     "pj_ember" => e.poison = (e.poison.0.max(hit / 4), e.poison.1.max(2)),
                     "pw_bite" => e.slow = true,
+                    "pc_claw" => (e.retal, e.extra) = (false, 0),
                     _ => e.weak = e.weak.max(25),
                 }
-                x.pop(t, match id { "pj_ember" => "Палає", "pw_bite" => "Сповільнено", _ => "Ослаблено" }, col);
+                x.pop(t, match id { "pj_ember" => "Палає", "pw_bite" => "Сповільнено", "pc_claw" => "Без відповіді", _ => "Ослаблено" }, col);
             }
             drop(x);
             wait(0.4).await;
         }
-        id @ ("pj_blind" | "pj_rain" | "pw_howl" | "pw_pack" | "pg_wing" | "pg_roost") => {
+        id @ ("pj_blind" | "pj_rain" | "pw_howl" | "pw_pack" | "pg_wing" | "pg_roost" | "pc_shade" | "pc_lives") => {
             let k = pet::power(id);
             match id {
                 "pj_blind" => snd::play("magic", 0.7),
                 "pj_rain" => snd::play("fire", 0.9),
                 "pw_howl" | "pw_pack" => snd::pitched("horn", 0.6, 2.2),
+                "pc_shade" => snd::pitched("cloth", 0.8, 1.4),
+                "pc_lives" => snd::play("magic", 0.8),
                 _ => snd::play("wood", 0.8),
             }
             bm().pup_act(None);
@@ -2412,6 +2415,17 @@ async fn use_abil(s: usize, t: usize) {
                     x.stacks[q].rage = x.stacks[q].rage.max(k);
                     x.pop(q, &format!("Шкода +{k}%"), rgb(1.0, 0.7, 0.4));
                 },
+                "pc_shade" => for q in x.alive(side) {
+                    let e = &mut x.stacks[q];
+                    e.slip = true;
+                    e.rage = e.rage.max(k);
+                    x.pop(q, &format!("Вислизає, шкода +{k}%"), rgb(0.8, 1.0, 0.7));
+                },
+                "pc_lives" => {
+                    let c = x.stacks[t].pos() + v3(0.0, 0.9, 0.0);
+                    x.burst(c, rgb(0.7, 1.0, 0.6), 34, 0.12, 2.8, 1.1);
+                    x.restore(t, k);
+                }
                 "pw_pack" => {
                     let spot = (0..x.cells.len() as i32).filter(|c| x.vacant(*c)).min_by_key(|c| dist(*c, cell));
                     if let Some(c) = spot {
@@ -3268,10 +3282,11 @@ async fn think(c: usize) {
             g::acts().into_iter().filter(|a| act_wait(&x, a) == 0).find_map(|a| match a.s() {
                 "falcon" => foe(99).map(|q| (a, q)),
                 "knife" => foe(5).map(|q| (a, q)),
-                "m_taras" | "m_iskra" | "pj_ember" | "pw_bite" | "pg_dive" => foe(99).map(|q| (a, q)),
+                "m_taras" | "m_iskra" | "pj_ember" | "pw_bite" | "pg_dive" | "pc_claw" => foe(99).map(|q| (a, q)),
                 "pj_rain" | "pw_pack" => Some((a, c)),
-                "pj_blind" | "pw_howl" if x.round > 1 => Some((a, c)),
+                "pj_blind" | "pw_howl" | "pc_shade" if x.round > 1 => Some((a, c)),
                 "pg_roost" if x.alive(0).into_iter().any(|q| x.stacks[q].total() * 4 < x.stacks[q].full() * 3) => Some((a, c)),
+                "pc_lives" => x.alive(0).into_iter().filter(|q| *q != c && x.stacks[*q].total() * 5 < x.stacks[*q].full() * 3).max_by_key(|q| x.stacks[*q].full() - x.stacks[*q].total()).map(|q| (a, q)),
                 "pg_wing" if x.round > 1 => x.alive(0).into_iter().filter(|q| *q != c).max_by_key(|q| x.stacks[*q].total()).map(|q| (a, q)),
                 "m_hnat" => Some((a, c)),
                 "c_scout" => foe(99).map(|q| (a, q)),

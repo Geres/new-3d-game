@@ -71,6 +71,17 @@ pub async fn run() {
             return;
         }
     }
+    if has("catlook") {
+        catlook().await;
+        tree().quit();
+        return;
+    }
+    if has("start") {
+        start_windows().await;
+        tree().quit();
+        godot_print!("CHECK DONE");
+        return;
+    }
     gs::new_game();
     if has("loads") {
         // знімок картини завантаження
@@ -196,6 +207,9 @@ pub async fn run() {
     }
     if has("tips") {
         tips().await;
+    }
+    if has("hire") {
+        hire_look().await;
     }
     if has("petlook") {
         petlook().await;
@@ -1291,6 +1305,9 @@ async fn aim() {
         assert!(r.rounds < 25);
     }
 }
+async fn press_go(t: &str) {
+    press(t).await;
+}
 /// Натискає кнопку, текст якої починається так.
 async fn press(t: &str) {
     for _ in 0..300 {
@@ -1385,7 +1402,7 @@ async fn petlook() {
     let q = w().uses.iter().find(|u| matches!(u.act, Act::Nest)).expect("немає гнізда").pos;
     at(q.x + 1.6, q.z + 1.2, 0.0, "nest").await;
     let ids: Vec<Id> = db().c.pets.keys().copied().collect();
-    for id in &ids {
+    for id in ids.iter().filter(|q| std::env::var("PET").is_ok_and(|p| q.s() == p) || std::env::var("PET").is_err()) {
         pt::take(*id);
         let mut l = vec![];
         for (k, n) in [1, 5, 10].into_iter().enumerate() {
@@ -1465,6 +1482,7 @@ async fn pet() {
         }
     }
     // вдача, приріст і знахідка
+    pt::take("chick".into());
     let was = gs::stat("def");
     story::pet_way().await;
     assert!(g().petways.len() == 1, "вдачу не обрано");
@@ -2073,6 +2091,132 @@ async fn night() {
     }
 }
 
+/// Вікно найму: порівняння, купівля по одному, п'ятеро, усі, загін у резерв.
+async fn hire_look() {
+    army(&[("militia", 4), ("slingers", 6)]);
+    {
+        let mut s = gm();
+        s.gold = 900;
+        s.level = 4;
+    }
+    gs::sync();
+    rt::spawn(screens::recruit("Вербувальник Богдан Кремінь", &db().u.recruits));
+    rt::sleep(1.2).await;
+    let panel = || screens::top().unwrap().get_child(0).unwrap().get_child(0).unwrap().cast::<Control>().get_size();
+    let size = panel();
+    snap("hire_a").await;
+    godot_print!("HIRE вікно {size}");
+    assert!(size.x <= 1280.0 && size.y <= 800.0);
+    let pick = |id: &str| {
+        let mut l = vec![];
+        all_buttons(&screens::top().unwrap(), &mut l);
+        let n = gs::g().army.len() + (gs::SLOTS - gs::g().army.len());
+        let k = db().u.recruits.iter().position(|q| *q == *id).unwrap();
+        l[n + k].grab_focus();
+    };
+    let count = |id: &str| g().army.iter().filter(|a| a.0 == *id).map(|a| a.1).sum::<i32>();
+    for id in &db().u.recruits {
+        pick(id);
+        rt::frames(2).await;
+        assert!(panel() == size, "{id}: вікно {} замість {size}", panel());
+    }
+    let id = db().u.recruits.iter().find(|q| gs::can_hire(q) >= 5 && count(q) == 0).copied().unwrap();
+    pick(&id);
+    rt::sleep(0.8).await;
+    snap("hire_b").await;
+    press("Найняти 1").await;
+    assert!(count(&id) == 1);
+    press("Найняти 5").await;
+    assert!(count(&id) + g().reserve.iter().map(|a| a.1).sum::<i32>() >= 6 || gs::can_hire(&id) < 5, "{}", count(&id));
+    press("Найняти всіх").await;
+    assert!(gs::can_hire(&id) == 0);
+    rt::frames(3).await;
+    snap("hire_c").await;
+    let was = (g().army.len(), g().reserve.len());
+    let mut l = vec![];
+    all_buttons(&screens::top().unwrap(), &mut l);
+    l[0].emit_signal("pressed", &[]);
+    rt::frames(3).await;
+    assert!(g().army.len() == was.0 - 1 && g().reserve.len() >= was.1, "загін не пішов у резерв");
+    press("Готово").await;
+    godot_print!("HIRE: гаразд, {:?} золото {}", g().army, g().gold);
+}
+/// Кіт у студії: рухи з чотирьох боків, поруч вовченя для порівняння.
+async fn catlook() {
+    let mut vp = SubViewport::new_alloc();
+    vp.set_size(Vector2i::new(1280, 800));
+    vp.set_use_own_world_3d(true);
+    vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
+    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    game::host().add_child(&vp);
+    let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
+    e.set_bg_color(rgb(0.42, 0.45, 0.42));
+    let mut c = Camera3D::new_alloc();
+    c.set_fov(24.0);
+    vp.add_child(&c);
+    for (k, (id, act, at, yaw, t)) in [("pet_cat", "Idle", 0.02, 35.0, -1.6f32), ("pet_cat", "Idle", 0.3, 200.0, 0.0), ("pet_pup", "Idle", 0.0, 35.0, 1.6), ("pet_cat", "Gallop", 0.2, 90.0, -1.6), ("pet_cat", "Gallop", 0.7, 90.0, 0.0), ("pet_cat", "Attack", 0.45, 60.0, 1.6)].into_iter().enumerate() {
+        let mut f = crate::art::figure(id, 0);
+        vp.add_child(&f);
+        f.set_position(v3(t, if k < 3 { 1.5 } else { 0.0 }, 0.0));
+        f.set_rotation_degrees(v3(0.0, yaw, 0.0));
+        crate::art::play(&f, act, 0.0, 1.0);
+        if let Some(mut a) = crate::art::player_of(&f) {
+            let n = a.get_current_animation_length() * at;
+            a.seek_ex(n).update(true).done();
+            a.pause();
+        }
+    }
+    for (n, p, t) in [("cat_all", v3(0.0, 1.9, 8.0), v3(0.0, 1.3, 0.0)), ("cat_face", v3(-1.0, 2.7, 2.6), v3(-1.45, 2.15, 0.2))] {
+        c.look_at_from_position(p, t);
+        rt::frames(3).await;
+        vp.get_texture().unwrap().get_image().unwrap().save_jpg(&format!("/tmp/s_{n}.jpg"));
+    }
+}
+/// Нова гра з меню, до завантаження землі: портрети видно, вікно не міняє розміру.
+async fn start_windows() {
+    game::show_menu();
+    rt::sleep(0.3).await;
+    rt::spawn(async { screens::choose().await; });
+    rt::sleep(1.0).await;
+    let panel = || screens::top().unwrap().get_child(0).unwrap().get_child(0).unwrap().cast::<Control>().get_size();
+    let press = |k: usize| {
+        let mut l = vec![];
+        all_buttons(&screens::top().unwrap(), &mut l);
+        l[k].grab_focus();
+    };
+    let size = panel();
+    godot_print!("START вікно {size}");
+    assert!(size.y <= 790.0 && size.x <= 1270.0);
+    for h in 0..4 {
+        for c in 0..5 {
+            press(h);
+            rt::frames(2).await;
+            press(4 + c);
+            rt::frames(4).await;
+            assert!(panel() == size, "героїня {h}, клас {c}: {} замість {size}", panel());
+            if c == 1 {
+                rt::sleep(1.0).await;
+                snap(&format!("start_{h}")).await;
+            }
+        }
+    }
+    press_go("Далі: військо").await;
+    rt::sleep(0.3).await;
+    snap("start_sure").await;
+    press_go("Так").await;
+    rt::sleep(1.5).await;
+    let size = panel();
+    snap("start_army").await;
+    for i in 0..10 {
+        press(i);
+        rt::frames(4).await;
+        assert!(panel().x == size.x && panel().y <= 790.0, "загін {i}: {}", panel());
+        if !crate::util::headless() {
+            assert!(crate::faces::get(&db().m.start[i].0).is_some(), "немає портрета {}", db().m.start[i].0);
+        }
+    }
+    godot_print!("START: вікна сталі");
+}
 /// Довгі підказки: порада в бою ховається натиском, а повідомлень угорі не більше чотирьох.
 async fn tips() {
     crate::teach::test(true);
