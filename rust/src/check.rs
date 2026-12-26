@@ -947,6 +947,8 @@ fn saves() {
 }
 /// Портрети на повен зріст для друкованого довідника: `/tmp/units/<загін>.png`.
 async fn cards() {
+    // пам'яті програмного малювання на всіх одразу не вистачає: можна знімати частинами
+    let num = |k: &str, d: usize| std::env::var(k).ok().and_then(|x| x.parse().ok()).unwrap_or(d);
     let _ = std::fs::create_dir_all("/tmp/units");
     // світ позаду не потрібен: без нього портрети знімаються швидко
     w().root.clone().set_visible(false);
@@ -962,7 +964,7 @@ async fn cards() {
     vp.add_child(&c);
     let only = game::auto().unwrap_or("").contains("birds");
     let new = game::auto().unwrap_or("").contains("new");
-    for (id, u) in db().u.units.iter().skip_while(|q| new && *q.0 != "brigands").filter(|q| !game::auto().unwrap_or("").contains("riders") || q.1.looks[0].mount.is_some() || *q.0 == "iron_golems").filter(|q| !only || q.1.looks[0].file.is_some()) {
+    for (id, u) in db().u.units.iter().skip_while(|q| new && *q.0 != "brigands").skip(num("FROM", 0)).take(num("COUNT", 999)).filter(|q| !game::auto().unwrap_or("").contains("riders") || q.1.looks[0].mount.is_some() || *q.0 == "iron_golems").filter(|q| !only || q.1.looks[0].file.is_some()) {
         let mut n = crate::art::figure(id, 0);
         vp.add_child(&n);
         n.set_rotation_degrees(v3(0.0, if game::auto().unwrap_or("").contains("front") { 0.0 } else { -30.0 }, 0.0));
@@ -992,6 +994,10 @@ async fn cards() {
             i.save_png(&format!("/tmp/units/{id}.png"));
         }
         n.free();
+        if std::env::var("MEM").is_ok() {
+            let m = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
+            godot_print!("mem {id} {} video {}", m.split(' ').nth(1).and_then(|x| x.parse::<usize>().ok()).unwrap_or(0) / 256, godot::classes::Performance::singleton().get_monitor(godot::classes::performance::Monitor::RENDER_VIDEO_MEM_USED) as i64 / 1048576);
+        }
     }
     vp.queue_free();
 }
