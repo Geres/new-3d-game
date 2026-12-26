@@ -92,7 +92,12 @@ fn show(id: Id) {
     let t = tip(&id);
     gm().tips.push(id);
     let mut n = panel(&style(rgba(0.07, 0.06, 0.05, 0.9), GOLD, 1, 8, 14.0));
-    pass(&n);
+    // підказка висить довго, тож дочитану можна сховати натиском
+    n.signals().gui_input().connect(|e| {
+        if e.try_cast::<InputEventMouseButton>().is_ok_and(|m| m.is_pressed()) {
+            shut();
+        }
+    });
     let mut v = vb(4);
     pass(&v);
     n.add_child(&v);
@@ -103,13 +108,24 @@ fn show(id: Id) {
     h.add_child(&title(&t.name, 23, GOLD));
     let body = wrap(&words(&t.text), 320.0, 20, TEXT);
     v.add_child(&body);
+    if battle::on_field() {
+        v.add_child(&label("Натисни на підказку, щоб сховати", 15, DIM));
+    }
     game::ui_root().add_child(&n);
     n.set_position(v2(16.0, 132.0));
     n.set_modulate(rgba(1.0, 1.0, 1.0, 0.0));
     slide(&n, "modulate:a", 1.0f32, 0.3);
     snd::play("page", 0.35);
-    let left = 5.0 + t.text.chars().count() as f32 / 15.0;
+    let left = 3.0 * (5.0 + t.text.chars().count() as f32 / 15.0);
     NOW.with(|x| *x.borrow_mut() = Some(Shown { id, node: n, body, left, pad: inp::pad(), field: battle::on_field() }));
+}
+/// Ховає поточну підказку в наступному кадрі.
+pub fn shut() {
+    NOW.with(|x| {
+        if let Some(s) = x.borrow_mut().as_mut() {
+            s.left = 0.0;
+        }
+    });
 }
 /// Щокадру: час показу, черга, зміна пристрою.
 pub fn tick(dt: f32) {

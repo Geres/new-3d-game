@@ -138,6 +138,10 @@ impl Hud {
         self.horse.0.set_visible(p().riding);
         self.horse.1.set_text(if p().mounted { "Спішитися" } else { "Осідлати коня" });
     }
+    /// Скільки повідомлень зараз угорі.
+    pub fn toasts(&self) -> i32 {
+        self.toasts.get_child_count()
+    }
     fn toast(&mut self, t: &str) {
         let mut b = panel(&style(rgba(0.06, 0.05, 0.05, 0.8), rgba(0.7, 0.5, 0.25, 0.8), 1, 6, 10.0));
         pass(&b);
@@ -145,14 +149,22 @@ impl Hud {
         shrink(&b, true);
         b.set_modulate(rgba(1.0, 1.0, 1.0, 0.0));
         self.toasts.add_child(&b);
+        // повідомлення висять довго: більше чотирьох разом закривали б огляд
+        while self.toasts.get_child_count() > 4 {
+            let Some(old) = self.toasts.get_child(0) else { break };
+            self.toasts.remove_child(&old);
+            kill(Some(old));
+        }
         slide(&b, "modulate:a", 1.0f32, 0.25);
         rt::spawn(async move {
-            rt::sleep(3.8).await;
+            rt::sleep(11.4).await;
             if b.is_instance_valid() {
                 slide(&b, "modulate:a", 0.0f32, 0.6);
             }
             rt::sleep(0.7).await;
-            kill(Some(b));
+            if b.is_instance_valid() {
+                kill(Some(b));
+            }
         });
     }
 }

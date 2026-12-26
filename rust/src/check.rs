@@ -194,6 +194,9 @@ pub async fn run() {
     if has("altars") || has("altlook") {
         altars(has("altlook")).await;
     }
+    if has("tips") {
+        tips().await;
+    }
     if has("petlook") {
         petlook().await;
     }
@@ -2070,6 +2073,33 @@ async fn night() {
     }
 }
 
+/// Довгі підказки: порада в бою ховається натиском, а повідомлень угорі не більше чотирьох.
+async fn tips() {
+    crate::teach::test(true);
+    battle::start("farm".into(), None, 1.0, false);
+    rt::until(|| b().player_turn).await;
+    let tip = || game::ui_root().get_children().iter_shared().filter_map(|c| c.try_cast::<PanelContainer>().ok()).find(|c| c.get_position() == v2(16.0, 132.0));
+    rt::until(|| tip().is_some()).await;
+    rt::sleep(0.5).await;
+    snap("tip_battle").await;
+    // натиск ховає підказку
+    let old = tip().expect("підказки немає");
+    let mut m = InputEventMouseButton::new_gd();
+    m.set_button_index(godot::global::MouseButton::LEFT);
+    m.set_pressed(true);
+    old.clone().emit_signal("gui_input", &[m.to_variant()]);
+    rt::frames(3).await;
+    assert!(!old.is_instance_valid(), "підказка не сховалася");
+    for i in 0..8 {
+        gs::toast(format!("повідомлення {i}"));
+    }
+    rt::sleep(9.0).await;
+    assert!(game::toasts() == 4, "повідомлень {}", game::toasts());
+    snap("toasts").await;
+    rt::sleep(4.5).await;
+    assert!(game::toasts() == 0, "повідомлення не зникли");
+    crate::teach::test(false);
+}
 /// 1.7: літопис, підказки, режими екрана, знахарки на відстані.
 async fn deeds() {
     use crate::{annals, deeds as dd, teach};

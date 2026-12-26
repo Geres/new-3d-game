@@ -740,3 +740,7 @@ use godot::builtin::Side;
 pub fn lock(on: bool) {
     LOCK.set(on);
 }
+/// Скільки повідомлень зараз угорі.
+pub fn toasts() -> i32 {
+    HUD.with(|h| h.borrow().as_ref().map_or(0, |h| h.toasts()))
+}
