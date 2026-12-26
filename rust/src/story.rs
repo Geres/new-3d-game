@@ -175,22 +175,52 @@ pub async fn interact(u: Use) {
 fn lucky(n: i32) -> i32 {
     (n as f32 * (1.0 + g::skp("d_find"))).round() as i32
 }
+/// Наскільки щедра земля: далі небезпечніше, але й знахідки більші.
+fn bounty() -> (f32, i32) {
+    use crate::terrain::Land;
+    match w().land {
+        Land::Home => (1.0, 1),
+        Land::City => (1.9, 2),
+        Land::Snow => (3.0, 2),
+        Land::Crypt => (3.0, 3),
+        Land::Bog => (4.4, 3),
+        _ => (6.0, 4),
+    }
+}
+/// Підбирає торбу або прапорець. `by` — ім'я помічника, якщо підняв він.
+pub fn grab(k: usize, by: Option<&str>) {
+    let def = w().def;
+    let Some(kind) = def.finds.get(k).map(|f| f.kind) else { return };
+    wm().take_find(k);
+    let (gold, lead) = bounty();
+    // торба повертається за добу, прапорець за дві
+    let back = g::now() + if kind == "sack" { 1.0 } else { 2.0 };
+    gm().regrow.insert(Id::new(&format!("{}{k}", def.pref)), back);
+    let who = by.map_or("Знайдено".to_string(), |n| format!("{n} приносить"));
+    if kind == "sack" {
+        let n = lucky(((22 + (k as i32 * 7) % 9) as f32 * gold) as i32);
+        gm().gold += n;
+        snd::play("coins", 0.8);
+        toast(format!("{who}: {n} золота"));
+    } else {
+        gm().lead += lead;
+        g::sync();
+        snd::play("cloth", 0.8);
+        let all = g::stat("lead");
+        toast(format!("{who}: прапорець, лідерство +{lead} (тепер {all})"));
+    }
+    changed();
+}
 async fn find(k: usize, kind: Id) {
+    if crate::world::loot(&kind) {
+        grab(k, None);
+        save_soft();
+        return;
+    }
     wm().take_find(k);
     let key = format!("{}{k}", w().def.pref);
     gm().found.push(Id::new(&key));
     match kind.s() {
-        "sack" => {
-            let n = lucky(12 + (k as i32 * 7) % 19);
-            gm().gold += n;
-            snd::play("coins", 0.8);
-            toast(format!("Знайдено: {n} золота"));
-        }
-        "herb" => {
-            gm().herbs += 1;
-            snd::play("cloth", 0.7);
-            toast(format!("Цілющі трави: +3 мани в наступному бою (є {})", g().herbs));
-        }
         "note" => {
             snd::play("page", 1.0);
             let t = &db().notes[g().notes.len() % db().notes.len()];

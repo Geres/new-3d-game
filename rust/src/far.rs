@@ -129,7 +129,7 @@ impl World {
         }
     }
     /// Чи вільне місце від доріг, води, майданчиків і речей.
-    fn far_free(&self, x: f32, z: f32, road: f32) -> bool {
+    pub fn far_free(&self, x: f32, z: f32, road: f32) -> bool {
         let h = y(x, z);
         self.t.road(x, z) > road && (self.land == Land::City || self.t.river(x, z) > 10.5 || (self.land == Land::Bog && h > 0.2)) && self.t.normal(x, z).y > 0.74 && self.def.flats.iter().all(|f| (x - f[0]).abs() > f[2] || (z - f[1]).abs() > f[2] || dist2(x, z, f[0], f[1]) > f[2] + 1.0) && self.quiet(x, z) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) > 3.5) && self.def.stones.iter().all(|b| dist2(x, z, b.x, b.z) > 4.0) && self.def.finds.iter().all(|b| dist2(x, z, b.x, b.z) > 1.6)
     }
@@ -422,6 +422,7 @@ impl World {
     }
     /// Повертає несюжетних ворогів, коли минув їхній час.
     pub fn revive(&mut self, p: Vector3) {
+        self.lay(Some(p));
         let now = g::now();
         for (id, s) in self.sites.iter_mut().filter(|(id, s)| !s.live && db().battles[*id].again) {
             if g().felled.get(id).is_none_or(|t| now >= *t) && dist2(s.pos.x, s.pos.z, p.x, p.z) > 60.0 {

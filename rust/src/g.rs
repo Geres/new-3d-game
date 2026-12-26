@@ -119,6 +119,8 @@ pub struct State {
     /// Поранені: загін, скільки, досвід, гілка й коли стануть у стрій.
     pub hurt: Vec<(Id, i32, i32, i32, f32)>,
     pub nights: Map<i32>,
+    /// Коли знову з'являться підібрані торби й прапорці.
+    pub regrow: Map<f32>,
     pub lens: Vec<i32>,
     /// Складність: 0 легка, 1 звичайна, 2 важка.
     pub diff: i32,
@@ -221,6 +223,7 @@ impl Default for State {
             fallen: Map::new(),
             hurt: vec![],
             nights: Map::new(),
+            regrow: Map::new(),
             lens: vec![5, 3, 1, 0],
             diff: 1,
             sand: 0,
@@ -1302,6 +1305,9 @@ pub fn set_trait(l: List, i: usize, tier: i32, id: Id) {
 }
 
 /// Час гри в добах.
+pub fn grown(key: &str) -> bool {
+    g().regrow.get(key).is_none_or(|t| now() >= *t)
+}
 pub fn now() -> f32 {
     let s = g();
     s.day as f32 + s.clock

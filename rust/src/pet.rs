@@ -133,7 +133,8 @@ struct Pup {
     lv: i32,
     node: Gd<Node3D>,
     face: f32,
-    run: bool,
+    /// 0 стоїть, 1 йде, 2 біжить.
+    run: i32,
     /// Скільки пройдено від останньої знахідки.
     way: f32,
     t: f32,
@@ -162,27 +163,46 @@ pub fn follow(dt: f32) {
         let at = p().pos();
         node.set_position(at + v3(1.4, 0.0, -1.2));
         art::play(&node, &unit(&unit_id(&id)).idle, 0.0, 1.0);
-        PUP.with(|c| *c.borrow_mut() = Some(Pup { id, lv, node, face: 0.0, run: false, way: 0.0, t: 0.0 }));
+        PUP.with(|c| *c.borrow_mut() = Some(Pup { id, lv, node, face: 0.0, run: 0, way: 0.0, t: 0.0 }));
     }
+    let Some(mine) = want else { return };
     let (at, yaw, up) = {
         let p = p();
         (p.pos(), if p.mounted { p.horse.get_rotation().y } else { p.vis.get_rotation().y }, p.mounted)
     };
+    // торби й прапорці поруч помічник підбирає сам
+    let reach = 13.0 + 1.2 * mine.1 as f32;
+    let prey = {
+        let w = w();
+        w.uses.iter().filter_map(|u| match &u.act {
+            crate::world::Act::Find(k, kind) if crate::world::loot(kind) => Some((dist2(u.pos.x, u.pos.z, at.x, at.z), *k, u.pos)),
+            _ => None,
+        }).filter(|q| q.0 < reach).min_by(|a, b| a.0.total_cmp(&b.0)).map(|q| (q.1, q.2))
+    };
+    let mut got = None;
     let dig = PUP.with(|c| {
         let mut c = c.borrow_mut();
         let Some(q) = c.as_mut() else { return None };
         let d_ = def(&q.id);
         q.t += dt;
         let to = at + Basis::from_axis_angle(Vector3::UP, yaw) * if up { v3(2.4, 0.0, -0.4) } else { v3(1.5, 0.0, -0.9) };
+        let to = prey.map_or(to, |t| t.1);
         let mut pos = q.node.get_position();
+        if let Some((k, t)) = prey
+            && dist2(pos.x, pos.z, t.x, t.z) < 1.1
+        {
+            got = Some(k);
+        }
         let gap = v3(to.x - pos.x, 0.0, to.z - pos.z);
         let d = gap.length();
         if d > 30.0 {
             pos = to;
         }
-        let go = d > if q.run { 0.4 } else { 1.8 };
+        let go = d > if q.run > 0 || prey.is_some() { 0.4 } else { 1.8 };
+        let mut pace = 0;
         if go && d <= 30.0 {
             let v = (d * 2.4).clamp(1.6, if up { 24.0 } else { 11.0 });
+            pace = if v > if q.run == 2 { 2.6 } else { 3.6 } { 2 } else { 1 };
             let step = (v * dt).min(d);
             pos += gap / d * step;
             q.way += step;
@@ -196,13 +216,17 @@ pub fn follow(dt: f32) {
         pos.y = floor + if d_.lift > 0.0 { d_.lift + (q.t * 2.2).sin() * 0.12 } else { 0.0 };
         q.node.set_position(pos);
         q.node.set_rotation(v3(0.0, q.face, 0.0));
-        if go != q.run {
-            q.run = go;
+        if pace != q.run {
+            q.run = pace;
             let u = unit(&unit_id(&q.id));
-            art::play(&q.node, if go { &u.walk } else { &u.idle }, 0.2, 1.0);
+            // повільно йде, швидко біжить
+            art::play(&q.node, match pace { 0 => &u.idle, 1 => "Walk", _ => &u.walk }, 0.2, 1.0);
         }
         (q.way > 90.0).then_some(q.id)
     });
+    if let Some(k) = got {
+        crate::story::grab(k, Some(&def(&mine.0).name));
+    }
     if let Some(id) = dig {
         find(id);
     }
@@ -221,18 +245,13 @@ fn find(id: Id) {
     let l = level(&id);
     let k = if nose { 1.5 } else { 1.0 };
     let gold = ((12 + 8 * l + 4 * g().level) as f32 * k) as i32;
-    let herb = (g().day as usize + l as usize).is_multiple_of(3);
     {
         let mut s = gm();
         s.petdig = s.day as f32 + s.clock;
-        if herb {
-            s.herbs += 1;
-        } else {
-            s.gold += gold;
-        }
+        s.gold += gold;
     }
-    snd::play(if herb { "cloth" } else { "coins" }, 0.7);
-    g::toast(format!("{}: {}", def(&id).find, if herb { "жмуток цілющих трав".into() } else { format!("{gold} золота") }));
+    snd::play("coins", 0.7);
+    g::toast(format!("{}: {gold} золота", def(&id).find));
     g::changed();
 }
 /// Місце гнізда поруч із клітинкою `(x, z)`.

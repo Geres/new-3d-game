@@ -154,14 +154,25 @@ def tail(R, p, amp, lift=0.):
     for i in range(1, 6): R[f't{i}'] = mul(qz(amp * sin(p - i * .7)), qx(lift * (1 if i < 3 else -.4)))
 def idle(t):
     R = {}; p = 2 * pi * t; tail(R, p * 2, .11); R['head'] = mul(qy(.35 * sin(p) ** 3), qx(.05 * sin(2 * p))); R['neck'] = qx(.03 * sin(p * 2)); return R, V(0, .0015 * sin(p * 3), 0)
-def gait(t, A, bend, pairs, flex, bob):
-    R = {}; p = 2 * pi * t
-    for L, (pf, ph) in pairs.items():
-        a = p + pf * 2 * pi; R['f1' + L] = qx(-A * sin(a)); R['f2' + L] = qx(bend * max(0, np.cos(a)) * -1.0); R['f3' + L] = qx(bend * .7 * max(0, np.cos(a)))
-        a = p + ph * 2 * pi; R['h1' + L] = qx(-A * sin(a) * .9); R['h2' + L] = qx(bend * .8 * max(0, np.cos(a))); R['h3' + L] = qx(-bend * 1.0 * max(0, np.cos(a))); R['h4' + L] = qx(bend * .4 * max(0, np.cos(a)))
-    R['chest'] = qx(flex * sin(p + 1)); R['neck'] = qx(-flex * .6 * sin(p + 1)); R['head'] = qx(-flex * .3 * sin(p + 1)); tail(R, p, .07, -.28 if flex > .1 else -.08); return R, V(0, bob * abs(sin(p)) if flex <= .1 else bob * sin(p + 2.2), 0)
-walk = lambda t: gait(t, .42, .75, {'L': (0, .5), 'R': (.5, 0)}, .02, .004)
-run = lambda t: gait(t, .85, 1.25, {'L': (0, .55), 'R': (.1, .47)}, .22, .022)
+def leg_(p, stance, fwd, back, fold):
+    """Кут лапи вперед і згин: поки лапа на землі, вона відходить назад, у повітрі складається й летить уперед."""
+    p %= 1
+    if p < stance: q = p / stance; return fwd + (-back - fwd) * q, 0., q
+    q = (p - stance) / (1 - stance); e = q * q * (3 - 2 * q); return -back + (fwd + back) * e, fold * sin(pi * q ** .8), 1 - q
+def gait(t, stance, fwd, back, fold, ph, arch, bob, tl):
+    # rot x: плюс відводить лапу назад, мінус виносить уперед
+    R = {}; a = -np.cos(2 * pi * t); fl = arch * (.45 + a) if arch > .1 else arch * sin(4 * pi * t)
+    hip = -fl * .45; R['hip'] = qx(hip); R['chest'] = qx(fl); R['neck'] = qx(-(hip + fl) * .75); R['head'] = qx(-(hip + fl) * .25)
+    for L in 'LR':
+        th, b, q = leg_(t + ph['f' + L], stance, fwd, back, fold)
+        R['f1' + L] = qx(-th - (hip + fl) - b * .25); R['f2' + L] = qx(b * 1.15); R['f3' + L] = qx(b * .55 - .15 * (1 - q) * (b == 0))
+        th, b, q = leg_(t + ph['h' + L], stance, fwd, back, fold)
+        push = max(0, -th / max(back, .01)) * (.35 if arch > .1 else .12)
+        R['h1' + L] = qx(-th - hip - b * .35); R['h2' + L] = qx(b * .95 - push); R['h3' + L] = qx(-b * .85 + push * 1.1); R['h4' + L] = qx(b * .5)
+    for i in range(1, 6): R[f't{i}'] = mul(qz((.05 if arch > .1 else .09) * sin(2 * pi * t - i * .7)), qx(tl * (1.2 if i < 4 else .5) + .07 * sin(2 * pi * t - i * .6) * (arch > .1)))
+    return R, V(0, bob * np.cos(4 * pi * t) - bob * .4, 0)
+walk = lambda t: gait(t, .60, .42, .42, .62, dict(hL=0, fL=.75, hR=.5, fR=.25), .02, .002, -.03)
+run = lambda t: gait(t, .36, .95, .80, 1.25, dict(fL=.04, fR=.96, hL=.54, hR=.47), .30, .012, -.24)
 def hit(t):
     R = {}; e = lambda a, b: np.clip((t - a) / (b - a), 0, 1); s = lambda q: q * q * (3 - 2 * q)
     up = s(e(0, .3)) * (1 - s(e(.72, 1))); sw = s(e(.3, .45)) * (1 - s(e(.72, 1)))
@@ -169,7 +180,7 @@ def hit(t):
     R['f1L'] = mul(qx(-1.5 * up + .9 * sw), qz(-.35 * sw)); R['f2L'] = qx(-.9 * up + .9 * sw); R['f3L'] = qx(.6 * up - .8 * sw); R['f1R'] = qx(-.75 * up + .5 * sw); R['f2R'] = qx(-.6 * up + .5 * sw)
     for L in 'LR': R['h1' + L] = qx(.30 * up)
     tail(R, t * 9, .18, -.2 * up); return R, V(0, .012 * up, .05 * sw)
-ANIM = [('Idle', 5.0, 60, idle), ('Walk', .8, 20, walk), ('Gallop', .46, 20, run), ('Attack', .85, 26, hit)]
+ANIM = [('Idle', 5.0, 60, idle), ('Walk', .85, 24, walk), ('Gallop', .5, 24, run), ('Attack', .85, 26, hit)]
 
 # ---------- запис ----------
 bin_ = bytearray(); acc = []; bv = []

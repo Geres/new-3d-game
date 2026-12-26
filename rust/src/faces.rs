@@ -25,7 +25,7 @@ fn next_want() -> Option<(Id, Gd<TextureRect>)> {
 }
 /// Портрета ще немає (наприклад, у меню до початку гри): зняти його й поставити в рамку, щойно буде готовий.
 pub fn want(id: &str, at: &Gd<TextureRect>) {
-    if headless() || id == "hero" || !db().u.units.contains_key(id) {
+    if headless() || id == "hero" || !(id.starts_with("i:") || db().u.units.contains_key(id)) {
         return;
     }
     WANT.with(|w| w.borrow_mut().push((Id::new(id), at.clone())));
@@ -38,12 +38,16 @@ pub fn want(id: &str, at: &Gd<TextureRect>) {
                 continue;
             }
             if get(&id).is_none() {
-                make(crate::game::host().upcast(), Some(&id)).await;
+                match id.strip_prefix("i:") {
+                    Some(i) => make_item(crate::game::host().upcast(), i).await,
+                    None => make(crate::game::host().upcast(), Some(&id)).await,
+                }
             }
             if let Some(t) = get(&id)
                 && at.is_instance_valid()
             {
                 at.set_texture(&t);
+                at.set_material(Gd::null_arg());
             }
         }
         BUSY.set(false);
@@ -99,6 +103,75 @@ fn sweep(keep: &[String]) {
     }
 }
 
+/// Знімок речі з її справжньої моделі: зброя навскіс, обладунок, каптур, рукавиця, чоботи.
+async fn make_item(mut host: Gd<Node>, id: &str) {
+    let it = crate::db::item(id);
+    let mut n = node3();
+    let (mid, size) = if let Some(w) = &it.weapon {
+        let mut o = art::weapon(&w.model);
+        if w.tint != Color::WHITE {
+            art::meshes(&o).iter_mut().for_each(|m| art::tint(m, w.tint, false, false));
+        }
+        let b = art::bounds(&o);
+        let long = b.size.x.max(b.size.y).max(b.size.z);
+        let c = b.position + b.size * 0.5;
+        o.set_position(-c);
+        let mut t = node3();
+        t.add_child(&o);
+        // клинок дивиться вгору праворуч, широким боком до нас
+        t.set_rotation_degrees(v3(0.0, if b.size.z > b.size.x { 70.0 } else { -20.0 }, 0.0));
+        n.add_child(&t);
+        n.set_rotation_degrees(v3(0.0, 0.0, -42.0));
+        // довге ратище підрізаємо, щоб видно було вістря
+        if long > 1.6 { (v3(1.0, 1.0, 0.0) * long * 0.21, long * 0.42) } else { (Vector3::ZERO, long * 0.86) }
+    } else if let Some(w) = &it.wear {
+        let o = art::inst(&format!("res://assets/chars/{}.gltf", w.outfit));
+        for mut m in art::meshes(&o) {
+            let nm = m.get_name().to_string();
+            if !w.parts.iter().any(|p| nm.contains(p.s())) || nm.contains("_Legs") {
+                m.set_visible(false);
+                continue;
+            }
+            art::tint(&mut m, w.tint, w.metal, false);
+        }
+        n.add_child(&o);
+        let yaw = match it.slot.s() { "feet" => 40.0, "hands" => 0.0, _ => 24.0 };
+        n.set_rotation_degrees(v3(0.0, yaw, 0.0));
+        match it.slot.s() {
+            "head" => (v3(0.0, 1.62, 0.0), 0.52),
+            "hands" => (v3(0.58, 1.42, 0.0), 0.62),
+            "feet" => (v3(0.0, 0.2, 0.02), 0.6),
+            _ => (v3(0.0, 1.22, 0.0), 0.86),
+        }
+    } else {
+        return;
+    };
+    let mut vp = SubViewport::new_alloc();
+    vp.set_size(Vector2i::new(160, 160));
+    vp.set_use_own_world_3d(true);
+    vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
+    vp.set_transparent_background(true);
+    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    host.add_child(&vp);
+    let mut e = studio(&mut vp, Color::BLACK, true);
+    e.set_background(BgMode::CLEAR_COLOR);
+    e.set_ambient_light_energy(0.9);
+    let mut c = Camera3D::new_alloc();
+    c.set_orthogonal(size, 0.05, 20.0);
+    vp.add_child(&c);
+    vp.add_child(&n);
+    c.look_at_from_position(mid + v3(0.0, size * 0.25, 5.0), mid);
+    rt::frames(2).await;
+    if !vp.is_instance_valid() {
+        return;
+    }
+    if let Some(img) = vp.get_texture().and_then(|t| t.get_image())
+        && let Some(t) = ImageTexture::create_from_image(&img)
+    {
+        T.with(|x| x.borrow_mut().insert(Id::new(&format!("i:{id}")), t.upcast()));
+    }
+    vp.queue_free();
+}
 /// Знімає портрети всіх загонів або лише один (`only`).
 pub async fn make(mut host: Gd<Node>, only: Option<&str>) {
     if headless() {

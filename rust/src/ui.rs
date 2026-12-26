@@ -222,6 +222,42 @@ pub fn icon(name: &str, s: f32, col: Color) -> Gd<TextureRect> {
     t
 }
 
+/// Картинка речі: зброя й одяг знімаються з моделей, решта — рельєф у кольорі свого матеріалу.
+pub fn item_pic(id: &str, s: f32) -> Gd<TextureRect> {
+    let it = crate::db::item(id);
+    let mut t = icon(&it.icon, s, Color::WHITE);
+    let key = format!("i:{id}");
+    if let Some(f) = faces::get(&key) {
+        t.set_texture(&f);
+        return t;
+    }
+    let rare = crate::db::rarity(id).col;
+    let gold = rgb(1.0, 0.76, 0.28);
+    let c = it.col.unwrap_or(match it.icon.s() {
+        "fire" | "campfire" => rgb(1.0, 0.46, 0.14),
+        "frost" => rgb(0.6, 0.88, 1.0),
+        "drop" => rgb(0.35, 0.62, 1.0),
+        "leaf" | "frog" => rgb(0.42, 0.78, 0.3),
+        "skull" | "horn" | "wing" => rgb(0.9, 0.84, 0.7),
+        "eye" => rgb(0.55, 0.95, 0.65),
+        "crown_a" | "crown_b" | "dollar" | "bell" | "star" | "scales" => gold,
+        "belt" | "saddle" | "bridle" | "pouch" | "boot" => rgb(0.72, 0.46, 0.25),
+        "scroll" => rgb(0.92, 0.82, 0.6),
+        "cloth" => rare.lerp(rgb(0.8, 0.2, 0.2), 0.3),
+        "shield" | "helm" | "horseshoe" | "structure_tower" | "wolf" => rgb(0.72, 0.78, 0.86),
+        // персні й амулети: золото, срібло, бронза, червоне золото
+        _ => [gold, rgb(0.82, 0.86, 0.94), rgb(0.86, 0.55, 0.32), rgb(1.0, 0.6, 0.45)][id.bytes().map(|b| b as usize).sum::<usize>() % 4],
+    });
+    let mut m = shader("relief");
+    m.set_shader_parameter("col", &c.to_variant());
+    m.set_shader_parameter("glow", &rare.to_variant());
+    t.set_material(&m);
+    if it.weapon.is_some() || it.wear.is_some() {
+        faces::want(&key, &t);
+    }
+    t
+}
+
 fn paint_hint(h: &mut Hint) {
     let k = inp::key(&h.action);
     h.label.set_text(k);

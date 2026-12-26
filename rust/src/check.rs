@@ -202,6 +202,12 @@ pub async fn run() {
         rt::spawn(clicker());
         camp16().await;
     }
+    if has("morefinds") {
+        more_finds().await;
+    }
+    if has("loot") {
+        loot().await;
+    }
     if has("altars") || has("altlook") {
         altars(has("altlook")).await;
     }
@@ -771,14 +777,14 @@ async fn hunts() {
     assert_eq!(gs::xp_need(), 45 + (g().level - 1) * 35);
     let (hp, atk) = (db::unit("hero").hp, gs::stat("atk"));
     gs::equip("b_test".into());
-    assert!(db::unit("hero").hp == hp + 300 && gs::stat("atk") == atk + 15 - 0 && db::unit("hero").regen >= 100);
+    assert!(db::unit("hero").hp >= hp + 700 && gs::stat("atk") == atk + 30 && db::unit("hero").regen >= 200);
     // «Сойчине око» і пораненні
     {
         let mut s = gm();
         s.hero = "ustyna".into();
         s.skills.insert("u5".into(), 2);
     }
-    assert!(gs::troop(db::unit("archers")).crit >= 25 && gs::troop(db::unit("swords")).crit == 15 && gs::sk("u5") == 250);
+    assert!(gs::troop(db::unit("archers")).crit >= 35 && gs::troop(db::unit("swords")).crit == 25 && gs::sk("u5") == 250);
     let n = g().army[0].1;
     let one = (g().army[0].0, 1, 0, g().army[0].3, gs::now() + 1.0);
     gm().hurt.push(one);
@@ -834,7 +840,7 @@ async fn hunts() {
     gs::equip("q_orb".into());
     let u = gs::troop(db::unit("swords"));
     godot_print!("regalia: мана {} → {}, лікування {}%", was, gs::sk("m_flow"), u.mend);
-    assert!(u.mend == 14 && gs::sk("m_flow") == was + 13);
+    assert!(u.mend == 22 && gs::sk("m_flow") == was + 13);
 }
 /// Кожне закляття й кожна дія героїні в справжньому бою, автобій посеред ходу.
 async fn magic() {
@@ -1670,12 +1676,11 @@ async fn pad() {
     say("gear", screens::busy());
     btn(JoyButton::BACK).await;
     btn(JoyButton::A).await;
+    say("slot keeps saddle", g().eq.contains_key("h_saddle"));
+    btn(JoyButton::A).await;
     say("saddle off", !g().eq.contains_key("h_saddle"));
-    btn(JoyButton::DPAD_RIGHT).await;
     let n = g().gold;
     gm().gold = 5000;
-    btn(JoyButton::RIGHT_SHOULDER).await;
-    btn(JoyButton::LEFT_SHOULDER).await;
     btn(JoyButton::A).await;
     say("saddle on", g().eq.contains_key("h_saddle"));
     gm().gold = n;
@@ -1804,7 +1809,7 @@ async fn uis() {
     window(async { let _ = screens::pause(true).await; }, "u9").await;
 }
 async fn gear() {
-    for i in ["q_crown", "q_mant", "x_loaf", "w_storm", "w_seven", "h_hood", "g_brac", "x_root", "x_feather", "t_iron", "r_moon", "p_cloth", "p_shoes"] {
+    for i in ["q_crown", "q_mant", "b_mail", "b_guard", "w_axe", "w_spear", "w_staff", "g_seven", "f_iron", "h_seven", "r_blood", "r_frost", "r_hunter", "x_loaf", "w_storm", "w_seven", "h_hood", "g_brac", "x_root", "x_feather", "t_iron", "r_moon", "p_cloth", "p_shoes"] {
         gs::gain(i.into());
         gs::equip(i.into());
     }
@@ -1812,6 +1817,38 @@ async fn gear() {
     rt::spawn(screens::gear());
     rt::sleep(0.6).await;
     snap("g0").await;
+    // слот обирає, а не знімає; у торбі лишається тільки те, що пасує
+    let size = || screens::top().unwrap().get_child(0).unwrap().get_child(0).unwrap().cast::<Control>().get_size();
+    let was = size();
+    godot_print!("GEAR вікно {was}");
+    assert!(was.x <= 1280.0 && was.y <= 800.0);
+    let all = || {
+        let mut l = vec![];
+        all_buttons(&screens::top().unwrap(), &mut l);
+        l
+    };
+    for k in ["weapon", "body", "ring2", "relic2", "h_cloth"] {
+        let worn = g().eq.clone();
+        let name = &db().i.equip.iter().find(|q| q.key == k).unwrap().name;
+        let mut b = all().into_iter().find(|b| b.get_tooltip_text().to_string() == *name).unwrap();
+        b.emit_signal("pressed", &[]);
+        rt::frames(4).await;
+        assert!(g().eq == worn, "{k}: слот зняв річ");
+        rt::sleep(0.6).await;
+        assert!(size() == was, "{k}: вікно {}", size());
+        snap(&format!("g_{k}")).await;
+    }
+    // перстень іде саме в обраний слот
+    press("Показати все").await;
+    let mut b = all().into_iter().find(|b| b.get_tooltip_text().to_string() == "Перстень II").unwrap();
+    b.emit_signal("pressed", &[]);
+    rt::frames(4).await;
+    let (one, two) = (g().eq.get("ring").copied(), g().eq.get("ring2").copied());
+    press("Вдягнути").await;
+    assert!(g().eq.get("ring").copied() == one && g().eq.get("ring2").copied() != two && g().eq.contains_key("ring2"), "перстень не в той слот");
+    press("Зняти").await;
+    assert!(!g().eq.contains_key("ring2"));
+    godot_print!("GEAR: слоти гаразд");
     let mut e = InputEventAction::new_gd();
     e.set_action("army");
     e.set_pressed(true);
@@ -2141,6 +2178,84 @@ async fn hire_look() {
     press("Готово").await;
     godot_print!("HIRE: гаразд, {:?} золото {}", g().army, g().gold);
 }
+/// Добирає місця для нових торб і прапорців: сухо, вільно, недалеко від дороги.
+async fn more_finds() {
+    for l in ["city", "snow", "bog", "sand", "home"] {
+        {
+            let mut s = gm();
+            (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 6, 6, 6, 6);
+        }
+        go_land(l).await;
+        rt::frames(5).await;
+        let w = w();
+        let mut all: Vec<(f32, f32)> = w.def.finds.iter().map(|q| (q.x, q.z)).collect();
+        let mut n = 0u32;
+        let mut r = 12345u64;
+        let mut rnd = || {
+            r = r.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((r >> 33) % 9400) as f32 / 10.0 - 470.0
+        };
+        for _ in 0..200000 {
+            let (x, z) = (rnd(), rnd());
+            if n < 80 && w.t.road(x, z) < 20.0 && w.far_free(x, z, 3.0) && all.iter().all(|q| dist2(q.0, q.1, x, z) > 17.0) && w.uses.iter().all(|u| dist2(u.pos.x, u.pos.z, x, z) > u.r + 4.0) && w.blockers.iter().all(|q| dist2(q[0], q[1], x, z) > q[2] + 1.5) {
+                all.push((x, z));
+                godot_print!("MORE {l} {} {x:.1} {z:.1}", if n % 2 == 0 { "sack" } else { "flag" });
+                n += 1;
+            }
+        }
+    }
+}
+/// Торби й прапорці: нагорода за землею, повернення з часом, помічник підбирає сам.
+async fn loot() {
+    use crate::pet as pt;
+    let mut was = (0, 0);
+    for l in ["city", "snow", "bog", "sand", "home"] {
+        {
+            let mut s = gm();
+            (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 6, 6, 6, 6);
+            s.pet = None;
+        }
+        go_land(l).await;
+        rt::frames(5).await;
+        let of = |k: &str| w().uses.iter().filter_map(|u| if let Act::Find(i, q) = u.act { (q == *k).then_some((i, u.pos)) } else { None }).collect::<Vec<_>>();
+        let (s, f) = (of("sack"), of("flag"));
+        assert!(s.len() >= 80 && f.len() >= 80, "{l}: торб {} прапорців {}", s.len(), f.len());
+        let (g0, l0) = (g().gold, g().lead);
+        story::grab(s[3].0, None);
+        story::grab(f[3].0, None);
+        let got = (g().gold - g0, g().lead - l0);
+        godot_print!("LOOT {l}: торб {}, прапорців {}, золото {}, лідерство {}", s.len(), f.len(), got.0, got.1);
+        if l == "home" {
+            assert!(got.0 < was.0 && got.1 < was.1);
+        } else {
+            assert!(got.0 > was.0 && got.1 >= was.1, "{l}: нагорода не росте");
+        }
+        was = got;
+        assert!(of("sack").len() == s.len() - 1 && of("flag").len() == f.len() - 1);
+        gm().day += 3;
+        wm().revive(s[3].1 + v3(0.0, 0.0, 60.0));
+        wm().revive(f[3].1 + v3(0.0, 0.0, 60.0));
+        assert!(of("sack").len() == s.len() && of("flag").len() == f.len(), "{l}: не поновилося");
+        // помічник підбирає сам
+        pt::take(["cat", "pup", "jay", "chick"][l.len() % 4].into());
+        let t = s[5].1;
+        pm().place(t + v3(5.0, 0.2, 0.0));
+        pt::drop_all();
+        if l == "home" {
+            pt::take("cat".into());
+            pt::follow(0.02);
+            for _ in 0..12 {
+                pt::follow(0.05);
+            }
+            at(t.x + 4.0, t.z + 4.0, 0.8, "loot").await;
+        }
+        for _ in 0..400 {
+            pt::follow(0.05);
+        }
+        assert!(!of("sack").iter().any(|q| q.0 == s[5].0), "{l}: помічник не підняв торбу");
+    }
+    godot_print!("LOOT: гаразд");
+}
 /// Кіт у студії: рухи з чотирьох боків, поруч вовченя для порівняння.
 async fn catlook() {
     let mut vp = SubViewport::new_alloc();
@@ -2154,19 +2269,20 @@ async fn catlook() {
     let mut c = Camera3D::new_alloc();
     c.set_fov(24.0);
     vp.add_child(&c);
-    for (k, (id, act, at, yaw, t)) in [("pet_cat", "Idle", 0.02, 35.0, -1.6f32), ("pet_cat", "Idle", 0.3, 200.0, 0.0), ("pet_pup", "Idle", 0.0, 35.0, 1.6), ("pet_cat", "Gallop", 0.2, 90.0, -1.6), ("pet_cat", "Gallop", 0.7, 90.0, 0.0), ("pet_cat", "Attack", 0.45, 60.0, 1.6)].into_iter().enumerate() {
-        let mut f = crate::art::figure(id, 0);
+    for k in 0..12 {
+        let mut f = crate::art::figure("pet_cat", 0);
         vp.add_child(&f);
-        f.set_position(v3(t, if k < 3 { 1.5 } else { 0.0 }, 0.0));
-        f.set_rotation_degrees(v3(0.0, yaw, 0.0));
-        crate::art::play(&f, act, 0.0, 1.0);
+        f.set_position(v3(-2.4 + 1.6 * (k % 4) as f32, 2.4 - 1.05 * (k / 4) as f32, 0.0));
+        f.set_scale(Vector3::ONE * 1.7);
+        f.set_rotation_degrees(v3(0.0, 90.0, 0.0));
+        crate::art::play(&f, if k < 8 { "Gallop" } else { "Walk" }, 0.0, 1.0);
         if let Some(mut a) = crate::art::player_of(&f) {
-            let n = a.get_current_animation_length() * at;
+            let n = a.get_current_animation_length() * if k < 8 { k as f64 / 8.0 } else { (k - 8) as f64 / 4.0 };
             a.seek_ex(n).update(true).done();
             a.pause();
         }
     }
-    for (n, p, t) in [("cat_all", v3(0.0, 1.9, 8.0), v3(0.0, 1.3, 0.0)), ("cat_face", v3(-1.0, 2.7, 2.6), v3(-1.45, 2.15, 0.2))] {
+    for (n, p, t) in [("cat_all", v3(0.0, 1.9, 9.5), v3(0.0, 1.75, 0.0))] {
         c.look_at_from_position(p, t);
         rt::frames(3).await;
         vp.get_texture().unwrap().get_image().unwrap().save_jpg(&format!("/tmp/s_{n}.jpg"));

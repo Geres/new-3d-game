@@ -182,6 +182,55 @@ pub fn held(model: &str, scale: f32) -> Option<Held> {
     Some(Held { model: model.into(), pos: v3(0.0, 0.09, 0.02), rot: v3(90.0, 0.0, 0.0), scale })
 }
 
+/// Торби й прапорці з часом з'являються знову, решта знахідок одна на гру.
+pub fn loot(kind: &str) -> bool {
+    kind == "sack" || kind == "flag"
+}
+/// Прапорець лідерства: держак із золотим вістрям і полотнище, що завмерло на вітрі.
+fn flag() -> Gd<MeshInstance3D> {
+    thread_local!(static F: std::cell::RefCell<Option<Gd<ArrayMesh>>> = const { std::cell::RefCell::new(None) });
+    let m = F.with(|f| f.borrow_mut().get_or_insert_with(sew).clone());
+    mi_at(&m, Vector3::ZERO)
+}
+fn sew() -> Gd<ArrayMesh> {
+    let mut out = ArrayMesh::new_gd();
+    let mut put = |l: Vec<(Gd<Mesh>, Transform3D)>, m: Gd<StandardMaterial3D>| {
+        let mut st = SurfaceTool::new_gd();
+        for (q, t) in l {
+            st.append_from(&q, 0, t);
+        }
+        st.set_material(&m);
+        out = st.commit_ex().existing(&out).done().unwrap();
+    };
+    let bx = |x: f32, y: f32, z: f32| {
+        let mut b = BoxMesh::new_gd();
+        b.set_size(v3(x, y, z));
+        b.upcast::<Mesh>()
+    };
+    let rod = |a: f32, b: f32, h: f32, y: f32| {
+        let mut c = CylinderMesh::new_gd();
+        c.set_top_radius(a);
+        c.set_bottom_radius(b);
+        c.set_height(h);
+        c.set_radial_segments(8);
+        c.set_rings(1);
+        (c.upcast::<Mesh>(), xform(Basis::IDENTITY, v3(0.0, y, 0.0)))
+    };
+    let wave = |k: f32| (k * 1.15).sin() * 0.07;
+    let strip = |k: usize, y: f32, h: f32, d: f32| {
+        let (a, b) = (wave(k as f32), wave(k as f32 + 1.0));
+        let turn = Basis::from_axis_angle(Vector3::UP, -((b - a) / 0.13).atan());
+        (bx(0.15, h, d), xform(turn, v3(0.095 + 0.13 * k as f32, y, (a + b) * 0.5)))
+    };
+    put(vec![rod(0.028, 0.035, 1.7, 0.85)], mat(rgb(0.36, 0.23, 0.13), 0.9, 0.0, 0.0));
+    let mut g = vec![rod(0.0, 0.06, 0.2, 1.79)];
+    g.extend((0..5).map(|k| strip(k, 1.35, 0.07, 0.03)));
+    put(g, mat(rgb(1.0, 0.75, 0.3), 0.35, 0.6, 0.15));
+    // полотнище звужується до хвоста
+    put((0..6).map(|k| strip(k, 1.35, 0.56 - 0.055 * k as f32, 0.018)).collect(), mat(rgb(0.78, 0.13, 0.1), 0.85, 0.0, 0.12));
+    out
+}
+
 impl World {
     /// Створює землю й усе на ній. Поки йде завантаження, `ld` показує поступ.
     pub async fn build(id: Id, mut host: Gd<Node>, ld: &Loader) -> World {
@@ -1033,22 +1082,34 @@ impl World {
         self.uses.push(Use { act: Act::Sign(ti, tx), pos: p, r: 2.4, label: lbl.into() });
     }
     pub fn finds(&mut self) {
+        self.lay(None);
+    }
+    /// Розкладає знахідки; `far_from` — лише ті, що відросли далеко від героїні.
+    pub fn lay(&mut self, far_from: Option<Vector3>) {
         for (i, f) in self.def.finds.iter().enumerate() {
-            if g::found(&format!("{}{i}", self.def.pref)) {
+            let key = format!("{}{i}", self.def.pref);
+            if self.finds.contains_key(&i) || if loot(&f.kind) { !g::grown(&key) } else { g::found(&key) } {
+                continue;
+            }
+            // нове з'являється лише осторонь очей
+            if far_from.is_some_and(|q| !loot(&f.kind) || dist2(q.x, q.z, f.x, f.z) < 32.0) {
                 continue;
             }
             let p = on(f.x, f.z);
             let k = i as f32;
             let (parts, c, name) = match f.kind.s() {
                 "sack" => (vec![part("props/Pouch_Large", xf(0.0, 0.0, 0.0, k * 50.0, 1.7)), part("props/Coin_Pile", xf(0.35, 0.0, 0.2, 0.0, 1.6))], rgb(1.0, 0.75, 0.3), "Обшукати торбу"),
-                "herb" => (vec![part("nature/Flower_3_Group", xf(0.0, 0.0, 0.0, k * 60.0, 0.45)), part("nature/Flower_4_Group", xf(0.3, 0.0, 0.2, k * 90.0, 0.3))], rgb(0.6, 1.0, 0.5), "Зірвати трави"),
+                "flag" => (vec![], rgb(1.0, 0.45, 0.35), "Підняти прапорець"),
                 kind => {
                     let l = vec![part("props/Stool", xf(0.0, 0.0, 0.0, k * 40.0, 1.0)), part("props/Scroll_1", xf(0.0, 0.5, 0.0, k * 70.0, 1.3))];
                     if kind == "note" { (l, rgb(1.0, 0.9, 0.6), "Прочитати записку") } else { (l, rgb(0.45, 0.7, 1.0), "Узяти сторінку закляття") }
                 }
             };
-            let mut n = merged(&parts, Color::WHITE);
+            let mut n = if f.kind == "flag" { flag() } else { merged(&parts, Color::WHITE) };
             n.set_position(p);
+            if f.kind == "flag" {
+                n.set_rotation_degrees(v3(0.0, k * 47.0, 0.0));
+            }
             self.add(&n);
             let l = self.glow(p + v3(0.0, 0.6, 0.0), c, 1.1);
             self.finds.insert(i, (n, l));
