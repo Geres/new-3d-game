@@ -3,41 +3,71 @@ use crate::art;
 use crate::db::{Held, Id, Look, Weapon, Wear, item};
 use crate::g::g;
 use crate::util::*;
+use crate::{beast, tack};
 use godot::classes::*;
 use godot::prelude::*;
 
 /// Місце зброї в долоні.
 const HAND: Vector3 = Vector3::new(0.0, 0.09, 0.02);
 
-/// Розводить стегна вершниці, щоб вона сиділа в сідлі.
-#[derive(GodotClass)]
-#[class(base = SkeletonModifier3D, init)]
-pub struct RiderPose {
-    base: Base<SkeletonModifier3D>,
-}
-#[godot_api]
-impl ISkeletonModifier3D for RiderPose {
-    fn process_modification_with_delta(&mut self, _dt: f64) {
-        let Some(mut sk) = self.base().get_skeleton() else { return };
-        let k = Basis::from_axis_angle(Vector3::RIGHT, rad(28.0));
-        let c = Basis::from_axis_angle(Vector3::RIGHT, rad(18.0));
-        let side = |s: f32| Basis::from_axis_angle(Vector3::BACK, rad(30.0 * s)) * k;
-        for (b, t) in [("thigh_l", side(1.0)), ("thigh_r", side(-1.0)), ("calf_l", c), ("calf_r", c)] {
-            let i = sk.find_bone(b);
-            let mut g = sk.get_bone_global_pose(i);
-            g.basis = t * g.basis;
-            sk.set_bone_global_pose(i, g);
-        }
+/// Рухи вершників: сидять рівно, коліна зігнуті, руки тримають повід або зброю.
+fn ride_moves() {
+    let mut lib = art::lib();
+    if lib.has_animation("Ride") {
+        return;
     }
+    let src = art::human(&Look { body: Some("Male_Peasant".into()), ..Look::default() });
+    let sk = src.get_node_as::<Skeleton3D>("Skeleton3D");
+    // `lean` — нахил уперед, `arm` — права рука: 0 повід, 1 зброя напоготові, 2 замах, 3 удар
+    let p = |lean: f32, bob: f32, arm: i32| {
+        let mut l: Vec<beast::Aim> = vec![];
+        for (s, t, c, f, b) in [(1.0f32, "thigh_l", "calf_l", "foot_l", "ball_l"), (-1.0, "thigh_r", "calf_r", "foot_r", "ball_r")] {
+            l.push((t, c, v3(0.66 * s, -0.5 - bob * 0.3, 0.62)));
+            l.push((c, f, v3(0.06 * s, -1.0, -0.3)));
+            l.push((f, b, v3(0.18 * s, -0.12, 1.0)));
+        }
+        l.push(("upperarm_l", "lowerarm_l", v3(0.22, -1.0, 0.28 + bob)));
+        l.push(("lowerarm_l", "hand_l", v3(-0.32, 0.02, 1.0)));
+        let (u, d) = match arm {
+            0 => (v3(-0.22, -1.0, 0.28 + bob), v3(0.32, 0.02, 1.0)),
+            1 => (v3(-0.42, -1.0, -0.05), v3(-0.18, 0.25, 1.0)),
+            2 => (v3(-0.8, 0.55, -0.4), v3(-0.2, 1.0, -0.3)),
+            _ => (v3(-0.5, -0.2, 0.9), v3(-0.1, -0.65, 0.9)),
+        };
+        l.push(("upperarm_r", "lowerarm_r", u));
+        l.push(("lowerarm_r", "hand_r", d));
+        let turn = match arm { 2 => 0.35, 3 => -0.4, _ => 0.0 };
+        beast::pose(&sk, &l, &[("spine_01", Vector3::RIGHT, lean), ("spine_02", Vector3::UP, turn), ("neck_01", Vector3::RIGHT, -lean * 0.8)])
+    };
+    for (n, len, lp, k) in [
+        ("Ride", 3.0, true, vec![(0.0, p(0.05, 0.0, 0)), (1.5, p(0.08, 0.05, 0)), (3.0, p(0.05, 0.0, 0))]),
+        ("RideFast", 0.5, true, vec![(0.0, p(0.34, 0.0, 0)), (0.25, p(0.42, 0.25, 0)), (0.5, p(0.34, 0.0, 0))]),
+        ("RideArms", 3.0, true, vec![(0.0, p(0.05, 0.0, 1)), (1.5, p(0.08, 0.05, 1)), (3.0, p(0.05, 0.0, 1))]),
+        ("RideHit", 0.9, false, vec![(0.0, p(0.05, 0.0, 1)), (0.3, p(-0.1, 0.0, 2)), (0.45, p(0.35, 0.0, 3)), (0.6, p(0.3, 0.0, 3)), (0.9, p(0.05, 0.0, 1))]),
+    ] {
+        let _ = lib.add_animation(n, &beast::motion(&sk, "Skeleton3D", len, lp, &k));
+    }
+    src.free();
 }
-pub fn add_rider(hero: &Gd<Node3D>, active: bool) {
-    let mut r = RiderPose::new_alloc();
-    r.set_name("Rider");
-    r.set_active(active);
-    hero.get_node_as::<Node>("Skeleton3D").add_child(&r);
+/// Садить людину на коня; `move` — її рух.
+pub fn mount(horse: &Gd<Node3D>, rider: &mut Gd<Node3D>, how: &str) {
+    ride_moves();
+    let mut seat = tack::seat(horse);
+    match rider.get_parent() {
+        Some(_) => rider.reparent_ex(&seat).keep_global_transform(false).done(),
+        None => seat.add_child(&*rider),
+    }
+    sit(rider, [tack::SEAT, 0.06], how);
 }
-pub fn set_rider(hero: &Gd<Node3D>, active: bool) {
-    hero.get_node_as::<SkeletonModifier3D>("Skeleton3D/Rider").set_active(active);
+/// Ставить вершника так, щоб таз був на висоті `at[0]`.
+pub fn sit(rider: &mut Gd<Node3D>, at: [f32; 2], how: &str) {
+    ride_moves();
+    let sk = rider.get_node_as::<Skeleton3D>("Skeleton3D");
+    let y = sk.get_bone_global_rest(sk.find_bone("pelvis")).origin.y * rider.get_scale().y;
+    let k = rider.get_scale();
+    rider.set_transform(mv(0.0, at[0] - y, at[1]));
+    rider.set_scale(k);
+    art::play(rider, how, 0.0, 1.0);
 }
 
 fn eq(k: &str) -> Option<Id> {
@@ -103,51 +133,81 @@ pub fn battle_hero() -> Gd<Node3D> {
 }
 
 pub fn make_horse() -> Gd<Node3D> {
+    let h = coat([0.17, 0.1, 0.065], rgb(0.035, 0.026, 0.022));
+    tack(&h);
+    h
+}
+/// Кінь із мастю: колір множиться на текстуру шерсті.
+fn coat(c: [f32; 3], hair: Color) -> Gd<Node3D> {
     let h = art::animal(&Look { file: Some("horse.glb".into()), ..Look::default() });
     for mut m in art::meshes(&h) {
         for i in 0..m.get_mesh().unwrap().get_surface_count() {
             let Some(mt) = m.get_active_material(i) else { continue };
-            if mt.get_name() == "horse_coat" {
-                let mut c: Gd<BaseMaterial3D> = mt.duplicate_resource().cast();
-                c.set_texture(base_material_3d::TextureParam::ALBEDO, &res::<Texture2D>("res://assets/animals/horse_coat.jpg"));
-                m.set_surface_override_material(i, &c);
+            let mut n: Gd<BaseMaterial3D> = mt.duplicate_resource().cast();
+            match mt.get_name().to_string().as_str() {
+                "horse_coat" => {
+                    n.set_texture(base_material_3d::TextureParam::ALBEDO, &dyed(c));
+                    n.set_albedo(Color::WHITE);
+                    // шерсть, а не пластик
+                    n.set_roughness(0.86);
+                    n.set_specular(0.18);
+                }
+                "horse_hair" => {
+                    n.set_albedo(hair);
+                    n.set_roughness(0.95);
+                    n.set_specular(0.1);
+                }
+                _ => {}
             }
+            m.set_surface_override_material(i, &n);
         }
     }
-    tack(&h);
     h
 }
-/// Кінь загону: своя масть і просте сідло.
-pub fn plain_horse(paint_: &[[f32; 4]]) -> Gd<Node3D> {
-    let mut h = art::animal(&Look { file: Some("horse.glb".into()), paint: paint_.to_vec(), ..Look::default() });
-    h.add_child(&mi_at(&boxed(v3(0.5, 0.08, 0.6), &paint(rgb(0.35, 0.2, 0.12))), v3(0.0, 1.5, 0.16)));
-    h.add_child(&mi_at(&boxed(v3(0.62, 0.03, 0.9), &paint(rgb(0.45, 0.13, 0.1))), v3(0.0, 1.47, 0.12)));
+/// Масть: світлотінь шерсті лишається, колір новий.
+fn dyed(c: [f32; 3]) -> Gd<Texture2D> {
+    let key = c.map(|x| (x * 1000.0) as i32);
+    if let Some(t) = COATS.with(|m| m.borrow().get(&key).cloned()) {
+        return t;
+    }
+    let mut i = res::<Texture2D>("res://assets/animals/horse_coat.jpg").get_image().unwrap();
+    if i.is_compressed() {
+        i.decompress();
+    }
+    i.clear_mipmaps();
+    i.resize(512, 512);
+    i.convert(image::Format::RGB8);
+    let mut d = i.get_data();
+    let mean = d.as_slice().iter().map(|x| *x as f64).sum::<f64>() / d.len().max(1) as f64 / 255.0;
+    for p in d.as_mut_slice().chunks_mut(3) {
+        let l = (p[0] as f32 * 0.3 + p[1] as f32 * 0.59 + p[2] as f32 * 0.11) / 255.0 / mean as f32;
+        let k = 0.55 + 0.45 * l;
+        for (x, q) in p.iter_mut().zip(c) {
+            *x = (q * k * 255.0).clamp(0.0, 255.0) as u8;
+        }
+    }
+    let mut j = Image::create_from_data(512, 512, false, image::Format::RGB8, &d).unwrap();
+    j.generate_mipmaps();
+    let t: Gd<Texture2D> = ImageTexture::create_from_image(&j).unwrap().upcast();
+    COATS.with(|m| m.borrow_mut().insert(key, t.clone()));
+    t
+}
+thread_local!(static COATS: std::cell::RefCell<std::collections::HashMap<[i32; 3], Gd<Texture2D>>> = Default::default());
+pub fn drop_all() {
+    COATS.with(|m| m.borrow_mut().clear());
+}
+/// Кінь загону: своя масть і збруя. `paint` — масть, грива, тканина; тканина з прозорістю 0 означає просте сідло.
+pub fn plain_horse(p: &[[f32; 4]]) -> Gd<Node3D> {
+    let c = |i: usize| p.get(i).copied().unwrap_or([0.5, 0.3, 0.2, 1.0]);
+    let (a, b, d) = (c(0), c(1), c(2));
+    let h = coat([a[0], a[1], a[2]], rgb(b[0], b[1], b[2]));
+    let dress = if d[3] > 0.9 { tack::Dress::War } else if d[3] > 0.1 { tack::Dress::Cloth } else { tack::Dress::Plain };
+    tack::put_on(&h, dress, rgb(d[0], d[1], d[2]), rgb(0.24, 0.14, 0.08));
     h
 }
 /// Сідло й попона: видно те, що вдягнено на коня.
 pub fn tack(h: &Gd<Node3D>) {
-    let mut h = h.clone();
-    if let Some(o) = h.get_node_or_null("Tack") {
-        h.remove_child(&o);
-        o.free();
-    }
-    let mut root = node3();
-    root.set_name("Tack");
-    h.add_child(&root);
-    let mut add = |s: Vector3, p: Vector3, m: &Gd<StandardMaterial3D>| root.add_child(&mi_at(&boxed(s, m), p));
-    if let Some(c) = eq("h_cloth").and_then(|i| item(&i).col) {
-        let (m, gold) = (paint(c), mat(rgb(0.85, 0.65, 0.3), 0.4, 0.6, 0.0));
-        add(v3(0.66, 0.03, 1.15), v3(0.0, 1.46, 0.1), &m);
-        for s in [1.0, -1.0] {
-            add(v3(0.03, 0.5, 1.15), v3(0.335 * s, 1.22, 0.1), &m);
-            add(v3(0.03, 0.05, 1.17), v3(0.342 * s, 0.99, 0.1), &gold);
-        }
-    }
-    if let Some(c) = eq("h_saddle").and_then(|i| item(&i).col) {
-        add(v3(0.56, 0.03, 0.62), v3(0.0, 1.485, 0.16), &paint(rgb(0.5, 0.12, 0.1)));
-        add(v3(0.44, 0.07, 0.5), v3(0.0, 1.52, 0.16), &paint(c));
-        for z in [-0.08, 0.42] {
-            add(v3(0.36, 0.12, 0.06), v3(0.0, 1.58, z), &paint(c.lightened(0.12)));
-        }
-    }
+    let cloth = eq("h_cloth").and_then(|i| item(&i).col);
+    let leather = eq("h_saddle").and_then(|i| item(&i).col).unwrap_or(rgb(0.3, 0.17, 0.09));
+    tack::put_on(h, if cloth.is_some() { tack::Dress::Cloth } else { tack::Dress::Plain }, cloth.unwrap_or(rgb(0.3, 0.1, 0.08)).darkened(0.2), leather.darkened(0.15));
 }

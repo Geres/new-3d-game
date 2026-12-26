@@ -927,7 +927,7 @@ async fn reward(id: Id, r: &Outcome) {
     let up = g::drill_army(xp);
     let back: Vec<(Id, i32)> = saved.iter().map(|q| (q.0, q.1)).collect();
     screens::result(true, id, &lost, &back, &up, gold, xp, first).await;
-    if up.iter().any(|q| q.1 >= 3) {
+    if !up.is_empty() {
         screens::ways().await;
     }
     g::add_xp(xp);

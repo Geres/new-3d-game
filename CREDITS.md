@@ -8,12 +8,12 @@
 | Анімації: Universal Animation Library 1 і 2 | Quaternius | github.com/kirbycope/godot-npc-village |
 | Природа: Stylized Nature MegaKit | Quaternius | github.com/series-ai/jam-ready-assets |
 | Речі: Fantasy Props MegaKit | Quaternius | github.com/series-ai/jam-ready-assets |
-| Вовк, лис, олень, пес і тур: Ultimate Animated Animals | Quaternius | github.com/series-ai/jam-ready-assets |
-| Сніголюди й велетень: Ultimate Monsters | Quaternius | github.com/castle-engine/castle-engine |
-| Жаби, гриби, дракончики: Ultimate Monsters | Quaternius | github.com/mlflabs/brain |
+| Вовк, лис, пес і тур: Ultimate Animated Animals | Quaternius | github.com/series-ai/jam-ready-assets |
+| Жаби: Ultimate Monsters | Quaternius | github.com/mlflabs/brain |
 | Павуки, змії, оси: Easy Enemy Pack | Quaternius | github.com/trebeljahr/quaternius-showcase |
 | Сокири, молоти, меч, ніж, лук: Medieval Weapons Pack | Quaternius | github.com/trebeljahr/quaternius-showcase |
-| Орел («Animated Animales Low Poly»), деревний велетень («Forest Monster») | OpenGameArt.org, CC0 | github.com/oosawak/cc0-monsters |
+| Основа живих дерев («Forest Monster») | OpenGameArt.org, CC0 | github.com/oosawak/cc0-monsters |
+| Грифон, виверна, дракони, гідра, фенікс, мамут, шаблезуб, духовий олень, кам'яний ґолем, перевертень, сніголюд, страховисько | Grab3D (grab3d.com/models/creatures), CC0 | github.com/oosawak/cc0-monsters |
 | Будинки: Medieval Village MegaKit | Quaternius | github.com/J-Ponzo/gltf-medieval-village-megakit |
 | Кінь: Horse Rigged All Gaits | fdoss001 (blendswap.com/blend/28627) | github.com/DeivityAndrade/ultimo-feudo |
 | Звуки: RPG Audio, Impact Sounds, Interface Sounds, UI Audio | Kenney (kenney.nl) | github.com/series-ai/jam-ready-assets |
@@ -21,7 +21,7 @@
 | Музика з OpenGameArt.org | автори перелічені в `game/assets/music/LICENSE.txt` | гра «Звитяга: Шлях Героя» |
 | Шрифти Alegreya, Alegreya Sans | Juan Pablo del Peral, Huerta Tipográfica | github.com/google/fonts (OFL 1.1, `game/assets/fonts/OFL.txt`) |
 
-Піктограми речей, заклять і вмінь, що з'явилися у версії 1.5, намальовано для цієї гри. Лук, спис, алебарда, коса, посох, сідло, скирти, камені мандрів, портали, ліхтарі, намети, лінзи й промені, дзвони, криниці, святилища, пальми, кактуси, скляні кристали, вогняні чаші, крига, рельєф, вода й візуальні ефекти створено кодом гри.
+Піктограми речей, заклять і вмінь, що з'явилися у версії 1.5, намальовано для цієї гри. Лук, спис, алебарда, коса, посох, сідло, скирти, камені мандрів, портали, ліхтарі, намети, лінзи й промені, дзвони, криниці, святилища, пальми, кактуси, скляні кристали, вогняні чаші, збруя й попони, хутро, кора й гілля живих дерев, ґолеми та духи стихій, рухи крилатих і чотирилапих істот, крига, рельєф, вода й візуальні ефекти створено кодом гри.
 
 ## Бібліотеки коду
 

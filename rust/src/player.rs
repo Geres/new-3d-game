@@ -78,7 +78,6 @@ impl Player {
         body.add_child(&vis);
         let hero = hero::make_hero();
         vis.add_child(&hero);
-        hero::add_rider(&hero, false);
         let mut horse = hero::make_horse();
         host.add_child(&horse);
         // ліхтарик на поясі: тепле світло навколо Ярини вночі й під землею
@@ -129,13 +128,15 @@ impl Player {
         self.hero = hero::make_hero();
         par.add_child(&self.hero);
         self.hero.set_transform(tr);
-        hero::add_rider(&self.hero, self.mounted);
+        if self.mounted {
+            hero::mount(&self.horse, &mut self.hero, "Ride");
+        }
         self.anim = "";
         self.rest();
         hero::tack(&self.horse);
     }
     fn rest(&mut self) {
-        self.play(if self.mounted { "Driving" } else { "Idle" }, 1.0);
+        self.play(if self.mounted { "Ride" } else { "Idle" }, 1.0);
     }
     pub fn place(&mut self, p: Vector3) {
         self.body.set_position(p);
@@ -178,7 +179,6 @@ impl Player {
             self.mounted = false;
             self.hero.reparent_ex(&self.vis).keep_global_transform(false).done();
             self.hero.set_transform(Transform3D::IDENTITY);
-            hero::set_rider(&self.hero, false);
             self.horse.reparent(&self.host);
             let ry = self.vis.get_rotation().y;
             // на мосту кінь стоїть на дошках, а не в річці
@@ -200,10 +200,8 @@ impl Player {
             self.face = self.vis.get_rotation().y;
             self.horse.reparent_ex(&self.vis).keep_global_transform(false).done();
             self.horse.set_transform(Transform3D::IDENTITY);
-            self.hero.reparent_ex(&self.horse).keep_global_transform(false).done();
-            self.hero.set_transform(mv(0.0, 1.02, 0.28));
+            hero::mount(&self.horse, &mut self.hero, "Ride");
             self.mounted = true;
-            hero::set_rider(&self.hero, true);
         }
         self.anim = "";
         self.rest();
@@ -255,6 +253,7 @@ impl Player {
             let mut r = self.horse.get_rotation();
             r.x = angle_to(r.x, tilt, dt * 6.0);
             self.horse.set_rotation(r);
+            self.play(if s > 9.0 { "RideFast" } else { "Ride" }, 1.0);
             match s {
                 s if s > 9.0 => self.hplay("Gallop", 1.0),
                 s if s > 5.2 => self.hplay("Canter", 1.0),

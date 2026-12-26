@@ -165,7 +165,7 @@ pub fn start_update() {
 fn part(p: &str) -> &'static str {
     match p.strip_prefix("res://assets/").and_then(|p| p.split('/').next()) {
         Some("chars" | "anims" | "weapons") => "characters",
-        Some("animals") => "animals",
+        Some("animals" | "beasts") => "animals",
         Some("nature") => "nature",
         Some("village") => "village",
         Some("props") => "props",

@@ -1,0 +1,40 @@
+{
+"traits": {
+  "strong": {"name": "Сильні руки", "icon": "axe", "tier": 1, "roles": ["melee", "beast"], "text": "Шкода +15%", "eff": {"dmg": 15}},
+  "thick": {"name": "Товста шкіра", "icon": "heartplus", "tier": 1, "roles": ["any"], "text": "Здоров'я +18%", "eff": {"hp": 18}},
+  "quick": {"name": "Легкі на ногу", "icon": "boots_run", "tier": 1, "roles": ["any"], "text": "Хід +1", "eff": {"spd": 1}},
+  "alert": {"name": "Чуйні", "icon": "eye", "tier": 1, "roles": ["any"], "text": "Черга +3", "eff": {"init": 3}},
+  "guarded": {"name": "Обережні", "icon": "shield", "tier": 1, "roles": ["melee", "beast"], "text": "Шанс 15% заблокувати половину удару", "eff": {"block": 15}},
+  "sharp": {"name": "Пильне око", "icon": "crit", "tier": 1, "roles": ["ranged"], "text": "Шанс 15% на постріл у півтора раза сильніший", "eff": {"crit": 15}},
+  "quiver": {"name": "Повний сагайдак", "icon": "pouch", "tier": 1, "roles": ["ranged"], "text": "Пострілів +4", "eff": {"shots": 4}},
+  "taut": {"name": "Туга тятива", "icon": "bow2", "tier": 1, "roles": ["ranged"], "text": "Шкода +12%", "eff": {"dmg": 12}},
+  "kind": {"name": "Теплі руки", "icon": "suit_hearts", "tier": 1, "roles": ["heal"], "text": "Лікування сильніше на 25%", "eff": {"heal": 25}},
+  "calm_": {"name": "Холодна голова", "icon": "armor", "tier": 1, "roles": ["any"], "text": "Захист +3", "eff": {"def": 3}},
+  "brutal": {"name": "Без жалю", "icon": "fury", "tier": 2, "roles": ["melee", "beast"], "text": "Шанс 20% на удар у півтора раза сильніший", "eff": {"crit": 20}},
+  "leech_": {"name": "Жага", "icon": "drop", "tier": 2, "roles": ["melee", "beast"], "text": "12% завданої шкоди повертається здоров'ям", "eff": {"drain": 12}},
+  "revenge": {"name": "Не пробачають", "icon": "swords", "tier": 2, "roles": ["melee", "beast"], "text": "Ще одна відповідь на раунд", "eff": {"retal": 1}},
+  "wall": {"name": "Живий мур", "icon": "structure_wall", "tier": 2, "roles": ["melee", "beast"], "text": "Отримують на 12% менше шкоди", "eff": {"res": 12}},
+  "eagle": {"name": "Соколиний зір", "icon": "target2", "tier": 2, "roles": ["ranged"], "text": "Дальність +2, атака +2", "eff": {"range": 2, "atk": 2}},
+  "deadly": {"name": "Одна стріла, один ворог", "icon": "crit", "tier": 2, "roles": ["ranged"], "text": "Шанс 22% на постріл у півтора раза сильніший", "eff": {"crit": 22}},
+  "saint": {"name": "Рятівниця", "icon": "heartplus", "tier": 2, "roles": ["heal"], "text": "Лікування сильніше на 45%", "eff": {"heal": 45}},
+  "stone": {"name": "Кам'яні", "icon": "armor", "tier": 2, "roles": ["any"], "text": "Здоров'я +12%, захист +2", "eff": {"hp": 12, "def": 2}},
+  "heal": {"name": "Живучі", "icon": "leaf", "tier": 2, "roles": ["any"], "text": "Щораунду загоюють 8 здоров'я", "eff": {"regen": 8}},
+  "blade": {"name": "Відточені", "icon": "sword2", "tier": 2, "roles": ["any"], "text": "Шкода +12%, атака +1", "eff": {"dmg": 12, "atk": 1}}
+},
+"runes": {
+  "blood": {"name": "Руна крові", "icon": "fury", "text": "Ближній бій: шкода +4%", "eff": {"melee.dmg": 4}},
+  "string": {"name": "Руна тятиви", "icon": "bow2", "text": "Стрільці: шкода +4%", "eff": {"ranged.dmg": 4}},
+  "word": {"name": "Руна слова", "icon": "staff", "text": "Чарівні загони: шкода +5%", "eff": {"magic.dmg": 5}},
+  "paw": {"name": "Руна лапи", "icon": "wolf", "text": "Звірі й вершники: шкода +5%", "eff": {"beast.dmg": 5}},
+  "heart": {"name": "Руна серця", "icon": "heartplus", "text": "Усі загони: здоров'я +3%", "eff": {"all.hp": 3}},
+  "oak": {"name": "Руна дуба", "icon": "shield", "text": "Усі загони: шанс блоку +3%", "eff": {"all.block": 3}},
+  "spark": {"name": "Руна іскри", "icon": "crit", "text": "Усі загони: шанс сильного удару +3%", "eff": {"all.crit": 3}},
+  "spring": {"name": "Руна джерела", "icon": "drop", "text": "Мана +4", "eff": {"stat.mana_max": 4}},
+  "star": {"name": "Руна зорі", "icon": "star", "text": "Магія +1", "eff": {"stat.magic": 1}},
+  "banner": {"name": "Руна стяга", "icon": "banner", "text": "Лідерство +5", "eff": {"stat.lead": 5}},
+  "blade": {"name": "Руна клинка", "icon": "sword2", "text": "Удар героїні +4", "eff": {"stat.dmg": 4}},
+  "stone": {"name": "Руна каменю", "icon": "relic", "text": "Здоров'я героїні +25", "eff": {"stat.hp": 25}},
+  "gold": {"name": "Руна мідяка", "icon": "coins", "text": "Золота за бої +8%", "eff": {"stat.spoils": 8}},
+  "hands": {"name": "Руна долонь", "icon": "suit_hearts", "text": "Лікування загонів сильніше на 10%", "eff": {"heal.heal": 10}}
+}
+}

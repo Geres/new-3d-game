@@ -106,7 +106,7 @@ impl Hud {
         let more: Vec<String> = g::side_list().into_iter().map(|(d, t)| format!("{}: {t}", d.name)).collect();
         self.q2.set_text(&g::call(&if more.is_empty() { q.1 } else { format!("{}\n\n{}", q.1, more.join("\n")) }));
         self.stats.set_text(&format!("{} золота", s.gold));
-        self.lead.set_text(&format!("Рівень {}     Лідерство {} на загін{}", s.level, g::stat("lead"), if s.points + s.hpoints > 0 { "     Є очки вмінь!" } else { "" }));
+        self.lead.set_text(&format!("Рівень {}     Лідерство {} на загін{}", s.level, g::stat("lead"), if s.points + s.hpoints + s.kpoints > 0 { "     Є очки вмінь!" } else { "" }));
     }
     pub fn say(&mut self, t: &str) {
         self.prompt.0.set_visible(!t.is_empty());

@@ -151,6 +151,9 @@ impl INode3D for PopilMain {
         art::drop_cache();
         snd::drop_all();
         crate::rig::drop_all();
+        crate::beast::drop_all();
+        crate::tack::drop_all();
+        crate::hero::drop_all();
         crate::terrain::drop_all();
         crate::ui::drop_all();
         HOST.with(|h| *h.borrow_mut() = None);
@@ -547,7 +550,7 @@ pub async fn load_land(first: bool) {
     rt::frames(2).await;
     ld.node.clone().queue_free();
     snd::music(&def.music);
-    PTS.set(g().points + g().hpoints);
+    PTS.set(g::free_points());
     LOCK.set(false);
     resume();
     if !first {
@@ -619,10 +622,10 @@ pub fn travel(k: usize) {
 }
 /// Якщо з'явилося нове очко талантів, показує вікно рівня.
 pub async fn spend() {
-    if g().points + g().hpoints > PTS.get() {
+    if g::free_points() > PTS.get() {
         screens::level_up().await;
     }
-    PTS.set(g().points + g().hpoints);
+    PTS.set(g::free_points());
 }
 
 /// Проводить бій і повертає гравця до мандрівки.

@@ -476,28 +476,28 @@ impl World {
         let snow = self.land == Land::Snow;
         let bog = self.land == Land::Bog;
         let sand = self.land == Land::Sand;
-        let (top, hor, fog) = if sand { (rgb(0.22, 0.42, 0.68), rgb(0.92, 0.76, 0.52), rgb(0.9, 0.7, 0.45)) } else if bog { (rgb(0.26, 0.36, 0.38), rgb(0.6, 0.66, 0.54), rgb(0.5, 0.58, 0.46)) } else if snow { (rgb(0.3, 0.46, 0.72), rgb(0.78, 0.84, 0.92), rgb(0.78, 0.84, 0.92)) } else { (rgb(0.2, 0.36, 0.62), rgb(0.76, 0.72, 0.64), rgb(0.76, 0.68, 0.58)) };
+        let (top, hor, fog) = if sand { (rgb(0.27, 0.36, 0.48), rgb(0.78, 0.63, 0.44), rgb(0.7, 0.54, 0.37)) } else if bog { (rgb(0.26, 0.36, 0.38), rgb(0.6, 0.66, 0.54), rgb(0.5, 0.58, 0.46)) } else if snow { (rgb(0.27, 0.36, 0.5), rgb(0.66, 0.71, 0.77), rgb(0.62, 0.68, 0.75)) } else { (rgb(0.2, 0.28, 0.4), rgb(0.62, 0.62, 0.6), rgb(0.55, 0.55, 0.53)) };
         self.sun.set_color(mix(rgb(1.0, 0.95, 0.88), rgb(1.0, 0.62, 0.36), rgb(0.55, 0.7, 1.0)));
-        let mut sun = lerp(1.7, 1.25, warm) * (1.0 - d) + 0.5 * d;
+        let mut sun = lerp(1.5, 1.2, warm) * (1.0 - d) + 0.5 * d;
         if e.abs() < 0.09 {
             sun *= 0.35 + e.abs() * 7.0;
         }
-        let mut amb = if d < 0.5 { lerp(0.85, 0.3, d * 2.0) } else { lerp(0.3, 0.55, d * 2.0 - 1.0) };
+        let mut amb = if d < 0.5 { lerp(0.84, 0.3, d * 2.0) } else { lerp(0.3, 0.55, d * 2.0 - 1.0) };
         if snow {
             sun *= 0.8;
             amb *= 0.72;
-            self.env.set_fog_density(0.0062);
+            self.env.set_fog_density(0.0085);
             self.env.set_fog_aerial_perspective(0.25);
         }
         if sand {
             sun *= 0.95;
             amb *= 0.8;
-            self.env.set_fog_density(0.0046);
+            self.env.set_fog_density(0.006);
             self.env.set_fog_aerial_perspective(0.2);
         }
         if bog {
             sun *= 0.72;
-            self.env.set_fog_density(0.0125);
+            self.env.set_fog_density(0.016);
             self.env.set_fog_aerial_perspective(0.2);
         }
         self.sun.set_param(Param::ENERGY, sun);
@@ -594,12 +594,12 @@ impl World {
         e.set_ambient_source(AmbientSource::SKY);
         e.set_ambient_light_energy(0.85);
         e.set_tonemapper(ToneMapper::ACES);
-        e.set_tonemap_exposure(1.12);
+        e.set_tonemap_exposure(1.02);
         e.set_tonemap_white(5.0);
         e.set_fog_enabled(true);
         e.set_fog_light_color(rgb(0.78, 0.63, 0.5));
-        e.set_fog_density(0.0042);
-        e.set_fog_sky_affect(0.12);
+        e.set_fog_density(0.0062);
+        e.set_fog_sky_affect(0.3);
         e.set_fog_aerial_perspective(0.35);
         e.set_fog_sun_scatter(0.25);
         e.set_glow_enabled(true);
@@ -607,10 +607,10 @@ impl World {
         e.set_glow_bloom(0.04);
         e.set_glow_hdr_bleed_threshold(1.1);
         e.set_adjustment_enabled(true);
-        e.set_adjustment_saturation(0.98);
-        e.set_adjustment_contrast(1.04);
+        e.set_adjustment_saturation(0.78);
+        e.set_adjustment_contrast(1.07);
         e.set_ssao_radius(1.4);
-        e.set_ssao_intensity(1.6);
+        e.set_ssao_intensity(2.2);
         self.root.add_child(&we);
         let s = &mut self.sun;
         s.set_rotation_degrees(v3(-33.0, 52.0, 0.0));
@@ -630,7 +630,7 @@ impl World {
     /// Застосовує обрану якість графіки.
     pub fn quality(&mut self) {
         let q = g::cfg().quality.clamp(0, 2) as usize;
-        self.env.set_ssao_enabled(q >= 2);
+        self.env.set_ssao_enabled(q >= 1);
         self.sun.set_param(Param::SHADOW_MAX_DISTANCE, [40.0, 70.0, 100.0][q]);
         let mut v = root();
         v.set_msaa_3d([viewport::Msaa::DISABLED, viewport::Msaa::MSAA_2X, viewport::Msaa::MSAA_4X][q]);

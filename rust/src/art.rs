@@ -161,6 +161,9 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
             }
         }
     }
+    if own_body && !d.ash && !d.fog {
+        meshes(&sk).iter_mut().for_each(crate::beast::weather);
+    }
     effects(&root, d);
     root.set_scale(Vector3::ONE * d.size());
     root
@@ -182,6 +185,7 @@ pub fn dressed(layers: &[Wear], hair: &[&str], hair_col: Color, right: Option<He
         }
         src.free();
     }
+    meshes(&sk).iter_mut().for_each(crate::beast::weather);
     root
 }
 
@@ -364,7 +368,6 @@ pub fn animal(d: &Look) -> Gd<Node3D> {
     // ці дві моделі намальовано не обличчям уперед
     let turn_by = match d.file.unwrap().s() {
         "Wasp.glb" => -90.0,
-        "eagle.glb" => 180.0,
         _ => 0.0,
     };
     s.rotate_y(rad(turn_by));
@@ -376,7 +379,7 @@ pub fn animal(d: &Look) -> Gd<Node3D> {
             ap.get_animation(&n).unwrap().set_loop_mode(LoopMode::LINEAR);
         }
     }
-    if !d.paint.is_empty() {
+    if !d.paint.is_empty() && d.bark.is_none() {
         let mut l = meshes(&s);
         // одна модель із кількома поверхнями: колір на кожну поверхню, інакше на кожну частину
         let one = l.len() == 1;
@@ -389,6 +392,14 @@ pub fn animal(d: &Look) -> Gd<Node3D> {
     }
     if d.lift > 0.0 {
         s.set_position(v3(0.0, d.lift / d.size(), 0.0));
+    }
+    if let Some(b) = d.bark {
+        crate::beast::grow(&s, &b);
+    }
+    if d.fur > 0.0 {
+        for mut m in meshes(&s) {
+            crate::beast::furry(&mut m, d.fur, d.tint.unwrap_or(Color::WHITE), &["Eye", "Hoov", "Horn", "Nose", "Muzzle", "LightBlue", "Teeth", "Red", "Yellow_"]);
+        }
     }
     effects(&root, d);
     root.set_scale(Vector3::ONE * d.size());
@@ -408,27 +419,56 @@ pub fn shape(d: &Look) -> Gd<Node3D> {
     if d.file.is_some() {
         return animal(d);
     }
+    if d.beast.is_some() {
+        return crate::beast::build(d);
+    }
     if d.build.is_some() {
         return crate::rig::build(d);
     }
     let Some(m) = &d.mount else { return human(d) };
     // спершу звір: рух загону грає він, а вершник сидить у сідлі
     let mut root = node3();
-    let mut a = if m.file == "horse.glb" { crate::hero::plain_horse(&m.paint) } else { animal(&Look { file: Some(m.file), paint: m.paint.clone(), ..Look::default() }) };
-    a.set_scale(Vector3::ONE * m.scale);
-    root.add_child(&a);
+    root.set_name("Mount");
     let mut h = human(d);
-    h.set_position(v3(0.0, m.seat[0], m.seat[1]));
-    root.add_child(&h);
-    crate::hero::add_rider(&h, true);
-    play(&h, "Driving", 0.0, 1.0);
+    h.set_name("Rider");
+    if m.file == "horse.glb" {
+        let mut a = crate::hero::plain_horse(&m.paint);
+        a.set_scale(Vector3::ONE * m.scale);
+        root.add_child(&a);
+        crate::hero::mount(&a, &mut h, "RideArms");
+        return root;
+    }
+    let mut a = shape(&Look { beast: Some(m.file), scale: Some(m.scale), tint: m.paint.first().map(|c| rgb(c[0], c[1], c[2])), ..Look::default() });
+    a.set_name("A");
+    let mut hold = a.get_node_as::<Node3D>("M");
+    root.add_child(&a);
+    hold.add_child(&h);
+    crate::hero::sit(&mut h, m.seat, "RideArms");
     root
 }
 
 pub fn player_of(n: &Gd<Node3D>) -> Option<Gd<AnimationPlayer>> {
-    find(&n.clone().upcast())
+    // вершник має власні рухи, до коня вони не стосуються
+    fn go(n: &Gd<Node>, top: bool) -> Option<Gd<AnimationPlayer>> {
+        if let Ok(a) = n.clone().try_cast::<AnimationPlayer>() {
+            return Some(a);
+        }
+        let nm = n.get_name().to_string();
+        if !top && (nm.starts_with("Seat") || nm.starts_with("Rider")) {
+            return None;
+        }
+        n.get_children().iter_shared().find_map(|c| go(&c, false))
+    }
+    go(&n.clone().upcast(), true)
 }
 pub fn play(n: &Gd<Node3D>, nm: &str, blend: f32, speed: f32) {
+    // удар вершника: махає він, а кінь лише робить крок
+    if n.get_name().to_string().starts_with("Mount")
+        && let Some(r) = n.find_child_ex("Rider").owned(false).done()
+    {
+        let r: Gd<Node3D> = r.cast();
+        play(&r, if ["Canter", "Attack"].contains(&nm) { "RideHit" } else { "RideArms" }, 0.1, 1.0);
+    }
     let Some(mut ap) = player_of(n) else { return };
     let mut name = nm.to_owned();
     if !ap.has_animation(&name) {
@@ -439,6 +479,9 @@ pub fn play(n: &Gd<Node3D>, nm: &str, blend: f32, speed: f32) {
             Some(x) => name = x,
             None => return,
         }
+    }
+    if !ap.is_inside_tree() {
+        ap.set_autoplay(&name);
     }
     ap.play_ex().name(&name).custom_blend(blend as f64).custom_speed(speed).done();
 }

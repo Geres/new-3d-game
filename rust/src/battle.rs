@@ -44,6 +44,8 @@ pub struct Stack {
     /// Скільки раундів загін приймає удари на себе і скільки не може вжити вміння.
     pub lure: i32,
     pub hush: i32,
+    /// Відповіді понад звичайну одну.
+    extra: i32,
     pub weak: i32,
     pub rage: i32,
     pub slow: bool,
@@ -309,6 +311,14 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
     root.add_child(&im);
     let mut cam = Camera3D::new_alloc();
     cam.set_fov(50.0);
+    // м'яке світло від глядача: спини загонів не зливаються в чорне
+    let mut fill = DirectionalLight3D::new_alloc();
+    fill.set_color(rgb(0.8, 0.88, 1.0));
+    fill.set_param(light_3d::Param::ENERGY, 0.42);
+    fill.set_param(light_3d::Param::SPECULAR, 0.1);
+    fill.set_sky_mode(directional_light_3d::SkyMode::LIGHT_ONLY);
+    fill.set_rotation(v3(0.35, 0.0, 0.0));
+    cam.add_child(&fill);
     cam.set_far(420.0);
     root.add_child(&cam);
     if dark > 0.4 {
@@ -600,6 +610,7 @@ impl Battle {
         for (k, sq) in list.iter().enumerate() {
             let (id, cnt) = (&sq.0, &sq.1);
             let u = if side == 1 && !self.def.drill { db::foe(sq.0, g().diff) } else { sq.unit() };
+            let u: &'static Unit = if side == 0 && *id != "hero" { Box::leak(Box::new(g::troop(u))) } else { u };
             let kf = k as f32;
             let w = (COLS - 3) as f32;
             let col = if side == 1 {
@@ -632,7 +643,7 @@ impl Battle {
             node.set_rotation(v3(0.0, face, 0.0));
             let mut s = stack(*id, u, side, *cnt, if side == 0 { k as i32 - 1 } else { k as i32 }, cell, node, face);
             s.rank = sq.rank();
-            s.way = sq.3;
+            s.way = db::branch(sq.3);
             if *id == "hero" {
                 s.act = Some(g::hero().act);
             }
@@ -864,7 +875,20 @@ impl Battle {
     /// Множник шкоди від чар на самій цілі: кам'яна шкіра, прокляття, мітка, обладунок героїні.
     fn worn(&self, d: usize) -> f32 {
         let q = &self.stacks[d];
-        (1.0 - q.stone as f32 / 100.0) * (1.0 + (q.curse.0 + q.mark) as f32 / 100.0) * if d == self.hs { 1.0 - g::skp("h_arm") } else { 1.0 }
+        (1.0 - q.u.res.min(60) as f32 / 100.0) * (1.0 - q.stone as f32 / 100.0) * (1.0 + (q.curse.0 + q.mark) as f32 / 100.0) * if d == self.hs { 1.0 - g::skp("h_arm") } else { 1.0 }
+    }
+    /// Удача удару: сильне влучання нападника й блок захисника.
+    fn fate(&mut self, a: usize, d: usize, n: i32) -> i32 {
+        let mut n = n as f32;
+        if rnd() * 100.0 < self.stacks[a].u.crit as f32 {
+            n *= 1.5;
+            self.pop(a, "Сильний удар!", rgb(1.0, 0.85, 0.3));
+        }
+        if rnd() * 100.0 < self.stacks[d].u.block as f32 {
+            n *= 0.5;
+            self.pop(d, "Блок", rgb(0.7, 0.85, 1.0));
+        }
+        (n as i32).max(1)
     }
     fn kills(&self, d: usize, x: i32) -> i32 {
         let s = &self.stacks[d];
@@ -939,6 +963,9 @@ impl Battle {
         if up && u.is("daze") {
             self.stacks[d].slow = true;
         }
+        if u.drain > 0 && self.stacks[a].n > 0 && self.stacks[a].total() < self.stacks[a].full() {
+            self.restore(a, (n * u.drain / 100).max(1));
+        }
         if u.is("leech") && self.stacks[a].n > 0 && self.stacks[a].total() < self.stacks[a].full() {
             self.restore(a, (n / 3).max(1));
         }
@@ -970,7 +997,7 @@ impl Battle {
     }
     fn heal_power(&self, s: usize) -> i32 {
         let x = &self.stacks[s];
-        ((x.n * x.abil().map_or(10, |a| a.n)) as f32 * if x.side == 0 { 1.0 + g::skp("d_heal") } else { 1.0 }) as i32
+        ((x.n * x.abil().map_or(10, |a| a.n)) as f32 * if x.side == 0 { 1.0 + g::skp("d_heal") + x.u.heal as f32 / 100.0 } else { 1.0 }) as i32
     }
     /// Чи б'є загін так, що ціль не відповідає.
     fn sly(&self, s: usize) -> bool {
@@ -1443,7 +1470,7 @@ fn shot_of(u: &Unit, side: i32) -> Shot {
 #[allow(clippy::too_many_arguments)]
 fn stack(id: Id, u: &'static Unit, side: i32, n: i32, slot: i32, cell: i32, node: Gd<Node3D>, face: f32) -> Stack {
     let shots = if u.shots > 0 && side == 0 && g::rank_of("s_range") > 0 { u.shots + 3 } else { u.shots };
-    Stack { id, u, side, n, n0: n, top: u.hp, slot, cd: 0, sweep: false, spears: false, lure: 0, hush: 0, weak: 0, rage: 0, slow: false, cell, node, figs: vec![], shots, ap: 0, retal: true, waited: false, guard: false, stone: 0, stone_t: 0, curse: (0, 0), fury: (0, 0), wind: (0, 0), poison: (0, 0), frozen: false, mark: 0, rank: 0, act: None, way: 0, guest: false, face, flash: 0.0 }
+    Stack { id, u, side, n, n0: n, top: u.hp, slot, cd: 0, sweep: false, spears: false, lure: 0, hush: 0, extra: u.retal, weak: 0, rage: 0, slow: false, cell, node, figs: vec![], shots, ap: 0, retal: true, waited: false, guard: false, stone: 0, stone_t: 0, curse: (0, 0), fury: (0, 0), wind: (0, 0), poison: (0, 0), frozen: false, mark: 0, rank: 0, act: None, way: 0, guest: false, face, flash: 0.0 }
 }
 /// Додає постаті, поки їх не стане стільки, скільки треба для кількості воїнів.
 fn fill_figs(s: &mut Stack) {
@@ -1584,6 +1611,7 @@ fn new_round() {
     for i in &q {
         let s = &mut x.stacks[*i];
         s.retal = true;
+        s.extra = s.u.retal;
         s.waited = false;
         s.weak = 0;
         s.rage = 0;
@@ -1773,6 +1801,12 @@ pub fn do_abil() {
         return;
     }
     fire_abil(cur);
+}
+impl Battle {
+    pub fn take_act(&mut self, id: Id) {
+        let hs = self.hs;
+        self.stacks[hs].act = Some(id);
+    }
 }
 /// Обрана в списку дія героїні.
 pub fn pick_act(id: Id) {
@@ -2099,6 +2133,68 @@ async fn use_abil(s: usize, t: usize) {
                 x.burst(c, rgb(0.6, 1.0, 0.45), 14, 0.1, 2.6, 0.9);
                 if x.stacks[q].total() < x.stacks[q].full() {
                     x.restore(q, k);
+                }
+            }
+        }
+        "c_war" => {
+            snd::play("horn", 0.7);
+            let mut x = bm();
+            x.burst(up(1.4), rgb(1.0, 0.35, 0.2), 40, 0.14, 5.0, 0.8);
+            let k = g::sk("kwh2");
+            for q in x.alive(side) {
+                if x.stacks[q].u.role("melee") || q == s {
+                    x.stacks[q].rage = x.stacks[q].rage.max(k);
+                    x.pop(q, &format!("Шкода +{k}%"), rgb(1.0, 0.7, 0.4));
+                }
+            }
+        }
+        "c_scout" => {
+            let l: Vec<usize> = {
+                let x = b();
+                x.alive(side).into_iter().filter(|q| x.stacks[*q].u.role("ranged") && x.stacks[*q].shots > 0).collect()
+            };
+            snd::pitched("horn", 0.5, 1.6);
+            for q in l {
+                if b().stacks[t].n > 0 {
+                    shoot(q, t, g::skp("ksh2")).await;
+                    bm().stacks[q].shots += 1;
+                }
+            }
+        }
+        "c_guard" => {
+            snd::play("wood", 0.9);
+            let mut x = bm();
+            let k = g::sk("kgh2");
+            for q in x.alive(side) {
+                let c = x.stacks[q].pos() + v3(0.0, 0.9, 0.0);
+                x.burst(c, rgb(0.6, 0.8, 1.0), 16, 0.1, 2.6, 0.9);
+                let e = &mut x.stacks[q];
+                (e.stone, e.stone_t) = (e.stone.max(k), 2);
+                if x.stacks[q].total() < x.stacks[q].full() {
+                    let h = x.stacks[q].full() / 10;
+                    x.restore(q, h);
+                } else {
+                    x.pop(q, &format!("Шкода -{k}%"), blue);
+                }
+            }
+        }
+        "c_mage" => {
+            snd::play("magic", 0.9);
+            let mut x = bm();
+            x.burst(up(1.3), rgb(0.5, 0.7, 1.0), 44, 0.13, 3.6, 1.0);
+            x.mana = (x.mana + g::sk("kmh2")).min(g::stat("mana_max").max(x.mana));
+            x.casts -= 1;
+        }
+        "c_gen" => {
+            snd::play("horn", 0.8);
+            let mut x = bm();
+            let k = g::sk("kvh2");
+            for q in x.alive(side) {
+                if x.stacks[q].u.role("beast") {
+                    let e = &mut x.stacks[q];
+                    e.rage = e.rage.max(k);
+                    e.wind = (e.wind.0.max(2), 1);
+                    x.pop(q, &format!("Хід +2, шкода +{k}%"), rgb(1.0, 0.8, 0.4));
                 }
             }
         }
@@ -2504,10 +2600,14 @@ async fn melee(a: usize, d: usize) {
     }
     let answer = {
         let x = b();
-        x.stacks[d].n > 0 && x.stacks[a].n > 0 && x.stacks[d].retal && !x.sly(a)
+        x.stacks[d].n > 0 && x.stacks[a].n > 0 && (x.stacks[d].retal || x.stacks[d].extra > 0) && !x.sly(a)
     };
     if answer {
-        bm().stacks[d].retal = false;
+        {
+            let mut x = bm();
+            let s = &mut x.stacks[d];
+            if s.retal { s.retal = false } else { s.extra -= 1 }
+        }
         wait(0.25).await;
         strike(d, a, true).await;
     }
@@ -2539,7 +2639,7 @@ async fn strike(a: usize, d: usize, back: bool) {
             n *= 2;
             x.pop(a, "Смертельний удар!", rgb(1.0, 0.85, 0.3));
         }
-        let n = n.min(x.stacks[d].total());
+        let n = x.fate(a, d, n).min(x.stacks[d].total());
         x.hurt(d, n);
         x.after_hit(a, d, n);
     }
@@ -2572,6 +2672,7 @@ async fn shoot(a: usize, d: usize, k: f32) {
     {
         let mut x = bm();
         let n = ((roll(r) as f32 * k) as i32).max(1);
+        let n = x.fate(a, d, n);
         x.hurt(d, n);
         x.after_hit(a, d, n);
     }
@@ -2784,6 +2885,8 @@ async fn think(c: usize) {
                 "knife" => foe(5).map(|q| (a, q)),
                 "m_taras" | "m_iskra" => foe(99).map(|q| (a, q)),
                 "m_hnat" => Some((a, c)),
+                "c_scout" => foe(99).map(|q| (a, q)),
+                "c_war" | "c_guard" | "c_gen" if x.round > 1 => Some((a, c)),
                 "m_kvitka" if x.alive(0).into_iter().any(|q| x.stacks[q].total() * 4 < x.stacks[q].full() * 3) => Some((a, c)),
                 "m_mriana" if x.round > 1 => x.alive(0).into_iter().filter(|q| *q != c).max_by_key(|q| x.stacks[*q].total()).map(|q| (a, q)),
                 "roar" => foe(3).map(|_| (a, c)),

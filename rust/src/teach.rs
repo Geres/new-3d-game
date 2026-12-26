@@ -183,7 +183,7 @@ fn roam() {
             ("beasts", wins > 0),
             ("back", !s.fallen.is_empty()),
             ("save", wins > 0),
-            ("skills", s.points + s.hpoints > 0 && wins > 0),
+            ("skills", s.points + s.hpoints + s.kpoints > 0 && wins > 0),
             ("rank", s.army.iter().any(|q| q.rank() > 0)),
             ("paths", s.paths.values().any(|v| *v > 0)),
             ("gear", s.items.len() > s.eq.len()),

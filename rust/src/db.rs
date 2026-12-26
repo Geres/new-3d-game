@@ -135,6 +135,15 @@ pub struct Look {
     pub dark: bool,
     /// Істота, збудована кодом: clay, iron, bronze, first, stone, fire, ice, wind, light, dark.
     pub build: Option<Id>,
+    /// Істота з теки beasts; `scale` тоді — її висота в метрах.
+    pub beast: Option<Id>,
+    /// Камінь або кістка замість шкіри.
+    pub stone: bool,
+    pub bone: bool,
+    /// Живе дерево: oak, swamp, ember; rock — велет без гілля.
+    pub bark: Option<Id>,
+    /// Довжина хутра відносно висоти звіра.
+    pub fur: f32,
     /// Під вершником: модель, розмір, місце сідла (висота, вперед).
     pub mount: Option<Mount>,
 }
@@ -204,6 +213,20 @@ pub struct Unit {
     /// Висота прапорця над загоном; без неї рахується за виглядом.
     #[serde(default)]
     pub tall: Option<f32>,
+    /// Шанси й частки у відсотках: сильний удар, блок, повернення здоров'я, менша шкода, сильніше лікування.
+    #[serde(skip)]
+    pub crit: i32,
+    #[serde(skip)]
+    pub block: i32,
+    #[serde(skip)]
+    pub drain: i32,
+    #[serde(skip)]
+    pub res: i32,
+    #[serde(skip)]
+    pub heal: i32,
+    /// Додаткові відповіді за раунд.
+    #[serde(skip)]
+    pub retal: i32,
     /// Дві гілки, з яких обирає гвардія.
     #[serde(default)]
     pub ways: Vec<Way>,
@@ -258,6 +281,43 @@ impl Way {
 impl Unit {
     pub fn is(&self, t: &str) -> bool {
         self.tags.iter().any(|x| *x == *t)
+    }
+    /// Кому пасує вміння чи риса: all, melee, ranged, heal, magic, beast, hero.
+    pub fn role(&self, r: &str) -> bool {
+        let mend = self.id.and_then(|i| abil(&i)).is_some_and(|a| a.id == "mend");
+        match r {
+            "hero" => self.hero,
+            _ if self.hero => false,
+            "all" | "any" => true,
+            "melee" => self.shots == 0 && !self.beast,
+            "ranged" => self.shots > 0 && !self.magic,
+            "magic" => self.magic,
+            "beast" => self.beast,
+            "heal" => mend,
+            _ => false,
+        }
+    }
+    /// Додає прибавку: здоров'я й шкода у відсотках, решта числом.
+    pub fn grow(&mut self, k: &str, v: i32) {
+        let up = |x: i32| (x as f32 * (1.0 + v as f32 / 100.0)).round() as i32;
+        match k {
+            "hp" => self.hp = up(self.hp).max(self.hp + (v > 0) as i32),
+            "dmg" => self.dmg = [up(self.dmg[0]), up(self.dmg[1]).max(self.dmg[1] + (v > 0) as i32)],
+            "atk" => self.atk += v,
+            "def" => self.def += v,
+            "spd" => self.spd += v,
+            "init" => self.init += v,
+            "regen" => self.regen += v,
+            "shots" if self.shots > 0 => self.shots += v,
+            "range" if self.shots > 0 => self.range += v,
+            "crit" => self.crit += v,
+            "block" => self.block += v,
+            "drain" => self.drain += v,
+            "res" => self.res += v,
+            "heal" => self.heal += v,
+            "retal" => self.retal += v,
+            _ => {}
+        }
     }
     pub fn height(&self) -> f32 {
         self.tall.unwrap_or(2.0 * self.looks[0].size())
@@ -347,6 +407,12 @@ pub struct Skill {
     /// Вміння лише цієї героїні.
     #[serde(default)]
     pub hero: Option<Id>,
+    /// Вміння лише цього класу.
+    #[serde(default)]
+    pub class: Option<Id>,
+    /// Що й кому додає: «melee.dmg», «all.hp», «stat.mana_max».
+    #[serde(default)]
+    pub eff: Map<i32>,
     /// Бойова дія, яку відкриває вміння.
     #[serde(default)]
     pub abil: Option<Id>,
@@ -384,7 +450,7 @@ pub struct HeroDef {
     pub eq: String,
     pub spells: Map<i32>,
 }
-/// Вишкіл героїні.
+/// Клас героїні.
 #[derive(Deserialize, Debug)]
 pub struct ClassDef {
     pub name: String,
@@ -742,7 +808,38 @@ pub struct Tip {
     pub text: String,
 }
 
+/// Риса загону: `tier` — за яке звання, `roles` — кому пасує.
+#[derive(Deserialize, Debug)]
+pub struct Trait {
+    pub name: String,
+    pub icon: Id,
+    pub tier: i32,
+    pub roles: Vec<Id>,
+    pub text: String,
+    pub eff: Map<i32>,
+}
+#[derive(Deserialize, Debug)]
+pub struct Rune {
+    pub name: String,
+    pub icon: Id,
+    pub text: String,
+    pub eff: Map<i32>,
+}
+#[derive(Deserialize)]
+pub struct Growth {
+    pub traits: Map<Trait>,
+    pub runes: Map<Rune>,
+}
+/// У числі зберігаються гілка гвардії (одиниці), перша риса (десятки, сотні) й друга (тисячі).
+pub fn branch(way: i32) -> i32 {
+    way % 10
+}
+pub fn traits_of(way: i32) -> [i32; 2] {
+    [way / 10 % 100, way / 1000 % 100]
+}
+
 pub struct Db {
+    pub gr: Growth,
     pub aw: Awards,
     pub guide: Vec<Chapter>,
     pub c: Camp,
@@ -785,7 +882,7 @@ fn tables(open: bool) -> Db {
     }
     let b: Battles = t!("battles");
     let w: WorldData = t!("world");
-    Db { c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
+    Db { c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), gr: t!("growth"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
 }
 impl Db {
     /// Чи сходяться посилання між таблицями. Повертає першу розбіжність.
@@ -844,7 +941,8 @@ pub fn ranked(id: Id, rank: i32, way: i32) -> &'static Unit {
             u.atk += rank;
             u.def += rank;
             u.spd += (rank >= 3) as i32;
-            if let Some(w) = base.ways.get(way as usize - (way > 0) as usize).filter(|_| way > 0) {
+            let b = branch(way);
+            if let Some(w) = base.ways.get(b as usize - (b > 0) as usize).filter(|_| b > 0) {
                 let up = |v: i32, k: i32| (v as f32 * (1.0 + k as f32 / 100.0)).round() as i32;
                 u.name = w.name.clone();
                 u.hp = up(u.hp, w.hp);
@@ -862,6 +960,11 @@ pub fn ranked(id: Id, rank: i32, way: i32) -> &'static Unit {
                     if !u.tags.contains(t) {
                         u.tags.push(*t);
                     }
+                }
+            }
+            for t in traits_of(way) {
+                if let Some((_, t)) = db().gr.traits.get_index((t - 1).max(-1) as usize) {
+                    t.eff.iter().for_each(|(k, v)| u.grow(k, *v));
                 }
             }
             Box::leak(Box::new(u))

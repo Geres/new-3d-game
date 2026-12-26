@@ -106,7 +106,15 @@ impl UnitView {
     pub fn show_as(&mut self, id: Id, n: i32, xp: i32, way: i32, foe: bool) {
         clear_kids(&self.col);
         let rank = db::rank(xp);
-        let u = if foe { db::foe(id, g().diff) } else { db::ranked(id, rank, way) };
+        let own;
+        let u = if foe {
+            db::foe(id, g().diff)
+        } else {
+            own = if id == "hero" { db::unit(&id).clone() } else { g::troop(db::ranked(id, rank, way)) };
+            &own
+        };
+        let full = way;
+        let way = db::branch(way);
         let v = &mut self.col;
         let hero = id == "hero";
         v.add_child(&title(&u.name, 28, if foe { rgb(1.0, 0.55, 0.35) } else { GOLD }));
@@ -145,6 +153,18 @@ impl UnitView {
         } else if rank >= 3 && !foe && !u.ways.is_empty() {
             v.add_child(&strong("Може обрати гілку", 19, rgb(0.6, 1.0, 0.55)));
         }
+        for t in db::traits_of(full).into_iter().filter(|t| *t > 0) {
+            if let Some((_, t)) = db::db().gr.traits.get_index(t as usize - 1) {
+                let mut h = hb(8);
+                v.add_child(&h);
+                h.add_child(&icon(&t.icon, 24.0, rgb(0.6, 1.0, 0.55)));
+                h.add_child(&strong(&format!("{}: {}", t.name, t.text.to_lowercase()), 17, TEXT));
+            }
+        }
+        let luck: Vec<String> = [("сильний удар", u.crit), ("блок", u.block), ("менше шкоди", u.res), ("повертає здоров'я", u.drain), ("лікування", u.heal)].into_iter().filter(|q| q.1 > 0).map(|q| format!("{} {}%", q.0, q.1)).chain((u.retal > 0).then(|| format!("відповідей {}", u.retal + 1))).collect();
+        if !luck.is_empty() {
+            v.add_child(&wrap(&format!("Від класу, рис і рун: {}", luck.join(", ")), 330.0, 17, rgb(0.7, 0.85, 1.0)));
+        }
         if let Some(a) = if hero { Some(&db::db().m.acts[&g::hero().act]) } else { abil(&id) } {
             let mut h = hb(8);
             v.add_child(&h);
@@ -166,14 +186,22 @@ impl UnitView {
         let d = &u.looks[0];
         let s = d.size();
         let (p, t) = match d.file.map(|f| f.s()) {
-            Some("Yeti.gltf") => (v3(0.0, 1.9, 8.2) * s, v3(0.0, 1.35, 0.0) * s),
             Some("Bull.gltf") => (v3(0.0, 1.8, 7.0), v3(0.0, 0.9, 0.0)),
-            Some(f) if !["Fox.gltf", "Wolf.gltf", "Husky.gltf", "Stag.gltf"].contains(&f) => {
+            Some("forest_monster.glb") => {
+                let h = u.height();
+                (v3(0.0, h * 0.85, h * 4.0), v3(0.0, h * 0.62, 0.0))
+            }
+            Some(f) if !["Fox.gltf", "Wolf.gltf", "Husky.gltf"].contains(&f) => {
                 let q = art::bounds(&m);
                 let (h, c) = (q.size.y.max(q.size.x * 0.8) * s, (q.position.y + q.size.y * 0.5) * s);
                 (v3(0.0, c + h * 0.2, h * 2.7), v3(0.0, c, 0.0))
             }
             Some(_) => (v3(0.0, 0.95, 4.2), v3(0.0, 0.55, 0.0)),
+            None if d.beast.is_some() => {
+                let h = u.height();
+                (v3(0.0, h * 0.75, h * 3.4), v3(0.0, h * 0.48, 0.0))
+            }
+            None if d.mount.as_ref().is_some_and(|m| m.file == "mammoth") => (v3(0.0, 3.2, 13.5), v3(0.0, 1.9, 0.0)),
             None if d.mount.is_some() => (v3(0.0, 2.1, 8.4), v3(0.0, 1.35, 0.0)),
             None => (v3(0.0, 1.25, 4.6) * s, v3(0.0, 0.95, 0.0) * s),
         };

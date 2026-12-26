@@ -29,6 +29,7 @@ async fn snap(n: &str) {
         i.save_jpg_ex(&format!("/tmp/s_{n}.jpg")).quality(0.9).done();
         let r = RenderingServer::singleton();
         use rendering_server::RenderingInfo as I;
+        godot_print!("memory {} MB, video {} MB, textures {} MB", Os::singleton().get_static_memory_usage() / 1_000_000, r.get_rendering_info(I::VIDEO_MEM_USED) / 1_000_000, r.get_rendering_info(I::TEXTURE_MEM_USED) / 1_000_000);
         godot_print!("shot {n}: draws {} tris {}k objects {}", r.get_rendering_info(I::TOTAL_DRAW_CALLS_IN_FRAME), r.get_rendering_info(I::TOTAL_PRIMITIVES_IN_FRAME) / 1000, r.get_rendering_info(I::TOTAL_OBJECTS_IN_FRAME));
     }
 }
@@ -115,8 +116,37 @@ pub async fn run() {
     if has("files") {
         godot_print!("militia hp {}, bad {:#?}", db::unit("militia").hp, crate::files::take_bad());
     }
+    if has("ride") {
+        game::lock(false);
+        pm().toggle_mount();
+        for (n, k, yaw) in [("r0", 0.0f32, 0.6f32), ("r1", 1.0, 1.9)] {
+            {
+                let mut p = pm();
+                p.active = true;
+                p.yaw = yaw;
+            }
+            if k > 0.0 {
+                Input::singleton().action_press("fwd");
+                Input::singleton().action_press("sprint");
+                rt::sleep(1.6).await;
+                pm().yaw += 1.4;
+                rt::sleep(0.5).await;
+            }
+            rt::sleep(0.8).await;
+            snap(n).await;
+            Input::singleton().action_release("fwd");
+            Input::singleton().action_release("sprint");
+        }
+        game::lock(true);
+    }
+    if has("horse") {
+        horse().await;
+    }
     if has("field") {
-        shots("bridge", &[("raiders", 6), ("aurochs_riders", 2), ("fire_elementals", 2), ("iron_golems", 4), ("light_spirits", 5), ("red_dragon", 1), ("ice_elementals", 2), ("black_knight", 1), ("great_eagles", 3)], "fld").await;
+        shots("bridge", &[("raiders", 6), ("treants", 2), ("shrooms", 2), ("yetis", 2), ("werewolves", 6), ("chimeras", 2), ("cavalry", 6), ("wolves", 6), ("stone_giants", 2)], "fld").await;
+    }
+    if has("grow") {
+        grow().await;
     }
     if has("troops") {
         troops().await;
@@ -536,12 +566,12 @@ async fn camp16() {
     assert!(g().army[0].ripe() && !g().army[1].ripe());
     let hp = g().army[0].unit().hp;
     screens::ways().await;
-    assert!(g().army[0].3 == 1 && g().army[0].unit().hp > hp, "гілку не обрано");
+    assert!(db::branch(g().army[0].3) == 1 && g().army[0].unit().hp > hp, "гілку не обрано");
     // гілка не губиться в резерві й не змішується з іншою
     gm().army.push(Squad("swords".into(), 3, 600, 2));
-    assert!(gs::to_reserve(0) && g().reserve[0].3 == 1);
-    assert!(gs::to_reserve(1) && g().reserve.len() == 2 && g().reserve[1].3 == 2, "{:?}", g().reserve);
-    assert!(gs::from_reserve(0) && g().army.last().unwrap().3 == 1);
+    assert!(gs::to_reserve(0) && db::branch(g().reserve[0].3) == 1);
+    assert!(gs::to_reserve(1) && g().reserve.len() == 2 && db::branch(g().reserve[1].3) == 2, "{:?}", g().reserve);
+    assert!(gs::from_reserve(0) && db::branch(g().army.last().unwrap().3) == 1);
     for (id, u) in &db().u.units {
         for k in 1..=u.ways.len() as i32 {
             let q = db::ranked(*id, 3, k);
@@ -818,13 +848,14 @@ async fn cards() {
         e.set_bg_color(if d.ash || d.dark { rgb(0.16, 0.085, 0.06) } else if d.fog || d.frost { rgb(0.06, 0.1, 0.14) } else { rgb(0.1, 0.13, 0.15) });
         let s = d.size();
         let (h, m) = match d.file.map(|f| f.s()) {
+            None if d.beast.is_some() => (u.height() * 1.4, u.height() * 0.5),
+            None if d.mount.as_ref().is_some_and(|m| m.file == "mammoth") => (6.0, 2.0),
             None if d.mount.is_some() => (3.9, 1.4),
             None if d.build.is_some() => (2.5 * s, 1.0 * s),
             None => (2.2 * s, 0.98 * s),
-            Some("Yeti.gltf") => (3.9 * s, 1.45 * s),
+            Some("forest_monster.glb") => (u.height() * 1.55, u.height() * 0.66),
             Some("Bull.gltf") => (10.5 * s, 2.7 * s),
             Some("Fox.gltf" | "Wolf.gltf" | "Husky.gltf") => (5.5 * s, 1.45 * s),
-            Some("Stag.gltf") => (7.6 * s, 2.6 * s),
             Some(_) => {
                 let q = crate::art::bounds(&n);
                 let w = q.size.x.max(q.size.z * 0.8);
@@ -1114,6 +1145,8 @@ async fn pad() {
     {
         let mut s = gm();
         s.points = 1;
+        s.hpoints = 0;
+        s.kpoints = 0;
         s.skills.clear();
     }
     btn(JoyButton::DPAD_UP).await;
@@ -1361,6 +1394,17 @@ async fn shots(id: &'static str, l: &[(&str, i32)], n: &str) {
         x.aim();
     }
     snap(&format!("{n}0")).await;
+    if n == "fld" {
+        // зблизька: ліва половина ряду
+        let p = b().stacks.iter().find(|q| q.id == "treants").map(|q| q.pos()).unwrap();
+        let mut c = Camera3D::new_alloc();
+        b().root.clone().add_child(&c);
+        c.set_fov(45.0);
+        c.look_at_from_position(p + v3(3.0, 6.0, 10.0), p + v3(1.5, 1.2, 0.0));
+        c.make_current();
+        snap("near").await;
+        c.queue_free();
+    }
     if n == "b" {
         bm().open_book();
         snap("b1").await;
@@ -1687,4 +1731,169 @@ async fn troops() {
         rt::frames(3).await;
     }
     godot_print!("troops ok");
+}
+
+/// Кінь і вершниця з трьох боків у студії.
+async fn horse() {
+    w().root.clone().set_visible(false);
+    let mut vp = SubViewport::new_alloc();
+    vp.set_size(Vector2i::new(700, 560));
+    vp.set_use_own_world_3d(true);
+    vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
+    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    game::host().add_child(&vp);
+    let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
+    e.set_bg_color(rgb(0.3, 0.33, 0.36));
+    let mut c = Camera3D::new_alloc();
+    c.set_fov(26.0);
+    vp.add_child(&c);
+    for (n, id) in std::env::var("UNITS").unwrap_or("horse+raiders+cavalry+treants+lava_giant+mire_lord+wolves+bulls".into()).split("+").into_iter().enumerate() {
+        let f = if id == "horse" {
+            let root = node3();
+            let h = crate::hero::make_horse();
+            root.clone().add_child(&h);
+            let mut r = crate::hero::make_hero();
+            crate::hero::mount(&h, &mut r, "Ride");
+            crate::art::play(&h, "Idle", 0.0, 1.0);
+            root
+        } else {
+            let f = crate::art::figure(id, 0);
+            crate::art::play(&f, &db::unit(id).idle, 0.0, 1.0);
+            f
+        };
+        vp.add_child(&f);
+        let h = if id == "horse" { 2.8 } else { db::unit(id).height().max(1.3) * 1.15 };
+        for (k, a) in [-90.0f32, -35.0, -50.0].into_iter().enumerate() {
+            // третій знімок — удар
+            if k == 2 && id != "horse" {
+                crate::art::play(&f, &db::unit(id).hit, 0.0, 1.0);
+                rt::sleep(0.42).await;
+            }
+            f.clone().set_rotation_degrees(v3(0.0, a, 0.0));
+            c.look_at_from_position(v3(0.0, h * 0.55, h * 2.3), v3(0.0, h * 0.42, 0.0));
+            rt::frames(3).await;
+            if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
+                i.save_png(&format!("/tmp/hz_{n}{k}.png"));
+            }
+        }
+        f.free();
+    }
+    vp.queue_free();
+}
+
+/// 1.9: дерева класів, риси загонів і руни.
+async fn grow() {
+    let classes: Vec<Id> = db().m.classes.keys().copied().collect();
+    assert_eq!(classes.len(), 5);
+    for c in classes.iter().filter(|_| headless()) {
+        gs::start_as("yaryna", c);
+        army(&[("swords", 5), ("archers", 5), ("healers", 5), ("cavalry", 2), ("molfars", 2)]);
+        {
+            let mut s = gm();
+            s.kpoints = 60;
+            s.lead = 400;
+        }
+        gs::sync();
+        let base: Vec<db::Unit> = g().army.iter().map(|q| gs::troop(q.unit())).collect();
+        let ids: Vec<Id> = db().m.skills.iter().filter(|(_, d)| d.class == Some(*c)).map(|q| *q.0).collect();
+        assert_eq!(ids.len(), 12, "{c}");
+        for _ in 0..9 {
+            for i in &ids {
+                gs::learn(*i);
+            }
+        }
+        assert!(ids.iter().all(|i| gs::rank_of(i) == db().m.skills[i].vals.len()), "{c}: не все вивчено");
+        let l: Vec<String> = g().army.iter().zip(&base).filter_map(|(q, b)| {
+            let u = gs::troop(q.unit());
+            let gain = u.hp > b.hp || u.dmg != b.dmg || u.crit > 0 || u.block > 0 || u.heal > 0;
+            gain.then(|| format!("{} {}→{} шк {:?}→{:?} крит {} блок {} ліки {}", u.name, b.hp, u.hp, b.dmg, u.dmg, u.crit, u.block, u.heal))
+        }).collect();
+        godot_print!("{c}: {}", l.join("; "));
+        assert!(!l.is_empty());
+        let act = gs::acts().into_iter().find(|a| a.starts_with("c_")).expect("немає дії класу");
+        FAST.set(3.0);
+        battle::start("fort".into(), None, 5.0, false);
+        my_turn().await;
+        while !b().hero_turn() {
+            battle::do_guard();
+            rt::frames(2).await;
+            my_turn().await;
+        }
+        let (s, t) = {
+            let mut x = bm();
+            x.mana = 1;
+            (x.hs, x.alive(1).into_iter().max_by_key(|q| x.stacks[*q].total()).unwrap())
+        };
+        bm().take_act(act);
+        let was = b().stacks[t].total();
+        battle::abil_test(s, if act == "c_scout" { t } else { s }).await;
+        let x = b();
+        assert!(match act.s() {
+            "c_scout" => x.stacks[t].total() < was,
+            "c_mage" => x.mana > 1,
+            "c_guard" => x.alive(0).iter().all(|q| x.stacks[*q].stone > 0),
+            _ => x.stacks.iter().any(|q| q.side == 0 && q.rage > 0),
+        }, "{act} не подіяла");
+        drop(x);
+        battle::toggle_auto();
+        rt::until(|| b().done.is_some()).await;
+        battle::close();
+        rt::frames(3).await;
+    }
+    // риси й гілка разом, збереження їх пам'ятає
+    army(&[("swords", 5), ("archers", 5), ("healers", 5), ("wolves", 5)]);
+    for i in 0..4 {
+        gm().army[i].2 = 600;
+        for tier in [1, 2] {
+            let q = g().army[i];
+            assert_eq!(q.eager(), Some(tier));
+            let of = q.offers(tier);
+            assert_eq!(of.len(), 3, "{}: {of:?}", q.0);
+            gs::set_trait(gs::List::Army, i, tier, of[0]);
+        }
+        assert!(g().army[i].eager().is_none() && g().army[i].ripe());
+        gs::set_way(gs::List::Army, i, 2);
+        let q = g().army[i];
+        assert!(db::branch(q.3) == 2 && !q.ripe());
+        let u = q.unit();
+        godot_print!("{}: {:?} hp {} dmg {:?} crit {} block {} heal {}", u.name, db::traits_of(q.3), u.hp, u.dmg, u.crit, u.block, u.heal);
+        assert_eq!(u.name, db::unit(&q.0).ways[1].name);
+    }
+    // руни
+    gm().gold = 90000;
+    let w: Id = "w_captain".into();
+    assert!(!gs::rune_free(&w));
+    for _ in 0..3 {
+        assert!(gs::upgrade(w));
+    }
+    assert!(gs::rune_free(&w));
+    let hp = gs::stat("hp");
+    let of = gs::rune_offers(&w, 3);
+    assert_eq!(of.len(), 3);
+    gs::set_rune(w, "stone".into());
+    assert!(!gs::rune_free(&w) && gs::stat("hp") == hp + 25);
+    let c = g().class;
+    let k = g().kpoints;
+    assert!(gs::change_class(classes[0]) && g().class != c && g().kpoints >= k);
+    let keep = g().clone();
+    gs::save();
+    assert!(gs::load_game() && g().army == keep.army && g().runes == keep.runes);
+    gs::delete_save();
+    gm().kpoints = 9;
+    for i in ["kwa1", "kwa1", "kwa2", "kwb1", "kwh1"] {
+        gs::learn(i.into());
+    }
+    window(screens::skills(), "gr_skills").await;
+    window(screens::gear(), "gr_gear").await;
+    window(screens::army(), "gr_army").await;
+    rt::spawn(async {
+        let _ = screens::choose().await;
+    });
+    rt::sleep(0.6).await;
+    snap("gr_choose").await;
+    while screens::busy() {
+        shut_top();
+        rt::frames(3).await;
+    }
+    godot_print!("grow ok");
 }

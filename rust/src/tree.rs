@@ -14,12 +14,15 @@ const STEP: Vector2 = Vector2::new(200.0, 134.0);
 
 /// Вміння гілки, доступні обраній героїні.
 pub fn of(b: usize) -> Vec<Id> {
-    let h = g().hero;
-    db().m.skills.iter().filter(|(_, d)| d.b == b && d.hero.is_none_or(|x| x == h)).map(|(k, _)| *k).collect()
+    let (h, c) = (g().hero, g().class);
+    db().m.skills.iter().filter(|(_, d)| d.b == b && d.hero.is_none_or(|x| x == h) && d.class.is_none_or(|x| x == c)).map(|(k, _)| *k).collect()
 }
 /// Назва гілки: особиста зветься так, як власна навичка героїні.
 pub fn branch_name(b: usize) -> String {
     let n = &db().m.branches[b].name;
+    if b == 5 {
+        return db().m.classes[&g().class].name.clone();
+    }
     if n.is_empty() { db().m.acts[&g::hero().act].name.clone() } else { n.clone() }
 }
 fn spot(id: &str) -> Vector2 {

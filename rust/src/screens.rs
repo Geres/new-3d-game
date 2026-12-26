@@ -336,7 +336,7 @@ pub async fn army() {
     let mut v = w.center(1200.0);
     let ch: Chan<Army> = Chan::new();
     let mut top = heading(&mut v, &format!("{}, рівень {}", g::hero_name(), g().level));
-    let pts = g().points + g().hpoints;
+    let pts = g::free_points();
     let tal = if pts > 0 { format!("Вміння ({pts})") } else { "Вміння".into() };
     for (t, n, wd) in [("Спорядження", 3, 180.0), (tal.as_str(), 1, 160.0), ("Карта", 2, 120.0)] {
         let c = ch.clone();
@@ -370,7 +370,7 @@ pub async fn army() {
     v.add_child(&f);
     f.add_child(&hint("ui_accept", "Взяти й поміняти місцями", 19).0);
     f.add_child(&hint("army", "У резерв або назад", 19).0);
-    f.add_child(&hint("b_wait", "Обрати гілку гвардії", 19).0);
+    f.add_child(&hint("b_wait", "Обрати рису або гілку", 19).0);
     f.add_child(&spacer());
     let c = ch.clone();
     f.add_child(&button("Закрити", 160.0, move || c.send(Army::Go(0))));
@@ -454,7 +454,7 @@ pub async fn army() {
                     break 4;
                 }
                 snd::play("error", 0.5);
-                toast(if q.is_some_and(|q| q.3 > 0) { "Цей загін уже обрав свій шлях" } else { "Гілку обирає лише гвардія: три зірки" });
+                toast(if q.is_some_and(|q| db::branch(q.3) > 0) { "Цей загін уже обрав свій шлях" } else { "Гілку обирає лише гвардія: три зірки" });
             }
             Army::Go(n) => break n,
         }
@@ -465,7 +465,9 @@ pub async fn army() {
         2 => map().await,
         3 => gear().await,
         4 => {
-            choose_way(if at.0 == 0 { g::List::Army } else { g::List::Reserve }, at.1 as usize).await;
+            let l = if at.0 == 0 { g::List::Army } else { g::List::Reserve };
+            while choose_trait(l, at.1 as usize).await {}
+            choose_way(l, at.1 as usize).await;
             Box::pin(army()).await;
         }
         _ => {}
@@ -487,10 +489,29 @@ async fn choose_way(l: g::List, i: usize) -> bool {
     toast(format!("{} стали: {}", u.name, u.ways[k].name));
     true
 }
-/// Після бою: усі, хто щойно став гвардією.
+/// Загін обирає рису за нове звання. `false` — відкладено.
+async fn choose_trait(l: g::List, i: usize) -> bool {
+    let q = if l == g::List::Army { g().army.get(i).copied() } else { g().reserve.get(i).copied() };
+    let Some((q, tier)) = q.and_then(|q| q.eager().map(|t| (q, t))) else { return false };
+    crate::teach::first("traits").await;
+    let of = q.offers(tier);
+    let d = &db().gr.traits;
+    let o: Vec<String> = of.iter().map(|k| format!("{}: {}", d[k].name, d[k].text)).chain(["Вирішу пізніше".into()]).collect();
+    let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
+    let k = talk(&format!("{}: {}", q.unit().name, db::RANKS[tier as usize].0.to_lowercase()), "Загін набрався досвіду. Чому їх навчити? Рису не можна змінити.", &o).await;
+    if k >= of.len() {
+        return false;
+    }
+    g::set_trait(l, i, tier, of[k]);
+    snd::play("magic", 0.8);
+    toast(format!("{}: {}", q.unit().name, d[&of[k]].name));
+    true
+}
+/// Після бою: риси за нові звання та гілки гвардії.
 pub async fn ways() {
     let mut i = 0;
     while i < g().army.len() {
+        while g().army[i].eager().is_some() && choose_trait(g::List::Army, i).await {}
         let ripe = g().army[i].ripe();
         if ripe {
             choose_way(g::List::Army, i).await;
@@ -644,6 +665,19 @@ fn item_row(id: &str, note: &str) -> Gd<Button> {
     h.add_child(&label(note, 18, DIM));
     b
 }
+/// Річ приймає руну: вибір з трьох.
+async fn choose_rune(id: Id) {
+    crate::teach::first("runes").await;
+    let of = g::rune_offers(&id, g::item_level(&id));
+    let d = &db().gr.runes;
+    let o: Vec<String> = of.iter().map(|k| format!("{}: {}", d[k].name, d[k].text)).collect();
+    let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
+    let k = talk(&format!("{}: місце для руни", item(&id).name), "Метал ще гарячий. Яку руну вибити? Вона діє, поки річ на тобі.", &o).await;
+    if let Some(r) = of.get(k) {
+        g::set_rune(id, *r);
+        snd::play("magic", 0.8);
+    }
+}
 /// Опис речі: показники, порівняння з вдягненою, комплект.
 fn item_info(v: &mut Gd<VBoxContainer>, id: Id, w: f32) {
     clear_kids(v);
@@ -653,6 +687,16 @@ fn item_info(v: &mut Gd<VBoxContainer>, id: Id, w: f32) {
     v.add_child(&title(&if lv > 0 { format!("{} +{lv}", it.name) } else { it.name.clone() }, 25, r.col));
     v.add_child(&label(&format!("{}, {}", db().i.slots[&it.slot], r.name), 17, DIM));
     v.add_child(&wrap(&stats_or(&id, lv, "Без бонусів"), w, 20, TEXT));
+    for k in g().runes.get(&id).into_iter().flatten() {
+        if let Some(q) = db().gr.runes.get(k) {
+            v.add_child(&wrap(&format!("{}: {}", q.name, q.text), w, 18, rgb(0.65, 0.9, 1.0)));
+        }
+    }
+    if !it.stats.is_empty()
+        && let Some(n) = g::RUNE_AT.iter().find(|q| **q > lv)
+    {
+        v.add_child(&wrap(&format!("Наступна руна на +{n}"), w, 16, DIM));
+    }
     if !g().items.contains(&id) {
         v.add_child(&wrap("Ще не знайдено: шукай у скринях, крамницях і після боїв.", w, 17, rgb(1.0, 0.7, 0.45)));
     }
@@ -1056,6 +1100,9 @@ pub async fn gear() {
                     snd::pitched("wood", 0.9, 1.6);
                     snd::play("coins", 0.6);
                     toast(format!("{}: тепер +{}", item(&id).name, g::item_level(&id)));
+                    if g::rune_free(&id) {
+                        choose_rune(id).await;
+                    }
                     (slots_new, bag_new) = (true, true);
                 }
                 Some(id) => {
@@ -1318,10 +1365,18 @@ enum Skl {
     Tab(i32),
     Reset,
     Done,
+    Class,
 }
-thread_local!(static BRANCH: Cell<usize> = const { Cell::new(0) });
+thread_local!(static BRANCH: Cell<usize> = const { Cell::new(5) });
 pub async fn skills() {
     crate::teach::first("skills").await;
+    crate::teach::first("class").await;
+    // відкриваємо гілку, де є що вивчити
+    if g::points_in(BRANCH.get()) == 0
+        && let Some(n) = [5, 4, 0, 1, 2, 3].into_iter().find(|n| g::points_in(*n) > 0)
+    {
+        BRANCH.set(n);
+    }
     let mut w = Win::open(0.65);
     let mut v = w.center(1220.0);
     let ch: Chan<Skl> = Chan::new();
@@ -1332,7 +1387,7 @@ pub async fn skills() {
         let c = ch.clone();
         let mut x = button("", 0.0, move || c.send(Skl::Tab(i as i32)));
         x.set_focus_mode(FocusMode::NONE);
-        min_size(&x, 228.0, 60.0);
+        min_size(&x, 190.0, 60.0);
         let mut q = hb(8);
         pass(&q);
         x.add_child(&q);
@@ -1382,6 +1437,8 @@ pub async fn skills() {
     f.add_child(&hint("b_def", "", 19).0);
     f.add_child(&hint("b_abil", "Гілки", 19).0);
     f.add_child(&spacer());
+    let c = ch.clone();
+    f.add_child(&button("Змінити клас", 170.0, move || c.send(Skl::Class)));
     let c = ch.clone();
     f.add_child(&button(&format!("Забути все · {} зол.", g::reset_cost()), 250.0, move || c.send(Skl::Reset)));
     let c = ch.clone();
@@ -1454,6 +1511,22 @@ pub async fn skills() {
                     snd::play("error", 0.5);
                 }
             }
+            Skl::Class => {
+                let l: Vec<Id> = db().m.classes.keys().copied().filter(|k| *k != g().class).collect();
+                let o: Vec<String> = l.iter().map(|k| db().m.classes[k].name.clone()).chain(["Лишити як є".into()]).collect();
+                let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
+                let k = talk("Змінити клас", &format!("Зараз: {}. Перехід коштує {} золота, очки класу повернуться.", db().m.classes[&g().class].name, g::class_cost()), &o).await;
+                if let Some(c) = l.get(k) {
+                    if g::change_class(*c) {
+                        snd::play("magic", 0.9);
+                        BRANCH.set(5);
+                    } else {
+                        snd::play("error", 0.6);
+                        toast("Замало золота");
+                    }
+                }
+                fresh = true;
+            }
             Skl::Reset if !sure => {
                 sure = true;
                 toast("Натисни ще раз, щоб забути всі вміння й повернути очки");
@@ -1483,7 +1556,7 @@ enum Pick {
     Back,
     Diff(i32),
 }
-/// Нова гра: героїня, вишкіл, складність, а потім три стартові загони. `false` — передумали.
+/// Нова гра: героїня, клас, складність, а потім три стартові загони. `false` — передумали.
 pub async fn choose() -> bool {
     let mut again = false;
     while choose_hero(again).await {
@@ -1550,7 +1623,7 @@ pub async fn first_army() -> bool {
         r.add_child(&wrap(&format!("{}, {}: завжди йдуть із нею, понад три обрані загони.", unit(&q.0).name, q.1), 460.0, 20, rgb(0.7, 1.0, 0.6)));
     }
     if let Some(q) = db().m.classes[&class].army {
-        l.add_child(&wrap(&format!("Вишкіл додає ще воїнів: {}, {}.", unit(&q.0).name.to_lowercase(), q.1), 540.0, 20, rgb(0.7, 0.85, 1.0)));
+        l.add_child(&wrap(&format!("Клас додає ще воїнів: {}, {}.", unit(&q.0).name.to_lowercase(), q.1), 540.0, 20, rgb(0.7, 0.85, 1.0)));
     }
     let mut f = hb(20);
     v.add_child(&f);
@@ -1628,16 +1701,16 @@ async fn choose_hero(again: bool) -> bool {
         l.add_child(&b);
         hb_.push((*id, b));
     }
-    l.add_child(&strong("Вишкіл", 21, GOLD));
+    l.add_child(&strong("Клас", 21, GOLD));
     let mut cb: Vec<(Id, Gd<Button>)> = vec![];
     let mut cr = hb(8);
     l.add_child(&cr);
     for (id, d) in &db().m.classes {
         let mut b = Button::new_alloc();
-        min_size(&b, 94.0, 74.0);
+        min_size(&b, 54.0, 60.0);
         let i = icon(&d.icon, 0.0, TEXT);
         b.add_child(&i);
-        dock(&i, LayoutPreset::FULL_RECT, 14);
+        dock(&i, LayoutPreset::FULL_RECT, 8);
         lively(&b);
         send(&b, "focus_entered", &ch, Pick::Class(*id));
         send(&b, "pressed", &ch, Pick::Class(*id));
@@ -1665,7 +1738,7 @@ async fn choose_hero(again: bool) -> bool {
     v.add_child(&f);
     f.add_child(&hint("ui_accept", "Обрати цю героїню", 19).0);
     f.add_child(&hint("b_def", "", 19).0);
-    f.add_child(&hint("b_abil", "Змінити вишкіл", 19).0);
+    f.add_child(&hint("b_abil", "Змінити клас", 19).0);
     f.add_child(&spacer());
     let c = ch.clone();
     f.add_child(&button("Далі: військо", 220.0, move || c.send(Pick::Go)));
@@ -1673,10 +1746,10 @@ async fn choose_hero(again: bool) -> bool {
     f.add_child(&button("Назад", 150.0, move || c.send(Pick::Back)));
     let turn: Rc<Cell<usize>> = Rc::new(Cell::new(0));
     let ids: Vec<Id> = db().m.classes.keys().copied().collect();
-    for (k, d) in [("b_def", 2usize), ("b_abil", 1)] {
+    for (k, d) in [("b_def", db().m.classes.len() - 1), ("b_abil", 1)] {
         let (c, t, ids) = (ch.clone(), turn.clone(), ids.clone());
         w.key(k, move || {
-            t.set((t.get() + d) % 3);
+            t.set((t.get() + d) % ids.len());
             c.send(Pick::Class(ids[t.get()]));
         });
     }
@@ -1719,7 +1792,7 @@ async fn choose_hero(again: bool) -> bool {
         q.add_child(&icon(&c.icon, 40.0, rgb(0.7, 0.85, 1.0)));
         let mut t = vb(0);
         q.add_child(&t);
-        t.add_child(&strong(&format!("Вишкіл: {}", c.name), 20, rgb(0.7, 0.85, 1.0)));
+        t.add_child(&strong(&format!("Клас: {}", c.name), 20, rgb(0.7, 0.85, 1.0)));
         t.add_child(&wrap(&c.text, 430.0, 18, DIM));
         info.add_child(&strong("Перше військо", 20, TEXT));
         let mut r = hb(8);
@@ -1976,7 +2049,7 @@ pub async fn result(win: bool, id: Id, lost: &[Squad], back: &[(Id, i32)], up: &
 pub async fn level_up() {
     snd::play("magic", 1.0);
     let t = format!("Новий рівень: {}", g().level);
-    say(&t, &format!("Лідерство +12. Очок для війська й магії: {}, для героїні: {}. Розподіли їх у дереві вмінь.", g().points, g().hpoints)).await;
+    say(&t, &format!("Лідерство +12. Очок для війська й магії: {}, для героїні: {}, для класу: {}. Розподіли їх у дереві вмінь.", g().points, g().hpoints, g().kpoints)).await;
     skills().await;
 }
 

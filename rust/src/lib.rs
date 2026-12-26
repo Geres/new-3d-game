@@ -35,6 +35,8 @@ mod deeds;
 mod teach;
 mod annals;
 mod rig;
+mod beast;
+mod tack;
 
 struct Popil;
 #[gdextension]
