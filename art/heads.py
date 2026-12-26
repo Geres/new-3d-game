@@ -26,6 +26,16 @@ H = dict(
                  morph=[('jaw', .009), ('nosew', .006), ('nosel', .002), ('hump', .003), ('brow', .005), ('cheek', .003), ('chin', .004), ('neck', .010), ('bent', .003)]),
 )
 
+# люди довкола: по три обличчя; волосся й брови фарбує гра, тож тут вони сірі
+_g = dict(brow=(.5, .5, .5), hair=(.46, .46, .46), hair2=(.8, .8, .8), style=None, folk=True)
+FOLK = dict(
+    f1=dict(sex='Female', seed=11, skin=(.79, .585, .475), flush=(.78, .37, .31), lips=(.66, .32, .29), iris=(.24, .36, .50), freckles=.6, age=.15, stubble=0, scar=None, brow_h=.0050, brow_arch=.005, morph=[('jaw', -.002), ('lips', .001), ('nosew', -.001), ('cheek', .002)], **_g),
+    f2=dict(sex='Female', seed=12, skin=(.70, .49, .375), flush=(.68, .31, .24), lips=(.57, .28, .24), iris=(.26, .16, .08), freckles=.2, age=.35, stubble=0, scar=None, brow_h=.0056, brow_arch=.003, morph=[('jaw', .003), ('nosel', .002), ('cheek', .003), ('chin', .001)], **_g),
+    f3=dict(sex='Female', seed=13, skin=(.75, .56, .46), flush=(.72, .38, .33), lips=(.60, .35, .31), iris=(.30, .38, .26), freckles=.1, age=.85, stubble=0, scar=None, brow_h=.0048, brow_arch=.004, morph=[('hollow', -.003), ('nosel', .003), ('hump', .001), ('lips', -.001)], **_g),
+    m1=dict(sex='Male', seed=14, skin=(.72, .51, .40), flush=(.71, .33, .26), lips=(.56, .33, .28), iris=(.26, .38, .48), freckles=.2, age=.3, stubble=.7, scar=None, brow_h=.0068, brow_arch=.003, morph=[('jaw', .002), ('nosew', .001), ('cheek', .002)], **_g),
+    m2=dict(sex='Male', seed=15, skin=(.63, .43, .325), flush=(.62, .28, .21), lips=(.49, .28, .23), iris=(.24, .15, .08), freckles=.1, age=.55, stubble=1., scar='brow', brow_h=.0078, brow_arch=.001, morph=[('jaw', .006), ('nosew', .004), ('hump', .003), ('brow', .003), ('chin', .003)], **_g),
+    m3=dict(sex='Male', seed=16, skin=(.75, .565, .465), flush=(.73, .38, .32), lips=(.58, .36, .31), iris=(.28, .34, .28), freckles=.2, age=.95, stubble=.4, scar=None, brow_h=.0072, brow_arch=.003, morph=[('hollow', -.005), ('nosel', .005), ('jaw', -.002), ('brow', .002)], **_g))
+
 
 def g(x, s): return np.exp(-(x / s) ** 2)
 
@@ -162,8 +172,11 @@ def paint(h, m, name):
     rim = g(np.hypot((ax - ex) / 1.55, (y - ey)) - .0098, .0014) * front; c *= (1 - (.42 if h['sex'] == 'Female' else .25) * rim)[..., None]
     c *= (.60 + .40 * np.clip(A * 1.12, 0, 1) ** 1.1)[..., None] * (1 - .22 * np.array([0, .7, 1.], np.float32) * (1 - np.clip(A * 1.12, 0, 1))[..., None])
     shine = front * (g(np.hypot(ax, y - f['nose'] - .01), .018) + .6 * g(y - f['hair'] + .025, .018) * g(ax, .04)); R = np.clip(R - .10 * shine - .05 * front + .08 * fine, .28, .9)
-    save(OUT + f'{name}_skin.jpg', c, 93); save(OUT + f'{name}_skin_n.png', normal_map(H_, S, 2.1))
-    orm = np.stack([np.clip(A * 1.15, 0, 1), R, np.zeros_like(R)], -1); save(OUT + f'{name}_skin_r.jpg', cv2.resize(orm, (1024, 1024), interpolation=cv2.INTER_AREA), 90)
+    small = lambda i, n: cv2.resize(i, (n, n), interpolation=cv2.INTER_AREA)
+    # синій канал — де фарбувати під колір волосся
+    dye = np.clip(np.maximum(hm, b * .95), 0, 1) if h.get('folk') else np.zeros_like(R); orm = np.stack([np.clip(A * 1.15, 0, 1), R, dye], -1); nm = normal_map(H_, S, 2.1)
+    if h.get('folk'): save(OUT + f'{name}_skin.jpg', small(c, 1024), 92); save(OUT + f'{name}_skin_n.jpg', small(nm, 1024), 93); save(OUT + f'{name}_skin_r.jpg', small(orm, 1024), 90)
+    else: save(OUT + f'{name}_skin.jpg', c, 93); save(OUT + f'{name}_skin_n.jpg', nm, 94); save(OUT + f'{name}_skin_r.jpg', small(orm, 1024), 90)
 
 
 def eyes(h, name):
@@ -194,21 +207,24 @@ def arms(h, name):
 
 
 if __name__ == '__main__':
-    who = sys.argv[1:] or list(H)
+    who = sys.argv[1:] or list(H) + list(FOLK) + ['locks']
     for k in who:
-        h = H[k]; src = Src(f"Regular_{h['sex']}_OnlyHead"); skin = eye = hairm = None
+        if k == 'locks':
+            import hairs
+            hairs.locks(); continue
+        h = {**H, **FOLK}[k]; src = Src(f"Regular_{h['sex']}_OnlyHead"); skin = eye = hairm = None
         for q in src.g['meshes']:
             for p in src.prims(q['name']):
                 if 'Regular' in p['mat']: skin = p
                 elif 'Eyes' in p['mat']: eye = p
                 else: hairm = p
-        skin['nrm'] = smooth_normals(skin['pos'], skin['tri']); m = subdivide(skin, 1); m['pos0'] = m['pos']; m['pos'] = morph(m['pos0'], h); m['nrm'] = smooth_normals(m['pos'], m['tri']); m['uv'] = pack(m['uv']); m['mat'] = 'Skin'
+        skin['nrm'] = smooth_normals(skin['pos'], skin['tri']); m = subdivide(skin, 0 if h.get('folk') else 1); m['pos0'] = m['pos']; m['pos'] = morph(m['pos0'], h); m['nrm'] = smooth_normals(m['pos'], m['tri']); m['uv'] = pack(m['uv']); m['mat'] = 'Skin'
         eye['pos'] = morph(eye['pos'], h); eye['mat'] = 'Eye'
         paint(h, m, k); eyes(h, k); arms(h, k)
         # вії лишаються з основи, брови — мазками
         y0 = FACE[h['sex']]['brow'] - .009; top = hairm['pos'][:, 1]; kp = (top[hairm['tri']] < y0 + .001).all(1); lash = dict(hairm, tri=hairm['tri'][kp], mat='Lash'); lash['pos'] = morph(lash['pos'], h)
         ms = [('Hero_Head', [m]), ('Hero_Eyes', [eye])] + ([('Hero_Lashes', [lash])] if kp.any() else [])
         import hairs
-        ms += hairs.grow(k, h, m)
+        ms += hairs.grow(k, h, m) if h['style'] else []
         mats = [dict(name=n, pbrMetallicRoughness=dict(metallicFactor=0)) for n in ('Skin', 'Eye', 'Lash', 'Hair', 'Ring')]
         write_glb(OUT + f'{k}.glb', src, ms, mats, []); print(k, [(n, sum(len(q['tri']) for q in l)) for n, l in ms])

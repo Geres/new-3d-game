@@ -4,9 +4,12 @@ render_mode cull_back;
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D nrm : hint_normal, filter_linear_mipmap_anisotropic;
 uniform sampler2D orm : filter_linear_mipmap;
+// волосся на шкірі й брови: сірі в карті, колір свій у кожного
+uniform vec4 hair : source_color = vec4(0.3, 0.2, 0.12, 1.0);
 void fragment() {
 	vec3 o = texture(orm, UV).rgb;
-	ALBEDO = texture(tex, UV).rgb;
+	vec3 c = texture(tex, UV).rgb;
+	ALBEDO = mix(c, hair.rgb * dot(c, vec3(1.6)), o.b);
 	NORMAL_MAP = texture(nrm, UV).rgb;
 	NORMAL_MAP_DEPTH = 0.75;
 	ROUGHNESS = o.g;

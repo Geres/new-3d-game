@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://hgrgvquukgmy"
-path="res://.godot/imported/ustyna_skin_n.png-6b01ed9f40ac5fadb4dff78a8fb62b72.ctex"
+uid="uid://dw21g62abmhvx"
+path="res://.godot/imported/f3_skin.jpg-5e2c89cb01df81f81035805c6b9cfbd0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/heroes/ustyna_skin_n.png"
-dest_files=["res://.godot/imported/ustyna_skin_n.png-6b01ed9f40ac5fadb4dff78a8fb62b72.ctex"]
+source_file="res://assets/heroes/f3_skin.jpg"
+dest_files=["res://.godot/imported/f3_skin.jpg-5e2c89cb01df81f81035805c6b9cfbd0.ctex"]
 
 [params]
 

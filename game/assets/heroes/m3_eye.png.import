@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dcg5h2423rtuo"
-path="res://.godot/imported/zlata_skin_n.png-67e35c0ce11c2a4db473ae8dcc7ea22a.ctex"
+uid="uid://jmd475e53v65"
+path="res://.godot/imported/m3_eye.png-f9d424916ea10aa7a2c598bdb13cec19.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/heroes/zlata_skin_n.png"
-dest_files=["res://.godot/imported/zlata_skin_n.png-67e35c0ce11c2a4db473ae8dcc7ea22a.ctex"]
+source_file="res://assets/heroes/m3_eye.png"
+dest_files=["res://.godot/imported/m3_eye.png-f9d424916ea10aa7a2c598bdb13cec19.ctex"]
 
 [params]
 

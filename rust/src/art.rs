@@ -137,7 +137,12 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
     if let Some(k) = d.face {
         own_head(&mut sk, k.s(), d.hair.is_empty());
     }
-    let plain: Vec<&str> = if d.face.is_some() { vec![] } else { std::iter::once(head).chain(d.hair.iter().map(|h| h.s())).collect() };
+    // люди довкола теж мають обличчя, а привиди й попільники лишаються безликими
+    let folk = d.face.is_none() && !(d.ash || d.fog || d.frost || d.dark);
+    if folk {
+        folk_head(&mut sk, d, body.starts_with("Female"), own_body);
+    }
+    let plain: Vec<&str> = if d.face.is_some() || folk { vec![] } else { std::iter::once(head).chain(d.hair.iter().map(|h| h.s())).collect() };
     for e in plain {
         let es = inst(&format!("res://assets/chars/{e}.gltf"));
         for mut m in meshes(&es) {
@@ -198,18 +203,71 @@ fn own_head(sk: &mut Gd<Skeleton3D>, k: &str, covered: bool) {
     }
     src.free();
 }
+/// Одне з шести облич і зачіска пасмами; хто яке має, вирішує його вигляд.
+fn folk_head(sk: &mut Gd<Skeleton3D>, d: &Look, girl: bool, body: bool) {
+    let sex = if girl { "Female" } else { "Male" };
+    let col = d.hair_col.unwrap_or(rgb(0.2, 0.12, 0.07));
+    let mut h = 7u32;
+    for x in [col.r, col.g, col.b, d.tint.map_or(0.0, |t| t.r + t.b * 3.0)] {
+        h = h.wrapping_mul(1_000_003) ^ (x * 97.0) as u32;
+    }
+    h = d.hair.iter().fold(h, |h, i| h.wrapping_mul(31).wrapping_add(i.len() as u32));
+    // сиве волосся носять старші
+    let grey = col.r.min(col.b) > 0.4 && col.r - col.b < 0.2;
+    let k = format!("{}{}", if girl { "f" } else { "m" }, if grey { 3 } else { 1 + (h >> 3) % 2 });
+    let src = inst(&format!("res://assets/heroes/{k}.glb"));
+    let tone = format!("{:.2},{:.2},{:.2}", col.r, col.g, col.b);
+    for mut m in meshes(&src) {
+        adopt(sk, &mut m);
+        let n = m.get_active_material(0).map(|x| x.get_name().to_string()).unwrap_or_default();
+        m.set_surface_override_material(0, &face_mat(&k, &if n == "Skin" { format!("Skin {tone}") } else { n }));
+    }
+    src.free();
+    for s in &d.hair {
+        let p = format!("res://assets/heroes/{sex}_{s}.glb");
+        if !ResourceLoader::singleton().exists(&p) {
+            continue;
+        }
+        let src = inst(&p);
+        for mut m in meshes(&src) {
+            adopt(sk, &mut m);
+            m.set_surface_override_material(0, &face_mat(&k, &format!("Lock {tone}")));
+        }
+        src.free();
+    }
+    if body {
+        for mut m in meshes(sk) {
+            for i in 0..m.get_mesh().unwrap().get_surface_count() {
+                if m.get_active_material(i).is_some_and(|x| x.get_name().to_string().contains("Regular")) {
+                    m.set_surface_override_material(i, &face_mat(&k, "Arm"));
+                }
+            }
+        }
+    }
+}
 fn face_mat(k: &str, n: &str) -> Gd<Material> {
     let key = format!("face {k} {n}");
     if let Some(m) = A.with(|a| a.borrow().mats.get(&key).cloned()) {
         return m;
     }
     let t = |x: &str| res::<Texture2D>(&format!("res://assets/heroes/{x}"));
+    let (n, tone) = n.split_once(' ').unwrap_or((n, ""));
+    let tone: Vec<f32> = tone.split(',').filter_map(|x| x.parse().ok()).collect();
+    let tone = if tone.len() == 3 { rgb(tone[0], tone[1], tone[2]) } else { Color::BLACK };
     let out: Gd<Material> = match n {
+        "Lock" => {
+            let mut s = shader("hair");
+            s.set_shader_parameter("tex", &t("strands.png").to_variant());
+            s.set_shader_parameter("a", &tone.darkened(0.45).to_variant());
+            s.set_shader_parameter("b", &tone.lightened(0.12).to_variant());
+            s.upcast()
+        }
         "Skin" => {
             let mut s = shader("skin");
             s.set_shader_parameter("tex", &t(&format!("{k}_skin.jpg")).to_variant());
-            s.set_shader_parameter("nrm", &t(&format!("{k}_skin_n.png")).to_variant());
+            s.set_shader_parameter("nrm", &t(&format!("{k}_skin_n.jpg")).to_variant());
             s.set_shader_parameter("orm", &t(&format!("{k}_skin_r.jpg")).to_variant());
+            s.set_shader_parameter("hair", &tone.to_variant());
             s.upcast()
         }
         "Garb" => {

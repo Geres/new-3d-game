@@ -90,6 +90,9 @@ pub struct Stack {
     /// Отрута: шкода щораунду й раунди.
     pub poison: (i32, i32),
     pub frozen: bool,
+    /// Уже бив цього бою; по кому стріляє поспіль і скільки разів.
+    begun: bool,
+    aimed: (usize, i32),
     /// Мітка слідопитки до кінця раунду, %.
     pub mark: i32,
     pub rank: i32,
@@ -1073,18 +1076,23 @@ impl Battle {
         k(a.u.boss && a.total() * 2 < a.u.hp, 1.3);
         if ranged {
             k(d.u.is("shield") && !a.u.magic, 0.65);
-            k(dist(a.cell, d.cell) > self.range_of(ai), 0.5);
+            k(dist(a.cell, d.cell) > self.range_of(ai) && !a.u.is("far"), 0.5);
+            k(a.u.is("steady") && a.ap >= a.u.spd, 1.25);
+            k(a.u.is("focus") && a.aimed.0 == di, 1.0 + 0.12 * a.aimed.1.min(4) as f32);
             k(self.high(ai, di), 1.2);
             k(d.u.ghost, 0.75);
             k(d.u.is("solid") && !a.u.magic, 0.65);
             k(self.cover(ai, di), 0.7);
         } else {
-            k(a.u.shots > 0, 0.5);
+            k(a.u.shots > 0 && !a.u.is("both"), 0.5);
         }
         k(a.rage > 0, 1.0 + a.rage as f32 / 100.0);
         k(a.weak > 0, 1.0 - a.weak as f32 / 100.0);
         k(a.fury.0 > 0, 1.0 + a.fury.0 as f32 / 100.0);
         k(a.u.is("hunter") && d.u.beast, 1.3);
+        k(a.u.is("first") && !a.begun, 1.4);
+        k(a.u.is("brave") && a.total() * 2 < a.full(), 1.3);
+        k(self.near(a.cell).filter_map(|i| self.at(i)).any(|q| q != ai && self.stacks[q].side == a.side && self.stacks[q].u.is("banner")), 1.12);
         if a.side == 0 {
             k(true, 1.0 + if ranged { g::skp("s_shot") + g::hero().shot as f32 / 100.0 } else { g::skp("s_fist") });
             k(back, 1.0 + g::skp("s_back"));
@@ -1111,6 +1119,10 @@ impl Battle {
             let eye = if self.stacks[a].side == 0 && self.stacks[a].u.role("ranged") { g::sk("u5") } else { 0 };
             n *= if eye > 0 { eye as f32 / 100.0 } else { 1.5 };
             self.pop(a, "Сильний удар!", rgb(1.0, 0.85, 0.3));
+        }
+        if self.stacks[d].u.is("dodge") && rnd() < 0.2 {
+            n *= 0.5;
+            self.pop(d, "Ухилились", rgb(0.75, 0.95, 0.8));
         }
         if rnd() * 100.0 < self.stacks[d].u.block as f32 {
             n *= 0.5;
@@ -1180,9 +1192,43 @@ impl Battle {
         });
     }
     /// Отрута, приголомшення й викрадене здоров'я після удару.
-    fn after_hit(&mut self, a: usize, d: usize, n: i32) {
+    fn after_hit(&mut self, a: usize, d: usize, n: i32, far: bool) {
         let u = self.stacks[a].u;
         let up = self.stacks[d].n > 0;
+        let s = &mut self.stacks[a];
+        s.begun = true;
+        s.aimed = if s.aimed.0 == d { (d, s.aimed.1 + 1) } else { (d, 1) };
+        if up && u.is("beacon") {
+            self.stacks[d].mark = self.stacks[d].mark.max(10);
+        }
+        if up && u.is("stun") && !self.stacks[d].u.boss && rnd() < 0.2 {
+            self.stacks[d].slow = true;
+            self.pop(d, "Приголомшено", rgb(1.0, 0.9, 0.5));
+        }
+        if up && u.is("hush") && self.stacks[d].cd > 0 {
+            self.stacks[d].cd += 1;
+        }
+        // відлуння й іскри дістають лише сусідів і далі не стрибають
+        let (cell, foe) = (self.stacks[d].cell, self.stacks[d].side);
+        if u.is("echo") {
+            for q in self.around(cell, foe).into_iter().filter(|q| *q != d) {
+                self.hurt(q, (n / 4).max(1));
+            }
+        }
+        if u.is("chain") {
+            let l: Vec<usize> = (0..self.stacks.len()).filter(|q| *q != d && self.stacks[*q].side == foe && self.stacks[*q].n > 0 && dist(self.stacks[*q].cell, cell) <= 3).collect();
+            if !l.is_empty() {
+                let q = l[(rnd() * l.len() as f32) as usize % l.len()];
+                if self.fast <= 5.0 {
+                    let (p, z) = (self.stacks[d].pos() + v3(0.0, 1.1, 0.0), self.stacks[q].pos() + v3(0.0, 1.1, 0.0));
+                    self.missile(p, z, 0.25, Shot::Magic(if u.stone_shot { rgb(1.0, 0.8, 0.2) } else { rgb(0.5, 0.75, 1.0) }, 0.07));
+                }
+                self.hurt(q, (n / 4).max(1));
+            }
+        }
+        if !far && self.stacks[d].u.is("thorns") && self.stacks[a].n > 0 {
+            self.hurt(a, (n / 5).max(1));
+        }
         if up && u.is("poison") && !self.stacks[d].u.is("solid") {
             let p = (self.stacks[a].n * (u.dmg[0] + u.dmg[1]) / 2) * 3 / 10;
             let e = &mut self.stacks[d];
@@ -1197,6 +1243,21 @@ impl Battle {
         if u.is("leech") && self.stacks[a].n > 0 && self.stacks[a].total() < self.stacks[a].full() {
             self.restore(a, (n / 3).max(1));
         }
+    }
+    /// Лікарі й ченці самі допомагають випадковому пораненому загонові.
+    fn tend(&mut self, s: usize) {
+        let (n, side) = (self.stacks[s].n * self.stacks[s].u.tend, self.stacks[s].side);
+        let l: Vec<usize> = (0..self.stacks.len()).filter(|q| self.stacks[*q].side == side && self.stacks[*q].n > 0 && self.stacks[*q].total() < self.stacks[*q].full()).collect();
+        if n <= 0 || l.is_empty() {
+            return;
+        }
+        let q = l[(rnd() * l.len() as f32) as usize % l.len()];
+        let n = (n as f32 * if side == 0 { 1.0 + g::skp("d_heal") + self.stacks[s].u.heal as f32 / 100.0 } else { 1.0 }) as i32;
+        if self.fast <= 5.0 && q != s {
+            let (p, z) = (self.stacks[s].pos() + v3(0.0, 1.5, 0.0), self.stacks[q].pos() + v3(0.0, 1.1, 0.0));
+            self.missile(p, z, 0.4, Shot::Magic(rgb(0.55, 1.0, 0.45), 0.09));
+        }
+        self.restore(q, n);
     }
     /// Прикликаний загін: діє до кінця бою.
     fn summon(&mut self, id: Id, n: i32, cell: i32) {
@@ -1727,7 +1788,7 @@ fn shot_of(u: &Unit, side: i32) -> Shot {
 #[allow(clippy::too_many_arguments)]
 fn stack(id: Id, u: &'static Unit, side: i32, n: i32, slot: i32, cell: i32, node: Gd<Node3D>, face: f32) -> Stack {
     let shots = if u.shots > 0 && side == 0 && g::rank_of("s_range") > 0 { u.shots + 3 } else { u.shots };
-    Stack { id, u, side, n, n0: n, top: u.hp, slot, cd: 0, sweep: false, spears: false, lure: 0, hush: 0, extra: u.retal, weak: 0, rage: 0, slow: false, cell, node, figs: vec![], shots, ap: 0, retal: true, waited: false, snap: false, slip: false, guard: false, stone: 0, stone_t: 0, curse: (0, 0), fury: (0, 0), wind: (0, 0), poison: (0, 0), frozen: false, mark: 0, rank: 0, act: None, way: 0, guest: false, face, flash: 0.0 }
+    Stack { id, u, side, n, n0: n, top: u.hp, slot, cd: 0, sweep: false, spears: false, lure: 0, hush: 0, extra: u.retal, weak: 0, rage: 0, slow: false, cell, node, figs: vec![], shots, ap: 0, retal: true, waited: false, snap: false, slip: false, guard: false, stone: 0, stone_t: 0, curse: (0, 0), fury: (0, 0), wind: (0, 0), poison: (0, 0), frozen: false, mark: 0, begun: false, aimed: (99, 0), rank: 0, act: None, way: 0, guest: false, face, flash: 0.0 }
 }
 /// Додає постаті, поки їх не стане стільки, скільки треба для кількості воїнів.
 fn fill_figs(s: &mut Stack) {
@@ -1804,6 +1865,7 @@ async fn run() {
                     s.ap = (s.ap + 1) / 2;
                 }
                 let ai = s.side == 1 || x.auto;
+                x.tend(c);
                 x.refresh();
                 ai
             };
@@ -2136,7 +2198,7 @@ async fn leap(s: usize, t: usize, k: f32, home: bool) {
         let mut x = bm();
         let n = ((roll(d) as f32 * k) as i32).max(1).min(x.stacks[t].total());
         x.hurt(t, n);
-        x.after_hit(s, t, n);
+        x.after_hit(s, t, n, false);
     }
     wait(0.4).await;
     let end = {
@@ -2722,7 +2784,7 @@ async fn use_abil(s: usize, t: usize) {
                 x.burst(c, if hot { rgb(1.0, 0.45, 0.1) } else { rgb(0.6, 0.95, 1.0) }, 34, 0.16, 4.0, 0.8);
                 let n = ((roll(d) * a.n / 100).max(1)).min(x.stacks[q].total());
                 x.hurt(q, n);
-                x.after_hit(s, q, n);
+                x.after_hit(s, q, n, true);
                 drop(x);
                 wait(0.15).await;
             }
@@ -3039,7 +3101,7 @@ async fn strike(a: usize, d: usize, back: bool) {
         }
         let n = x.fate(a, d, n).min(x.stacks[d].total());
         x.hurt(d, n);
-        x.after_hit(a, d, n);
+        x.after_hit(a, d, n, false);
     }
     wait(0.45).await;
     let x = b();
@@ -3049,6 +3111,18 @@ async fn strike(a: usize, d: usize, back: bool) {
     x.idle(a);
 }
 async fn shoot(a: usize, d: usize, k: f32) {
+    shot(a, d, k).await;
+    // спритні руки інколи встигають пустити другу стрілу
+    let again = {
+        let x = b();
+        x.stacks[a].u.is("twin") && x.stacks[d].n > 0 && x.stacks[a].shots > 0 && rnd() < 0.25
+    };
+    if again {
+        bm().pop(a, "Другий постріл", rgb(1.0, 0.9, 0.5));
+        shot(a, d, k * 0.7).await;
+    }
+}
+async fn shot(a: usize, d: usize, k: f32) {
     let (magic, dur) = {
         let mut x = bm();
         let (pa, pd) = (x.stacks[a].pos(), x.stacks[d].pos());
@@ -3072,7 +3146,7 @@ async fn shoot(a: usize, d: usize, k: f32) {
         let n = ((roll(r) as f32 * k) as i32).max(1);
         let n = x.fate(a, d, n);
         x.hurt(d, n);
-        x.after_hit(a, d, n);
+        x.after_hit(a, d, n, true);
     }
     wait(0.6).await;
     b().idle(a);

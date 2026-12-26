@@ -233,6 +233,7 @@ enum Hire {
 }
 /// Вікно найму: ліворуч своє військо, праворуч новобранці, посередині дві картки поруч.
 pub async fn recruit(who: &str, ids: &'static [Id]) {
+    let ids: &'static [Id] = Box::leak(crate::far::mine(ids).into_boxed_slice());
     crate::teach::first("hire").await;
     crate::teach::first("lead").await;
     let mut w = Win::open(0.55);
@@ -1856,15 +1857,16 @@ pub async fn first_army() -> bool {
     let mut l = vb(10);
     min_size(&l, 560.0, 0.0);
     h.add_child(&l);
-    let mut gr = grid(5, 8, 10);
+    let mut gr = grid(6, 6, 10);
     l.add_child(&gr);
     let mut view = UnitView::new(430.0);
     h.add_child(&view.node);
-    let list = &db().m.start;
     let (hero, class, diff) = {
         let s = g();
         (s.hero, s.class, s.diff)
     };
+    // свої люди героя стоять попереду спільних
+    let list: Vec<(Id, i32)> = db().m.own_start.iter().filter(|q| unit(&q.0).only == Some(hero)).chain(&db().m.start).copied().collect();
     let d = &db().m.heroes[&hero];
     // спершу позначено ті, що пасують героїні
     let mut on: Vec<usize> = d.army.iter().filter_map(|a| list.iter().position(|q| q.0 == a.0)).collect();
@@ -1872,11 +1874,11 @@ pub async fn first_army() -> bool {
     for (i, q) in list.iter().enumerate() {
         let mut c = vb(2);
         gr.add_child(&c);
-        let b = slot(Some(Squad(q.0, q.1, 0, 0)), false, 98.0);
+        let b = slot(Some(Squad(q.0, q.1, 0, 0)), false, 88.0);
         send(&b, "focus_entered", &ch, First::Look(i));
         send(&b, "pressed", &ch, First::Flip(i));
         c.add_child(&b);
-        let mut n = wrap(&unit(&q.0).name, 100.0, 17, TEXT);
+        let mut n = wrap(&unit(&q.0).name, 90.0, 16, TEXT);
         center(&mut n);
         c.add_child(&n);
         bs.push(b);
@@ -2260,7 +2262,7 @@ pub async fn map() {
         s.add_child(&strong(&format!("Наймають: {}", q.name), 19, rgb(1.0, 0.85, 0.6)));
         let mut gr = grid(9, 4, 4);
         s.add_child(&gr);
-        for id in crate::far::recruits(q.key.split('|').nth(1).unwrap_or("")) {
+        for id in &crate::far::mine(crate::far::recruits(q.key.split('|').nth(1).unwrap_or(""))) {
             gr.add_child(&pic(id, 38.0));
         }
     }

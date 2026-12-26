@@ -90,6 +90,12 @@ fn trees_of(land: Land, zone: &str) -> Option<Tree> {
 }
 
 /// Відбитки осель для пошуку найму: назва списку -> кого наймати.
+/// Зі списку лишає спільних і тих, хто служить саме цьому героєві.
+pub fn mine(l: &[Id]) -> Vec<Id> {
+    let h = crate::g::g().hero;
+    let (own, all): (Vec<Id>, Vec<Id>) = l.iter().filter(|i| crate::db::unit(i).only.is_none_or(|o| o == h)).partition(|i| crate::db::unit(i).only.is_some());
+    own.into_iter().chain(all).collect()
+}
 pub fn recruits(k: &str) -> &'static [Id] {
     let u = &db().u;
     match k {

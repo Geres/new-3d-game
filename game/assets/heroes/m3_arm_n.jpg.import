@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c7k0d6eqtdi4b"
-path="res://.godot/imported/rohneda_skin_n.png-f3365f7801feacd25647829c0ba8a791.ctex"
+uid="uid://n5cna42mwwdq"
+path="res://.godot/imported/m3_arm_n.jpg-614cb1c83996f316a1aab12f4fccb18c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/heroes/rohneda_skin_n.png"
-dest_files=["res://.godot/imported/rohneda_skin_n.png-f3365f7801feacd25647829c0ba8a791.ctex"]
+source_file="res://assets/heroes/m3_arm_n.jpg"
+dest_files=["res://.godot/imported/m3_arm_n.jpg-614cb1c83996f316a1aab12f4fccb18c.ctex"]
 
 [params]
 

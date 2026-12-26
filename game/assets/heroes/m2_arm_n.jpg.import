@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b56t5lk8y6sig"
-path="res://.godot/imported/yaryna_skin_n.png-280508f113c9cc954b3e3e1d5403faba.ctex"
+uid="uid://bndmnnukq5rvg"
+path="res://.godot/imported/m2_arm_n.jpg-a43ef94a9e3bcdb2377543aeb3e45091.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/heroes/yaryna_skin_n.png"
-dest_files=["res://.godot/imported/yaryna_skin_n.png-280508f113c9cc954b3e3e1d5403faba.ctex"]
+source_file="res://assets/heroes/m2_arm_n.jpg"
+dest_files=["res://.godot/imported/m2_arm_n.jpg-a43ef94a9e3bcdb2377543aeb3e45091.ctex"]
 
 [params]
 

@@ -3,7 +3,8 @@ from skinlib import *
 from scipy.spatial import cKDTree
 import heads
 
-J = {}
+LITE = False
+ONLY = None
 
 
 def grow(key, h, m):
@@ -30,18 +31,21 @@ def grow(key, h, m):
         def __init__(s): s.v = []; s.n = []; s.uv = []; s.t = []; s.c = []; s.o = 0
 
         def add(s, path, nr, w0, w1, tint, shade=None, col=None, tw=0.):
+            if LITE:
+                q = np.linspace(0, len(path) - 1, 8 if len(path) > 12 else 6).round().astype(int); path = path[q]; nr = np.asarray(nr)[q]; w0 *= 1.55; w1 *= 1.7
             k = len(path); d = np.gradient(path, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-9
             t = np.cross(d, nr); t /= np.linalg.norm(t, axis=1, keepdims=True) + 1e-9; n = np.cross(t, d)
             q = np.linspace(0, 1, k); w = (w0 + (w1 - w0) * q) * (1 - .55 * q ** 5); sl = col if col is not None else rng.integers(0, 8)
             if tw: a = tw * q; t = t * np.cos(a)[:, None] + n * np.sin(a)[:, None]
             # пасмо трохи опукле впоперек
-            for e, off in ((-1, 0), (0, .16), (1, 0)):
+            rows = ((-1, 0), (1, 0)) if LITE else ((-1, 0), (0, .16), (1, 0))
+            for e, off in rows:
                 s.v.append(path + t * (w * e / 2)[:, None] + n * (w * off)[:, None]); nn = n + t * e * .55; s.n.append(nn / np.linalg.norm(nn, axis=1, keepdims=True))
                 s.uv.append(np.stack([np.full(k, (sl + .5 + e * .47) / 8), q], 1)); s.c.append(np.stack([q, np.full(k, tint), np.ones(k) if shade is None else shade, np.ones(k)], 1))
-            for r in range(2):
+            for r in range(len(rows) - 1):
                 a0 = s.o + r * k; b0 = a0 + k
                 for i in range(k - 1): s.t += [(a0 + i, a0 + i + 1, b0 + i), (b0 + i, a0 + i + 1, b0 + i + 1)]
-            s.o += 3 * k
+            s.o += len(rows) * k
 
         def mesh(s, mat='Hair', hang=None):
             v = np.concatenate(s.v); j = np.zeros((len(v), 4), np.int64); w = np.zeros((len(v), 4), np.float32); j[:, 0] = bone['Head']; j[:, 1] = bone['neck_01']; j[:, 2] = bone['spine_03']
@@ -65,6 +69,7 @@ def grow(key, h, m):
         return path, nn / np.linalg.norm(nn, axis=1, keepdims=True)
 
     def pick(mask, n, dmin):
+        if LITE: n = int(n * .42); dmin *= 1.5
         c = rng.permutation(np.nonzero(mask > rng.uniform(.2, .8, len(mask)))[0]); t = []; cell = {}
         for i in c:
             k = tuple((Q[i] / dmin).astype(int)); bad = False
@@ -107,7 +112,37 @@ def grow(key, h, m):
             a0 = C.o + k * 17; b0 = a0 + 17
             for z in range(16): C.t += [(a0 + z, a0 + z + 1, b0 + z), (b0 + z, a0 + z + 1, b0 + z + 1)]
         C.o += 17 * len(pr)
-    top_layer = lambda i: rng.uniform(.35, 1)
+    if ONLY:  # окрема зачіска для людей довкола
+        A = Cards(); o = ONLY; f_ = f['ear']
+        if o == 'Hair_Long' and h['sex'] == 'Female':
+            for n, dm, L, lf in ((260, .0105, .30, .004), (260, .0105, .34, .010), (150, .013, .33, .015)):
+                for i in pick(hm * (y0 > f_ - .035), n, dm):
+                    k = np.clip((Q[i][1] - f_) / (top - f_), 0, 1); face = z0[i] > .02
+                    def fl(p, lf=lf):
+                        sd_ = 1. if p[0] > .008 else -1.; s_, n_ = surf(p); w = np.array([sd_ * .55, -.8, -.55 if p[2] > -.02 else -.1]) if p[1] > f_ - .01 else np.array([sd_ * (.070 - abs(p[0])) * 8, -1., (-.035 - p[2]) * 5 if p[2] > -.03 else 0.])
+                        if p[1] > f_ - .035: w = w - n_ * (w @ n_); w /= np.linalg.norm(w) + 1e-6; w = w - n_ * (.5 if s_ > lf * 1.3 else 0)
+                        return w
+                    p, nn = strand(Q[i], QN[i], L * (.6 + .5 * k) * rng.uniform(.85, 1.08), fl, lf, 16, .10, True, .35); A.add(p, nn, .018, .009, rng.uniform(.1, .8))
+        elif o == 'Hair_Bob':
+            for n, dm, L, lf in ((230, .0112, .15, .004), (230, .0112, .165, .009), (170, .0125, .16, .014)):
+                for i in pick(hm * (y0 > f_ - .03), n, dm): k = np.clip((Q[i][1] - f_) / (top - f_), 0, 1); p, nn = strand(Q[i], QN[i], L * (.52 + .5 * k) * rng.uniform(.88, 1.06), lambda p: part(p, -.02), lf, 9, .24); A.add(p, nn, .018, .009, rng.uniform(.1, .8))
+        elif o in ('Hair_SlickBack', 'Hair_Long'):
+            long = o == 'Hair_Long'
+            for n, dm, L, lf in ((230, .0112, .17 if long else .085, .004), (230, .0112, .21 if long else .10, .008), (120, .0145, .21 if long else .10, .012)):
+                for i in pick(hm * (y0 > f_ - (.035 if long else .01)), n, dm): k = np.clip((Q[i][2] + .1) / .17, 0, 1); p, nn = strand(Q[i], QN[i], L * (.62 + .55 * k) * rng.uniform(.85, 1.1), lambda p: back(p, .35), lf, 9, .28 if long else .12); A.add(p, nn, .017, .007, rng.uniform(.1, .8))
+        elif o == 'Hair_Balding':
+            for n, dm, L, lf in ((230, .0112, .06, .004), (200, .0112, .07, .008)):
+                for i in pick(hm * (y0 < f_ + .065) * (y0 > f_ - .035) * (z0 < .04), n, dm): p, nn = strand(Q[i], QN[i], L * rng.uniform(.8, 1.1), lambda p: np.array([p[0] * 3, -1., -.5]), lf, 7, .2); A.add(p, nn, .016, .007, rng.uniform(.1, .8))
+        elif o == 'Hair_Buzzed':
+            for i in pick(hm, 520, .0075): p, nn = strand(Q[i], QN[i], rng.uniform(.020, .030), lambda p: np.array([p[0] * 4, -.2, .5]), .003, 5, .05); A.add(p, nn, .012, .006, rng.uniform(.1, .8))
+        else:
+            bz = heads.beard_zone(Q0.astype(np.float32), h); mst = (y0 > f['mouth'] + .001) & (np.abs(x0) < .042) & (z0 > .06); full = o == 'Hair_Beard'
+            if full:
+                for n, dm, L, lf in ((230, .0072, .045, .004), (210, .0075, .065, .008), (120, .0095, .075, .012)):
+                    for i in pick(bz * (~mst), n, dm):
+                        k = 1 - ss(.02, .065, np.float32(abs(x0[i]))); p, nn = strand(Q[i], QN[i], L * (.35 + .8 * k) * rng.uniform(.8, 1.1), lambda p: np.array([-p[0] * 5, -1.1, .35 if p[1] > f['chin'] else .02]), lf, 7, .2, False, .55); nn = nn * .55 + np.array([p[-1][0] * 6, .05, .65]); nn /= np.linalg.norm(nn, axis=1, keepdims=True); A.add(p, nn, .011, .0055, rng.uniform(.1, .8))
+            for i in pick(bz * mst, 190, .0040): s = np.sign(x0[i]) or 1; p, nn = strand(Q[i], QN[i], rng.uniform(.028, .042) * (1.1 if full else 1.35), lambda p, s=s: np.array([s * (1.2 if abs(p[0]) < .028 or not full else .15), -.5 if abs(p[0]) < .026 else -.9, .2 if abs(p[0]) < .018 else -.1]), .0045, 7, .12, False, .5); A.add(p, nn, .008, .004, rng.uniform(.3, 1))
+        return [('Lock', [A.mesh(hang=(lambda v: v[:, 1] * 0) if o in ('Hair_Beard', 'Hair_Moustache') else None)])]
     A = Cards(); extra = []
     if st == 'braid':  # Ярина: проділ, волосся зібране назад у товсту косу через ліве плече
         px = -.012; kn = np.array([.012, f['chin'] + .035, -.088])
@@ -173,6 +208,17 @@ def grow(key, h, m):
         if st == 'chief': rm['w'][:] = 0; front = rm['pos'][:, 2] > 0; rm['w'][:, 0] = front; rm['w'][:, 1] = ~front
         out.append(('Hero_Rings', [rm]))
     return out + extra
+
+
+def locks():
+    """Зачіски для людей довкола: легкі, по кілька тисяч трикутників."""
+    global LITE, ONLY
+    LITE = True
+    for sex, l in (('Female', ('Hair_Long', 'Hair_Bob', 'Hair_Buzzed')), ('Male', ('Hair_SlickBack', 'Hair_Buzzed', 'Hair_Balding', 'Hair_Long', 'Hair_Beard', 'Hair_Moustache', 'Hair_Bob'))):
+        src = Src(f'Regular_{sex}_OnlyHead'); m = next(p for q in src.g['meshes'] for p in src.prims(q['name']) if 'Regular' in p['mat']); m['nrm'] = smooth_normals(m['pos'], m['tri']); m = subdivide(m, 1); m['pos0'] = m['pos']
+        for o in l:
+            ONLY = o; ms = grow(o, dict(sex=sex, seed=5, style='sage' if sex == 'Male' else 'bob', brow_h=.006), m); write_glb(heads.OUT + f'{sex}_{o}.glb', src, ms, [dict(name='Hair')], []); print(sex, o, len(ms[0][1][0]['tri']))
+    LITE = False; ONLY = None
 
 
 def sheet(path, S=1024, seed=1):
