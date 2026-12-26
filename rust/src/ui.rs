@@ -399,3 +399,18 @@ pub fn xp_bar(w: f32) -> Gd<HBoxContainer> {
     r.add_child(&v);
     r
 }
+
+/// Натиск на елемент діє так само, як названа кнопка.
+pub fn press_on(c: &Gd<HBoxContainer>, action: &'static str) {
+    c.signals().gui_input().connect(move |e| {
+        let Ok(m) = e.try_cast::<InputEventMouseButton>() else { return };
+        if m.is_pressed() && m.get_button_index() == godot::global::MouseButton::LEFT {
+            for on in [true, false] {
+                let mut a = InputEventAction::new_gd();
+                a.set_action(action);
+                a.set_pressed(on);
+                Input::singleton().parse_input_event(&a);
+            }
+        }
+    });
+}

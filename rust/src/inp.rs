@@ -11,6 +11,10 @@ thread_local! {
 pub fn pad() -> bool {
     PAD.get()
 }
+/// Чи це Steam Deck: там мишею часто прикидається палець.
+pub fn deck() -> bool {
+    std::env::var("SteamDeck").is_ok_and(|v| v == "1") || std::env::var("DECK").is_ok()
+}
 pub fn set_pad(p: bool) {
     if PAD.get() != p {
         PAD.set(p);
@@ -104,6 +108,8 @@ pub fn setup() {
 pub fn watch(e: &Gd<InputEvent>) {
     if e.clone().try_cast::<InputEventJoypadButton>().is_ok() || e.clone().try_cast::<InputEventJoypadMotion>().is_ok_and(|m| m.get_axis_value().abs() > 0.4) {
         set_pad(true);
+    } else if e.clone().try_cast::<InputEventScreenTouch>().is_ok() || e.clone().try_cast::<InputEventScreenDrag>().is_ok() || (e.get_device() == -1 || deck()) && e.clone().try_cast::<InputEventMouse>().is_ok() {
+        // дотик не змінює підказок: у руках лишається геймпад
     } else if e.clone().try_cast::<InputEventKey>().is_ok() || e.clone().try_cast::<InputEventMouseButton>().is_ok() || e.clone().try_cast::<InputEventMouseMotion>().is_ok_and(|m| m.get_relative().length() > 3.0) {
         set_pad(false);
     }

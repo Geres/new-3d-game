@@ -24,6 +24,8 @@ pub struct Hud {
     speed: Gd<Button>,
     pops: Vec<(Vector3, String, Color, f32)>,
     pub book: Option<Gd<ColorRect>>,
+    /// Підказки внизу, які можна натискати.
+    pub keys: Vec<(&'static str, Gd<HBoxContainer>)>,
 }
 
 /// Картка у вікні заклять або дій.
@@ -109,9 +111,16 @@ impl Hud {
         pass(&hints);
         root.add_child(&hints);
         let mut ab = None;
+        let mut keys = vec![];
         for (k, t) in [("b_ok", "Дія"), ("b_abil", "Уміння"), ("b_book", "Закляття"), ("b_wait", "Чекати"), ("b_def", "Захист"), ("b_info", "Огляд")] {
             let h = hint(k, t, 18);
             hints.add_child(&h.0);
+            // підказка водночас і кнопка: для пальця та миші
+            let mut row = h.0.clone();
+            row.set_mouse_filter(MouseFilter::STOP);
+            min_size(&row, 0.0, 44.0);
+            press_on(&row, k);
+            keys.push((k, row));
             if k == "b_abil" {
                 ab = Some(h);
             }
@@ -125,7 +134,7 @@ impl Hud {
                 battle::b().paint(&mut c);
             }
         });
-        Hud { root, order, round, mana, info, iv, mode, ab: ab.unwrap(), auto, speed, pops: vec![], book: None }
+        Hud { root, order, round, mana, info, iv, mode, ab: ab.unwrap(), auto, speed, pops: vec![], book: None, keys }
     }
 }
 
@@ -176,6 +185,7 @@ impl Battle {
             Mode::Abil if act => (format!("{}: обери ціль", self.stacks[self.me()].abil().unwrap().name), GOLD),
             Mode::Spell(s) if act => (format!("{}: обери {}", db::spell(&s).name, if db::spell(&s).target == Kind::Cell { "вільний гекс" } else { "ціль" }), db::spell(&s).col),
             Mode::Hop(_) if act => ("Перехід: обери вільний гекс".into(), db::spell("hop").col),
+            _ if act && self.tapped >= 0 && self.tapped == self.cursor && self.intent() != battle::Intent::None => ("Торкнись ще раз, щоб підтвердити".into(), rgb(0.7, 1.0, 0.75)),
             _ if act && self.target().is_some_and(|t| self.stacks[t].side == 1 && self.can_shoot(self.me()) && !self.sees(self.me(), t)) => ("Ціль за перешкодою: зміни позицію".into(), rgb(1.0, 0.6, 0.35)),
             _ => (String::new(), GOLD),
         };

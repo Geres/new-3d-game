@@ -202,6 +202,12 @@ pub struct Battle {
     c_pitch: f32,
     c_dist: f32,
     c_pan: Vector3,
+    /// Клітинка, яку вибрали дотиком: другий дотик по ній підтверджує.
+    pub tapped: i32,
+    /// Пальці на екрані: номер, місце, чи вже рухався.
+    fingers: Vec<(i32, Vector2, bool)>,
+    /// Коли курсор востаннє перескочив на іншу клітинку, мс.
+    leapt: u64,
     c_pos: Vector3,
     /// Ярина як боєць.
     pub hs: usize,
@@ -388,6 +394,9 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
         c_yaw: 0.0,
         c_pitch: -0.93,
         c_dist: 27.5,
+        tapped: -1,
+        fingers: vec![],
+        leapt: 0,
         c_pan: Vector3::ZERO,
         c_pos: pos,
         hs: 0,
@@ -807,6 +816,19 @@ impl Battle {
             off.length() > 0.95 || c.pos.y + c.tall.max(0.2) < p.y + d.y * k
         })
     }
+    /// Для перевірок: де на екрані клітинка, де кнопка, і повний хід загону.
+    pub fn screen(&self, c: i32) -> Vector2 {
+        self.cam.unproject_position(self.c(c).pos)
+    }
+    pub fn hint_at(&self, k: &str) -> Vector2 {
+        self.hud.keys.iter().find(|q| q.0 == k).map_or(Vector2::ZERO, |q| q.1.get_global_rect().center())
+    }
+    pub fn refill(&mut self) {
+        let m = self.me();
+        self.stacks[m].ap = self.stacks[m].u.spd;
+        self.find_reach();
+        self.aim();
+    }
     /// Для перевірки: скільки клітинок посередині поля перекривають дорогу наодинці.
     pub fn chokes(&self) -> usize {
         let top = |i: i32| i / COLS <= 2;
@@ -873,7 +895,7 @@ impl Battle {
         if self.intent() == Intent::Melee {
             let l = self.melee_from(self.target().unwrap());
             self.from_cell = match self.mouse {
-                Some(m) if !inp::pad() => *l.iter().min_by(|a, b| self.c(**a).pos.distance_to(m).total_cmp(&self.c(**b).pos.distance_to(m))).unwrap(),
+                Some(m) => *l.iter().min_by(|a, b| self.c(**a).pos.distance_to(m).total_cmp(&self.c(**b).pos.distance_to(m))).unwrap(),
                 _ => l[self.side_i % l.len()],
             };
         }
@@ -1450,12 +1472,32 @@ impl Battle {
                 best = s.cell;
             }
         }
+        if best != self.cursor {
+            self.leapt = Time::singleton().get_ticks_msec();
+        }
         if best != self.cursor || self.intent() == Intent::Melee {
             self.cursor = best;
             self.aim();
         }
     }
+    /// Дотик по полю: перший показує, що буде, другий по тій самій клітинці підтверджує.
+    /// Повертає `true`, коли час діяти.
+    fn tap(&mut self, p: Vector2) -> bool {
+        self.pick(p);
+        if self.cursor < 0 {
+            self.tapped = -1;
+            return false;
+        }
+        let again = std::mem::replace(&mut self.tapped, self.cursor) == self.cursor;
+        self.hover();
+        if again {
+            self.tapped = -1;
+        }
+        again
+    }
     fn step(&mut self, d: Vector3) {
+        self.mouse = None;
+        self.tapped = -1;
         if self.cursor < 0 {
             self.cursor = self.stacks[self.me()].cell;
         }
@@ -1762,6 +1804,7 @@ async fn human() {
         if inp::pad() || x.cursor < 0 {
             x.cursor = x.stacks[x.me()].cell;
         }
+        x.tapped = -1;
         x.aim();
         x.refresh();
     }
@@ -3140,8 +3183,76 @@ async fn think(c: usize) {
 }
 
 // ---------- керування ----------
+/// Дотик по клітинці: показати, підтвердити або вийти з вибору цілі.
+fn tap_at(p: Vector2) {
+    if !bm().tap(p) {
+        snd::play("click", 0.35);
+        return;
+    }
+    let (none, plain) = (b().intent() == Intent::None, b().mode == Mode::Plain);
+    if none && !plain {
+        let mut x = bm();
+        x.mode = Mode::Plain;
+        x.aim();
+        x.refresh();
+    } else {
+        confirm();
+    }
+}
+/// Сенсорний екран: один палець вибирає або тягне поле, два наближають і повертають камеру.
+fn touch(e: &Gd<InputEvent>) -> bool {
+    if let Ok(t) = e.clone().try_cast::<InputEventScreenTouch>() {
+        let (i, p) = (t.get_index(), t.get_position());
+        if t.is_pressed() {
+            let mut x = bm();
+            x.fingers.retain(|f| f.0 != i);
+            x.fingers.push((i, p, false));
+            if x.fingers.len() > 1 {
+                x.fingers.iter_mut().for_each(|f| f.2 = true);
+            }
+            return true;
+        }
+        let tap = {
+            let mut x = bm();
+            let k = x.fingers.iter().position(|f| f.0 == i);
+            k.map(|k| x.fingers.remove(k)).is_some_and(|f| !f.2) && !t.is_canceled()
+        };
+        if tap && !b().book_open() && free_turn() {
+            tap_at(p);
+        }
+        return true;
+    }
+    if let Ok(d) = e.clone().try_cast::<InputEventScreenDrag>() {
+        let (i, p) = (d.get_index(), d.get_position());
+        let mut x = bm();
+        let Some(k) = x.fingers.iter().position(|f| f.0 == i) else { return true };
+        let was = x.fingers[k].1;
+        if !x.fingers[k].2 && was.distance_to(p) < 14.0 {
+            return true;
+        }
+        x.fingers[k].2 = true;
+        x.fingers[k].1 = p;
+        if x.fingers.len() == 1 {
+            let k = x.c_dist * 0.0011;
+            let m = p - was;
+            let turned = Basis::from_axis_angle(Vector3::UP, x.yaw + x.c_yaw);
+            x.c_pan = (x.c_pan - turned * v3(m.x * k, 0.0, m.y * k * 1.3)).limit_length(Some(13.0));
+        } else if x.fingers.len() == 2 {
+            let o = x.fingers[1 - k].1;
+            let (a, z) = (was - o, p - o);
+            x.c_dist = (x.c_dist * a.length().max(20.0) / z.length().max(20.0)).clamp(9.0, 36.0);
+            x.c_yaw += a.angle_to(z);
+        }
+        return true;
+    }
+    // миша, яку рушій сам робить із дотику, полю бою не потрібна
+    e.get_device() == -1 && (e.clone().try_cast::<InputEventMouseButton>().is_ok() || e.clone().try_cast::<InputEventMouseMotion>().is_ok())
+}
 pub fn input(e: &Gd<InputEvent>) {
     if screens::busy() {
+        return;
+    }
+    if touch(e) {
         return;
     }
     let click = e.clone().try_cast::<InputEventMouseButton>().ok();
@@ -3197,6 +3308,16 @@ pub fn input(e: &Gd<InputEvent>) {
         x.refresh();
     } else if hit("b_ok") {
         if let Some(m) = click {
+            // Steam Deck може віддавати дотик як клацання миші: тоді курсор щойно перескочив під палець
+            let jump = inp::deck() && {
+                let mut x = bm();
+                x.pick(m.get_position());
+                Time::singleton().get_ticks_msec() - x.leapt < 180 || x.tapped >= 0
+            };
+            if jump {
+                tap_at(m.get_position());
+                return;
+            }
             bm().pick(m.get_position());
         }
         confirm();

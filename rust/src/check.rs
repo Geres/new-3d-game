@@ -1189,6 +1189,52 @@ async fn aim() {
         bm().acted = true;
         rt::frames(3).await;
     }
+    // пальцем: перший дотик лише показує, другий діє, кнопка внизу теж
+    {
+        let touch = |p: Vector2, on: bool| {
+            let mut t = InputEventScreenTouch::new_gd();
+            t.set_index(0);
+            // дотик приходить у точках вікна, а не гри
+            t.set_position(game::host().get_viewport().unwrap().get_final_transform() * p);
+            t.set_pressed(on);
+            Input::singleton().parse_input_event(&t);
+        };
+        rt::sleep(1.6).await;
+        let (cell, at) = {
+            let x = b();
+            let c = (0..x.cells.len() as i32).filter(|i| x.reach[*i as usize] == 1).min_by(|p, q| x.screen(*p).distance_to(v2(640.0, 420.0)).total_cmp(&x.screen(*q).distance_to(v2(640.0, 420.0)))).unwrap();
+            (c, x.screen(c))
+        };
+        let me = b().me();
+        let was = b().stacks[me].cell;
+        touch(at, true);
+        touch(at, false);
+        rt::frames(3).await;
+        assert!(b().cursor == cell && b().stacks[me].cell == was && !b().busy, "перший дотик не мав діяти: {} {} {at}", b().cursor, cell);
+        snap("tap").await;
+        let at = b().screen(cell);
+        touch(at, true);
+        touch(at, false);
+        rt::frames(3).await;
+        rt::until(|| !b().busy).await;
+        assert!(b().stacks[me].cell == cell, "другий дотик не спрацював");
+        let p = b().hint_at("b_info");
+        touch(p, true);
+        touch(p, false);
+        rt::frames(6).await;
+        assert!(screens::busy(), "кнопка «Огляд» не відчула пальця");
+        for on in [true, false] {
+            let mut e = InputEventAction::new_gd();
+            e.set_action("ui_cancel");
+            e.set_pressed(on);
+            Input::singleton().parse_input_event(&e);
+            rt::frames(2).await;
+        }
+        rt::frames(6).await;
+        godot_print!("AIM: дотик працює");
+        // решту перевірки веде свіжий хід
+        bm().refill();
+    }
     let (me, ap, shots) = {
         let mut x = bm();
         let me = x.me();

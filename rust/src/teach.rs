@@ -214,6 +214,7 @@ pub fn turn() {
         vec![
             ("b_turn", true),
             ("b_move", !x.hero_turn()),
+            ("b_touch", crate::inp::deck()),
             ("b_shoot", x.can_shoot(me)),
             ("b_hero", x.hero_turn()),
             ("b_abil", !x.hero_turn() && x.abil_ready(me) && s.abil().is_some_and(|a| a.kind != Kind::Passive)),
