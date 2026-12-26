@@ -114,6 +114,8 @@ pub struct State {
     pub clock: f32,
     pub day: i32,
     pub fallen: Map<i32>,
+    /// Поранені: загін, скільки, досвід, гілка й коли стануть у стрій.
+    pub hurt: Vec<(Id, i32, i32, i32, f32)>,
     pub nights: Map<i32>,
     pub lens: Vec<i32>,
     /// Складність: 0 легка, 1 звичайна, 2 важка.
@@ -209,6 +211,7 @@ impl Default for State {
             clock: 0.36,
             day: 1,
             fallen: Map::new(),
+            hurt: vec![],
             nights: Map::new(),
             lens: vec![5, 3, 1, 0],
             diff: 1,
@@ -337,6 +340,7 @@ pub fn start_with(hero: &str, class: &str, army: &[(Id, i32)]) {
     for (k, v) in &h.spells {
         s.spells.insert(*k, *v);
     }
+    test_kit(&mut s);
     if let Some(k) = c.spell {
         s.spells.insert(k, 1);
     }
@@ -347,6 +351,24 @@ pub fn start_with(hero: &str, class: &str, army: &[(Id, i32)]) {
     fit();
     TOASTS.with(|q| q.borrow_mut().clear());
     sync();
+}
+/// Тестова броня: лежить у торбі, раз на гру.
+fn test_kit(s: &mut State) {
+    let (i, k) = (Id::new("b_test"), Id::new("test_kit"));
+    if TEST_KIT && !s.found.contains(&k) && db().i.items.contains_key(&i) {
+        s.found.push(k);
+        if !s.items.contains(&i) {
+            s.items.push(i);
+        }
+    }
+}
+pub const TEST_KIT: bool = true;
+/// Річ, якої ще немає: приходить замість повтору.
+pub fn other_item(id: &str) -> Option<Id> {
+    let s = g();
+    let rar = db::item(id).rar;
+    let l: Vec<Id> = db().i.items.iter().filter(|(k, i)| i.rar == rar && i.price > 90 && !s.items.contains(k) && !db().lands.values().any(|l| l.boxes.iter().any(|b| b.items.contains(k))) && !db().battles.values().any(|b| b.loot == Some(**k))).map(|q| *q.0).collect();
+    l.get(s.found.len() % l.len().max(1)).copied()
 }
 /// Скільки воїнів кожного загону чекає у вербувальників; нові загони з'являються й у старих збереженнях.
 fn fill_stock(s: &mut State) {
@@ -443,6 +465,7 @@ pub fn load_text(t: &str) -> bool {
         s.tally.insert("chests".into(), f);
     }
     fill_stock(&mut gm());
+    test_kit(&mut gm());
     if old10 {
         migrate_1_0();
     }
@@ -632,6 +655,7 @@ pub fn item_gain(id: &str) -> i32 {
             _ => 1,
         }).sum()
     };
+    let score = |i: &str| score(i) + db::item(i).eff.iter().map(|q| 8 + q.1.abs()).sum::<i32>();
     let kind = db::item(id).slot;
     let worn: Vec<Option<Id>> = db().i.equip.iter().filter(|q| q.kind == kind).map(|q| g().eq.get(&q.key).copied()).collect();
     let low = worn.iter().map(|w| w.map_or(0, |w| score(&w))).min().unwrap_or(0);
@@ -784,7 +808,18 @@ pub fn rank_of(id: &str) -> usize {
 /// Значення вивченого вміння, 0 — не вивчено.
 pub fn sk(id: &str) -> i32 {
     let r = rank_of(id);
-    if r == 0 { 0 } else { db().m.skills[id].vals[r.min(db().m.skills[id].vals.len()) - 1] }
+    let worn: i32 = g().eq.values().filter_map(|i| db::item(i).eff.iter().find(|q| q.0.strip_prefix("sk.") == Some(id)).map(|q| *q.1)).sum();
+    // зібрані регалії підсилюють ту, що на героїні
+    let kin = if id == "m_flow" { regalia_kin() } else { 0 };
+    worn + kin + if r == 0 { 0 } else { db().m.skills[id].vals[r.min(db().m.skills[id].vals.len()) - 1] }
+}
+/// Скільки ще регалій знайдено, крім вдягненої; 0, якщо жодної не вдягнено.
+pub fn regalia_kin() -> i32 {
+    let s = g();
+    if !s.eq.contains_key("regalia") {
+        return 0;
+    }
+    s.items.iter().filter(|i| db::item(i).slot == "regalia").count() as i32 - 1
 }
 /// Те саме у частках: 14 -> 0.14.
 pub fn skp(id: &str) -> f32 {
@@ -888,6 +923,7 @@ fn boosts(mut f: impl FnMut(&str, i32)) {
         d.eff.iter().for_each(|(k, n)| f(k, v * n));
     }
     for i in s.eq.values() {
+        db::item(i).eff.iter().filter(|q| !q.0.starts_with("sk.")).for_each(|(k, v)| f(k, *v));
         for r in s.runes.get(i).into_iter().flatten() {
             if let Some(r) = db().gr.runes.get(r) {
                 r.eff.iter().for_each(|(k, v)| f(k, *v));
@@ -906,6 +942,12 @@ pub fn troop(u: &db::Unit) -> db::Unit {
             o.grow(k, v);
         }
     });
+    if !u.hero {
+        o.mend += regalia_kin();
+        if u.role("ranged") && rank_of("u5") > 0 {
+            o.crit += 10;
+        }
+    }
     o
 }
 /// Три руни на вибір для речі; для того самого рівня завжди ті самі.
@@ -1107,7 +1149,7 @@ pub fn swap(i: usize, j: usize) {
 }
 
 pub fn xp_need() -> i32 {
-    90 + (g().level - 1) * 70
+    45 + (g().level - 1) * 35
 }
 pub fn add_xp(n: i32) {
     gm().xp += n;
@@ -1138,6 +1180,23 @@ pub fn heal() {
         join(id, n, 0, 0);
     }
     changed();
+}
+
+/// Частка полеглих, яких лише поранено: легка, звичайна, важка складність.
+pub const WOUNDED: [f32; 3] = [0.8, 0.6, 0.4];
+/// Скільки днів поранений лікується сам, без табору.
+pub const REST: f32 = 0.75;
+/// Повертає поранених у стрій: усіх або лише тих, чий час настав.
+pub fn recover(all: bool) -> i32 {
+    let t = now();
+    let l = std::mem::take(&mut gm().hurt);
+    let (ready, wait): (Vec<_>, Vec<_>) = l.into_iter().partition(|q| all || q.4 <= t);
+    gm().hurt = wait;
+    ready.iter().for_each(|q| join(q.0, q.1, q.2, q.3));
+    ready.iter().map(|q| q.1).sum()
+}
+pub fn hurt_count() -> i32 {
+    g().hurt.iter().map(|q| q.1).sum()
 }
 
 // ---------- застава й супутники ----------
@@ -1235,14 +1294,25 @@ pub fn side_state(id: &str) -> i32 {
     g().side.get(id).copied().unwrap_or(0)
 }
 pub fn side_count(d: &db::Side) -> (usize, usize) {
-    if let Some(b) = &d.battle {
+    if let Some(b) = &d.battle.filter(|b| !d.trail || trail_done(d) || won(b)) {
         return (won(b) as usize, 1);
     }
     ((0..d.spots.len()).filter(|i| found(&format!("{}_{i}", d.id))).count(), d.spots.len())
 }
+/// Скільки слідів уже оглянуто.
+pub fn trail(d: &db::Side) -> usize {
+    (0..d.spots.len()).filter(|i| found(&format!("{}_{i}", d.id))).count()
+}
+pub fn trail_done(d: &db::Side) -> bool {
+    trail(d) >= d.spots.len()
+}
+/// Чи можна вже почути про це завдання.
+pub fn side_open(d: &db::Side) -> bool {
+    d.after.is_none_or(|a| side_state(&a) == 2)
+}
 pub fn side_ready(d: &db::Side) -> bool {
     let (a, b) = side_count(d);
-    side_state(&d.id) == 1 && a >= b
+    side_state(&d.id) == 1 && a >= b && d.battle.is_none_or(|b| won(&b))
 }
 /// Узяті завдання для вікна карти й підказки на екрані.
 pub fn side_list() -> Vec<(&'static db::Side, String)> {
@@ -1251,7 +1321,7 @@ pub fn side_list() -> Vec<(&'static db::Side, String)> {
         .filter(|d| side_state(&d.id) == 1)
         .map(|d| {
             let (a, b) = side_count(d);
-            (d, if a >= b { if d.by.is_some() { format!("Поговори із супутником: {}", d.who) } else { format!("Повернися: {}", d.who) } } else if d.battle.is_some() { d.goal.clone() } else { format!("{} ({a}/{b})", d.goal) })
+            (d, if side_ready(d) { if d.by.is_some() { format!("Поговори із супутником: {}", d.who) } else { format!("Повернися: {}", d.who) } } else if d.trail { if trail_done(d) { "Слід скінчився. Ворог там, де позначка на карті".into() } else { format!("{}: {} із {}", d.goal, trail(d), d.spots.len()) } } else if d.battle.is_some() { d.goal.clone() } else { format!("{} ({a}/{b})", d.goal) })
         })
         .collect()
 }

@@ -687,6 +687,13 @@ fn item_info(v: &mut Gd<VBoxContainer>, id: Id, w: f32) {
     v.add_child(&title(&if lv > 0 { format!("{} +{lv}", it.name) } else { it.name.clone() }, 25, r.col));
     v.add_child(&label(&format!("{}, {}", db().i.slots[&it.slot], r.name), 17, DIM));
     v.add_child(&wrap(&stats_or(&id, lv, "Без бонусів"), w, 20, TEXT));
+    if !it.perk.is_empty() {
+        v.add_child(&wrap(&it.perk, w, 18, rgb(0.75, 1.0, 0.7)));
+    }
+    if it.slot == "regalia" {
+        let n = g().items.iter().filter(|i| item(i).slot == "regalia").count();
+        v.add_child(&wrap(&format!("Регалій знайдено: {n} із 5. Кожна інша знайдена дає вдягненій ще 1 ману й 1% лікування за раунд"), w, 16, GOLD));
+    }
     for k in g().runes.get(&id).into_iter().flatten() {
         if let Some(q) = db().gr.runes.get(k) {
             v.add_child(&wrap(&format!("{}: {}", q.name, q.text), w, 18, rgb(0.65, 0.9, 1.0)));
@@ -760,7 +767,7 @@ const TABS: [(&str, &str, &[&str]); 8] = [
     ("Усе", "pouch", &[]),
     ("Зброя", "sword2", &["weapon"]),
     ("Обладунки", "armor", &["head", "body", "hands", "feet", "belt"]),
-    ("Прикраси", "ring", &["ring", "amulet"]),
+    ("Прикраси", "ring", &["ring", "amulet", "regalia"]),
     ("Артефакти", "relic", &["relic"]),
     ("Для коня", "saddle", &["h_saddle", "h_bridle", "h_shoes", "h_cloth", "h_relic"]),
     ("Сувої", "scroll", &["#"]),
@@ -890,7 +897,7 @@ pub async fn gear() {
                 let mut b = cell(on, &q.icon, 69.0);
                 send(&b, "focus_entered", &ch, Gear::Slot(i));
                 send(&b, "pressed", &ch, Gear::Off(i));
-                if q.horse {
+                if q.horse || q.kind == "regalia" {
                     low.add_child(&b);
                 } else {
                     if n < 6 { left.add_child(&b) } else { right_c.add_child(&b) }
@@ -1988,7 +1995,7 @@ pub async fn map() {
 // ---------- підсумок бою ----------
 /// Повертає `true`, якщо гравець хоче спробувати ще раз.
 #[allow(clippy::too_many_arguments)]
-pub async fn result(win: bool, id: Id, lost: &[Squad], back: &[(Id, i32)], up: &[(Id, i32)], gold: i32, xp: i32, first: bool) -> bool {
+pub async fn result(win: bool, id: Id, lost: &[Squad], back: &[(Id, i32)], hurt: &[(Id, i32)], up: &[(Id, i32)], gold: i32, xp: i32, first: bool) -> bool {
     let b = db::battle(&id);
     let mut w = Win::open(0.55);
     let mut v = w.center(760.0);
@@ -2012,6 +2019,9 @@ pub async fn result(win: bool, id: Id, lost: &[Squad], back: &[(Id, i32)], up: &
             let c = db::rarity(l).col;
             h.add_child(&icon(&item(l).icon, 38.0, c));
             h.add_child(&title(&format!("{} ({})", item(l).name, db::stat_text(&item(l).stats)), 24, c));
+            let mut t = wrap(&item(l).perk, 700.0, 19, rgb(0.75, 1.0, 0.7));
+            center(&mut t);
+            v.add_child(&t);
         }
         let mut hd = label(if lost.is_empty() { "Без втрат" } else { "Втрати" }, 23, DIM);
         center(&mut hd);
@@ -2023,6 +2033,12 @@ pub async fn result(win: bool, id: Id, lost: &[Squad], back: &[(Id, i32)], up: &
         if !back.is_empty() {
             let l: Vec<String> = back.iter().map(|q| format!("{} {}", unit(&q.0).name.to_lowercase(), q.1)).collect();
             let mut t = wrap(&format!("Перша допомога повернула: {}", l.join(", ")), 700.0, 20, rgb(0.7, 1.0, 0.6));
+            center(&mut t);
+            v.add_child(&t);
+        }
+        if !hurt.is_empty() {
+            let l: Vec<String> = hurt.iter().map(|q| format!("{} {}", unit(&q.0).name.to_lowercase(), q.1)).collect();
+            let mut t = wrap(&format!("Лише поранені: {}. Повернуться самі за пів дня або одразу після ночівлі в таборі", l.join(", ")), 700.0, 20, rgb(1.0, 0.85, 0.5));
             center(&mut t);
             v.add_child(&t);
         }

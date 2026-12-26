@@ -194,6 +194,23 @@ pub async fn run() {
         at(-8.0, 60.0, 0.9, "m_walk").await;
         shots("bridge", &[("militia", 10), ("swords", 6), ("archers", 8)], "m_fight").await;
     }
+    if has("look20") {
+        let p = w().uses.iter().find(|u| matches!(u.act, Act::Board)).unwrap().pos;
+        let c = v3(w().def.town.x, 0.0, w().def.town.z);
+        let k = (c - v3(p.x, 0.0, p.z)).normalized_or_zero() * 4.0;
+        at(p.x + k.x, p.z + k.z, k.x.atan2(k.z), "v0").await;
+        gm().side.insert("reg_home1".into(), 1);
+        wm().side_state();
+        at(-52.0, 27.0, PI, "v2").await;
+        let lost = [Squad("swords".into(), 4, 0, 0)];
+        window(async move { let _ = screens::result(true, "hunt_fang".into(), &lost, &[("swords".into(), 1)], &[("swords".into(), 2)], &[], 350, 150, true).await; }, "v3").await;
+        gm().side.insert("h_fang".into(), 1);
+        for k in 0..3 {
+            gm().found.push(Id::new(&format!("h_fang_{k}")));
+        }
+        wm().side_state();
+        shots("hunt_fang", &[("swords", 6), ("archers", 8), ("militia", 10)], "fld").await;
+    }
     if has("look_keep") {
         look_keep().await;
     }
@@ -239,7 +256,7 @@ pub async fn run() {
     if has("pad") {
         pad().await;
     }
-    if has("quest") || has("quest2") || has("quest3") || has("quest4") || has("side") || has("boxes") {
+    if has("quest") || has("quest2") || has("quest3") || has("quest4") || has("side") || has("boxes") || has("hunts") {
         FAST.set(20.0);
         rt::spawn(clicker());
     }
@@ -258,6 +275,10 @@ pub async fn run() {
     if has("side") {
         strong();
         sides().await;
+    }
+    if has("hunts") {
+        strong();
+        hunts().await;
     }
     if has("magic") {
         magic().await;
@@ -665,7 +686,7 @@ async fn sides() {
         if g().land != l {
             go_land(Id::new(l).s()).await;
         }
-        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == l && d.by.is_none()) {
+        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == l && d.by.is_none() && d.hunt.is_none() && !d.id.starts_with("reg_")) {
             let near = w().blockers.iter().filter(|q| dist2(q[0], q[1], d.x, d.z) < q[2] + 1.1).count();
             go(|a| matches!(a, Act::Side(k) if *k == i)).await;
             assert_eq!(gs::side_state(&d.id), 1);
@@ -684,6 +705,79 @@ async fn sides() {
         }
     }
     assert!(g().skills.keys().all(|k| db().m.skills.contains_key(k)));
+}
+/// 2.0: скрині з єдиними речами, тестова броня, поранені, полювання й ланцюжки регалій.
+async fn hunts() {
+    let l: Vec<Id> = db().lands.values().flat_map(|l| &l.boxes).map(|b| b.items[0]).collect();
+    let once: std::collections::HashSet<&Id> = l.iter().collect();
+    assert!(once.len() == l.len() && l.iter().all(|i| db().i.items.contains_key(i)), "річ у двох скринях");
+    assert_eq!(gs::xp_need(), 45 + (g().level - 1) * 35);
+    let (hp, atk) = (db::unit("hero").hp, gs::stat("atk"));
+    gs::equip("b_test".into());
+    assert!(db::unit("hero").hp == hp + 300 && gs::stat("atk") == atk + 15 - 0 && db::unit("hero").regen >= 100);
+    // «Сойчине око» і пораненні
+    {
+        let mut s = gm();
+        s.hero = "ustyna".into();
+        s.skills.insert("u5".into(), 2);
+    }
+    assert!(gs::troop(db::unit("archers")).crit >= 25 && gs::troop(db::unit("swords")).crit == 15 && gs::sk("u5") == 250);
+    let n = g().army[0].1;
+    let one = (g().army[0].0, 1, 0, g().army[0].3, gs::now() + 1.0);
+    gm().hurt.push(one);
+    gm().army[0].1 -= 1;
+    assert!(gs::recover(false) == 0 && gs::recover(true) == 1 && g().army[0].1 >= n && g().hurt.is_empty());
+    for l in ["home", "city", "snow", "bog", "sand"] {
+        if g().land != l {
+            go_land(Id::new(l).s()).await;
+        }
+        {
+            let x = w();
+            let u = x.uses.iter().find(|u| matches!(u.act, Act::Board)).expect("немає дошки");
+            godot_print!("BOARD {l} {:.0},{:.0} y {:.1}", u.pos.x, u.pos.z, u.pos.y);
+        }
+        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == l && (d.hunt.is_some() || d.id.starts_with("reg_"))) {
+            let near = w().blockers.iter().filter(|q| dist2(q[0], q[1], d.x, d.z) < q[2] + 0.9).count();
+            if d.hunt.is_some() {
+                gm().side.insert(d.id, 1);
+                wm().side_state();
+            } else {
+                assert!(gs::side_open(d), "{} закрите", d.id);
+                go(|a| matches!(a, Act::Side(k) if *k == i)).await;
+            }
+            assert_eq!(gs::side_state(&d.id), 1);
+            for (k, s) in d.spots.iter().enumerate() {
+                let c = w().blockers.iter().filter(|q| dist2(q[0], q[1], s.x, s.z) < q[2] + 0.6).count();
+                if c > 0 || on(s.x, s.z).y < 0.3 {
+                    godot_print!("   {} місце {k} {:.0},{:.0} y {:.1} тісно {c}", d.id, s.x, s.z, on(s.x, s.z).y);
+                    let dry = (0..900).map(|q| (q as f32 * 2.4, 1.2 * (q as f32).sqrt())).map(|(a, r)| (s.x + r * a.cos(), s.z + r * a.sin())).find(|q| on(q.0, q.1).y > 0.8 && w().blockers.iter().all(|b| dist2(b[0], b[1], q.0, q.1) > b[2] + 1.5));
+                    godot_print!("   сухо: {dry:?}");
+                }
+                if d.trail {
+                    assert!(gs::trail(d) == k && !w().sites[&d.battle.unwrap()].live);
+                }
+                go(|a| matches!(a, Act::Spot(a, b) if (*a, *b) == (i, k))).await;
+            }
+            if let Some(b) = d.battle {
+                assert!(w().sites[&b].live && !gs::side_ready(d), "{b}: ворога немає");
+                win(b.s()).await;
+                crate::battle::PREP.set(false);
+            }
+            assert!(gs::side_ready(d));
+            if d.hunt.is_none() {
+                go(|a| matches!(a, Act::Side(k) if *k == i)).await;
+                assert_eq!(gs::side_state(&d.id), 2);
+            }
+            godot_print!("HUNT {} ok, тісно {near}", d.id);
+        }
+    }
+    let n = g().items.iter().filter(|i| db::item(i).slot == "regalia").count();
+    assert_eq!(n, 5);
+    let was = gs::sk("m_flow");
+    gs::equip("q_orb".into());
+    let u = gs::troop(db::unit("swords"));
+    godot_print!("regalia: мана {} → {}, лікування {}%", was, gs::sk("m_flow"), u.mend);
+    assert!(u.mend == 14 && gs::sk("m_flow") == was + 13);
 }
 /// Кожне закляття й кожна дія героїні в справжньому бою, автобій посеред ходу.
 async fn magic() {
@@ -1167,6 +1261,7 @@ async fn pad() {
     say("pause", screens::busy());
     btn(JoyButton::B).await;
     say("pause closed", !screens::busy());
+    gm().items.retain(|i| *i != "b_test");
     btn(JoyButton::DPAD_DOWN).await;
     say("gear", screens::busy());
     btn(JoyButton::BACK).await;
@@ -1305,7 +1400,7 @@ async fn uis() {
     window(async { let _ = screens::pause(true).await; }, "u9").await;
 }
 async fn gear() {
-    for i in ["w_seven", "h_hood", "g_brac", "x_root", "x_feather", "t_iron", "r_moon", "p_cloth", "p_shoes"] {
+    for i in ["q_crown", "q_mant", "x_loaf", "w_storm", "w_seven", "h_hood", "g_brac", "x_root", "x_feather", "t_iron", "r_moon", "p_cloth", "p_shoes"] {
         gs::gain(i.into());
         gs::equip(i.into());
     }
@@ -1399,7 +1494,7 @@ async fn shots(id: &'static str, l: &[(&str, i32)], n: &str) {
     snap(&format!("{n}0")).await;
     if n == "fld" {
         // зблизька: ліва половина ряду
-        let p = b().stacks.iter().find(|q| q.id == "treants").map(|q| q.pos()).unwrap();
+        let p = b().stacks.iter().find(|q| q.id == "treants").or(b().stacks.iter().find(|q| q.side == 1 && q.u.boss)).map(|q| q.pos()).unwrap();
         let mut c = Camera3D::new_alloc();
         b().root.clone().add_child(&c);
         c.set_fov(45.0);

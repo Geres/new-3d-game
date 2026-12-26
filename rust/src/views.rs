@@ -161,9 +161,9 @@ impl UnitView {
                 h.add_child(&strong(&format!("{}: {}", t.name, t.text.to_lowercase()), 17, TEXT));
             }
         }
-        let luck: Vec<String> = [("сильний удар", u.crit), ("блок", u.block), ("менше шкоди", u.res), ("повертає здоров'я", u.drain), ("лікування", u.heal)].into_iter().filter(|q| q.1 > 0).map(|q| format!("{} {}%", q.0, q.1)).chain((u.retal > 0).then(|| format!("відповідей {}", u.retal + 1))).collect();
+        let luck: Vec<String> = [("сильний удар", u.crit), ("блок", u.block), ("менше шкоди", u.res), ("повертає здоров'я", u.drain), ("лікується щораунду", u.mend), ("лікування", u.heal)].into_iter().filter(|q| q.1 > 0).map(|q| format!("{} {}%", q.0, q.1)).chain((u.retal > 0).then(|| format!("відповідей {}", u.retal + 1))).collect();
         if !luck.is_empty() {
-            v.add_child(&wrap(&format!("Від класу, рис і рун: {}", luck.join(", ")), 330.0, 17, rgb(0.7, 0.85, 1.0)));
+            v.add_child(&wrap(&format!("Від класу, рис, рун і речей: {}", luck.join(", ")), 330.0, 17, rgb(0.7, 0.85, 1.0)));
         }
         if let Some(a) = if hero { Some(&db::db().m.acts[&g::hero().act]) } else { abil(&id) } {
             let mut h = hb(8);

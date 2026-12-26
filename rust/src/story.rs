@@ -1,5 +1,5 @@
 //! Сюжет: розмови, завдання, вибори, нагороди за бої.
-use crate::battle::Outcome;
+use crate::battle::{self, Outcome};
 use crate::db::{self, Id, Map, db, item};
 use crate::g::{self, Squad, Squads, changed, found, g, gm, toast, won};
 use crate::game::{SIEGE, fight, go_land, spend};
@@ -86,6 +86,7 @@ pub async fn interact(u: Use) {
             save_soft();
         }
         Act::Tune => bog::sing().await,
+        Act::Board => board().await,
         Act::Side(i) => side(i).await,
         Act::Spot(i, k) => spot(i, k).await,
         Act::Camp => camp().await,
@@ -121,14 +122,16 @@ pub async fn interact(u: Use) {
                 if let Some(s) = i.strip_prefix('#') {
                     let lv = g::teach(s.into());
                     if lv == 0 {
-                        gm().gold += 200;
+                        gm().gold += 80;
                     }
-                    names.push(if lv == 0 { "сувій, який ти вже знаєш (200 золота)".into() } else { format!("сувій «{}», рівень {}", db::spell(s).name, "I".repeat(lv as usize)) });
+                    names.push(if lv == 0 { "сувій, який ти вже знаєш (80 золота)".into() } else { format!("сувій «{}», рівень {}", db::spell(s).name, "I".repeat(lv as usize)) });
                     continue;
                 }
+                // повтору не буде: замість нього річ, якої ще немає
+                let i = if g().items.contains(&i) { g::other_item(&i).unwrap_or(i) } else { i };
                 g::gain(i);
                 let it = item(&i);
-                names.push(format!("{} ({}, {})", it.name, db().i.slots[&it.slot].to_lowercase(), db::stat_text(&it.stats)));
+                names.push(format!("{} ({}, {})", it.name, db().i.slots[&it.slot].to_lowercase(), db::item_text(&i)));
             }
             say("Скриня", &format!("{gold} золота. Речі: {}. Вдягни їх у вікні спорядження.", names.join("; "))).await;
             save_soft();
@@ -305,6 +308,9 @@ fn step(path: &str) {
 // ---------- побічні завдання ----------
 pub async fn side(i: usize) {
     let d = &db().side[i];
+    if d.id.starts_with("reg_") {
+        crate::teach::first("regalia").await;
+    }
     let st = g::side_state(&d.id);
     if st == 0 {
         for t in &d.intro {
@@ -351,7 +357,7 @@ pub async fn side(i: usize) {
     }
     if let Some(i) = c.item {
         g::gain(i);
-        got.push(format!("{} ({})", item(&i).name, db::stat_text(&item(&i).stats)));
+        got.push(format!("{} ({})", item(&i).name, db::item_text(&i)));
     }
     if let Some(s) = c.spell {
         let lv = g::teach(s);
@@ -383,12 +389,77 @@ pub async fn side(i: usize) {
     spend().await;
     save_soft();
 }
+/// Дошка полювань: узяти замовлення або забрати винагороду.
+async fn board() {
+    crate::teach::first("hunts").await;
+    let land = Id::new(w().land.id());
+    loop {
+        let l: Vec<&'static db::Side> = db().side.iter().filter(|d| d.hunt.is_some() && d.land == land).collect();
+        let mut names: Vec<String> = l.iter().map(|d| format!("{}: {}", d.name, match g::side_state(&d.id) {
+            0 => "нове замовлення",
+            2 => "виконано",
+            _ if g::side_ready(d) => "забрати винагороду",
+            _ => "у роботі",
+        })).collect();
+        names.push("Відійти".into());
+        let o: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+        let k = talk("Дошка полювань", "Папірці прибито різними цвяхами. На одному хтось домалював звірові корону.", &o).await;
+        let Some(d) = l.get(k) else { return };
+        let h = d.hunt.as_ref().unwrap();
+        match g::side_state(&d.id) {
+            0 => {
+                if talk(&d.name, &d.ask, &["Беру замовлення", "Не зараз"]).await == 0 {
+                    gm().side.insert(d.id, 1);
+                    wm().side_state();
+                    snd::play("page", 1.0);
+                    say(&d.name, "Іди за позначкою на компасі. Слідів три, і кожен щось розповідає про звіра. Біля лігва доведеться обрати, як готуватися: вгадаєш слабкість, і бій буде легшим.").await;
+                    changed();
+                    save_soft();
+                }
+            }
+            1 if g::side_ready(d) => {
+                gm().side.insert(d.id, 2);
+                gm().gold += h.gold;
+                for (k, v) in &h.stat {
+                    *gm().extra.entry(*k).or_insert(0) += v;
+                }
+                crate::deeds::add("hunts", 1);
+                g::sync();
+                snd::play("coins", 1.0);
+                changed();
+                say(&d.name, &format!("{} Нагорода: {} золота, {} назавжди, досвід +{}.", d.done, h.gold, db::stat_text(&h.stat), h.xp)).await;
+                g::add_xp(h.xp);
+                spend().await;
+                save_soft();
+            }
+            1 => say(&d.name, if g::trail_done(d) { "Лігво знайдено. Звір чекає там, де позначка." } else { "Слід іще теплий. Іди за позначкою на компасі." }).await,
+            _ => say(&d.name, &d.done).await,
+        }
+    }
+}
+/// Перед лігвом: який спосіб підказали сліди.
+async fn prepare(id: Id) {
+    battle::PREP.set(false);
+    let Some(h) = db().side.iter().find(|d| d.battle == Some(id)).and_then(|d| d.hunt.as_ref()) else { return };
+    let o: Vec<&str> = h.ways.iter().map(|s| s.as_str()).collect();
+    let k = talk("Біля лігва", "Пригадай сліди. Як готуватимешся?", &o).await;
+    battle::PREP.set(k == h.right);
+    say("Біля лігва", if k == h.right { "Звір заревів і позадкував. Ти знала, чого він боїться. Він ослаблений: чверть здоров'я й п'ята частина сили зникли." } else { "Звір навіть не озирнувся. Доведеться битися чесно." }).await;
+}
 async fn spot(i: usize, k: usize) {
     let d = &db().side[i];
     snd::play("cloth", 0.8);
     wm().take_spot(i, k);
     gm().found.push(Id::new(&format!("{}_{k}", d.id)));
     say(&d.name, &d.spots[k].text).await;
+    if d.trail {
+        let done = g::trail_done(d);
+        wm().side_state();
+        toast(if done { format!("{}: слід привів до сховку. Він на компасі", d.name) } else { format!("{}: слід {} із {}", d.name, g::trail(d), d.spots.len()) });
+        changed();
+        save_soft();
+        return;
+    }
     let (a, b) = g::side_count(d);
     toast(if a >= b { format!("{}: усе зібрано. Повернися: {}", d.name, d.who) } else { format!("{}: {a} із {b}", d.name) });
     changed();
@@ -605,8 +676,9 @@ async fn camp() {
     loop {
         let c = g::heal_cost();
         let n: i32 = g().fallen.values().sum();
+        let sick = g::hurt_count();
         let night = g::night();
-        let t = if n > 0 { format!("Сідай до вогню, капітанко. Полеглих з останнього бою: {n}. За {c} золота поставлю їх на ноги.") } else { "Сідай до вогню, капітанко. Усі твої цілі, то й мені легше.".into() };
+        let t = if sick > 0 { format!("Сідай до вогню, капітанко. Поранених: {sick}. Переночуйте в мене, і вони самі стануть на ноги, без грошей.{}", if n > 0 { format!(" А полеглих {n}, і це {c} золота.") } else { String::new() }) } else if n > 0 { format!("Сідай до вогню, капітанко. Полеглих з останнього бою: {n}. За {c} золота поставлю їх на ноги.") } else { "Сідай до вогню, капітанко. Усі твої цілі, то й мені легше.".into() };
         let heal = if n > 0 { format!("Повернути полеглих ({c} зол.)") } else { "Лікувати нікого".into() };
         match talk("Маркітант", &t, &["Найняти військо", "Подивитися крам", &heal, if night { "Відпочити до ранку" } else { "Відпочити до ночі" }, "Супутники", "Бувай"]).await {
             0 => {
@@ -644,7 +716,8 @@ async fn camp() {
                 }
                 wm().daylight();
                 snd::play("cloth", 1.0);
-                toast(if night { "Ранок" } else { "Настала ніч" });
+                let k = g::recover(true);
+                toast(if k > 0 { format!("{}. Поранених повернулося: {k}", if night { "Ранок" } else { "Настала ніч" }) } else if night { "Ранок".into() } else { "Настала ніч".into() });
                 break;
             }
             4 => mates().await,
@@ -781,6 +854,7 @@ pub async fn enter(id: Id) {
         return;
     }
     p().store();
+    prepare(id).await;
     loop {
         let r = fight(id).await;
         if r.win {
@@ -789,7 +863,7 @@ pub async fn enter(id: Id) {
         }
         gm().gold += 100;
         g::add_xp(40);
-        let again = screens::result(false, id, &[], &[], &[], 0, 0, false).await;
+        let again = screens::result(false, id, &[], &[], &[], &[], 0, 0, false).await;
         spend().await;
         save_soft();
         if !again {
@@ -831,7 +905,7 @@ async fn assault(ids: [&'static str; 3], words: [&'static str; 2]) {
             if go {
                 gm().gold += 100;
                 g::add_xp(40);
-                screens::result(false, *id, &[], &[], &[], 0, 0, false).await;
+                screens::result(false, *id, &[], &[], &[], &[], 0, 0, false).await;
                 spend().await;
                 save_soft();
             } else if i > 0 {
@@ -888,6 +962,10 @@ async fn reward(id: Id, r: &Outcome) {
     if g().diff == 2 {
         crate::deeds::add("hard", 1);
     }
+    // решту втрат ділимо: одних лише поранено, інших не повернути без грошей
+    let part = g::WOUNDED[g().diff.clamp(0, 2) as usize];
+    let due = g::now() + g::REST;
+    let hurt: Vec<(Id, i32, i32, i32, f32)> = lost.iter().zip(lost.iter().map(|q| saved.iter().find(|s| s.0 == q.0 && s.3 == q.3).map_or(0, |s| s.1))).map(|(q, s)| (q.0, ((q.1 - s) as f32 * part).ceil() as i32, q.2, q.3, due)).filter(|q| q.1 > 0).collect();
     let more = if g::rank_of("d_fame") > 0 { 2 } else { 1 };
     {
         let mut s = gm();
@@ -923,10 +1001,19 @@ async fn reward(id: Id, r: &Outcome) {
             *n -= q.1;
         }
     }
+    for q in &hurt {
+        if let Some(n) = gm().fallen.get_mut(&q.0) {
+            *n -= q.1;
+        }
+    }
+    gm().hurt.extend(hurt.iter().copied());
     gm().fallen.retain(|_, n| *n > 0);
     let up = g::drill_army(xp);
     let back: Vec<(Id, i32)> = saved.iter().map(|q| (q.0, q.1)).collect();
-    screens::result(true, id, &lost, &back, &up, gold, xp, first).await;
+    screens::result(true, id, &lost, &back, &hurt.iter().map(|q| (q.0, q.1)).collect::<Vec<_>>(), &up, gold, xp, first).await;
+    if !hurt.is_empty() {
+        crate::teach::first("hurt").await;
+    }
     if !up.is_empty() {
         screens::ways().await;
     }
@@ -957,7 +1044,7 @@ async fn reward(id: Id, r: &Outcome) {
                 toast(if done { "Дзвони вже озвалися. Шлях до Серця відкрито" } else { "Стежка до дзвонів вільна. Вони на сході" });
             }
         }
-        x if x.starts_with("q_") => {
+        x if x.starts_with("q_") || x.starts_with("hunt_") || x.starts_with("reg_") => {
             if let Some(d) = db().side.iter().find(|d| d.battle == Some(id)) {
                 toast(format!("{}: повернися до того, хто просив ({})", d.name, d.who));
             }

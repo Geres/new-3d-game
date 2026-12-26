@@ -296,8 +296,11 @@ fn usable(u: &Use) -> bool {
         Act::Gate("bog") => s.snow >= 6,
         Act::Gate("sand") => s.bog >= 6,
         Act::Hearth => s.sand == 5,
-        Act::Side(i) => g::side_state(&db::db().side[*i].id) < 2,
-        Act::Spot(i, _) => g::side_state(&db::db().side[*i].id) == 1,
+        Act::Side(i) => g::side_state(&db::db().side[*i].id) < 2 && g::side_open(&db::db().side[*i]),
+        Act::Spot(i, k) => {
+            let d = &db::db().side[*i];
+            g::side_state(&d.id) == 1 && (!d.trail || g::trail(d) == *k)
+        }
         _ => true,
     }
 }
@@ -307,6 +310,12 @@ fn roam(dt: f32) {
     }
     gm().time += dt as f64;
     crate::deeds::check();
+    if !g().hurt.is_empty() {
+        let n = g::recover(false);
+        if n > 0 {
+            toast(format!("Поранені одужали й повернулися: {n}"));
+        }
+    }
     let (pos, more) = {
         let p = p();
         (p.pos(), if p.mounted { 1.0 } else { 0.0 })

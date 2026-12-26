@@ -113,6 +113,10 @@ impl Stack {
         self.node.get_position()
     }
 }
+thread_local! {
+    /// Чи вгадано слабкість звіра перед полюванням.
+    pub static PREP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
     Plain,
@@ -610,6 +614,15 @@ impl Battle {
         for (k, sq) in list.iter().enumerate() {
             let (id, cnt) = (&sq.0, &sq.1);
             let u = if side == 1 && !self.def.drill { db::foe(sq.0, g().diff) } else { sq.unit() };
+            let u: &'static Unit = if side == 1 && u.boss && PREP.get() {
+                // підготовка до полювання: звір уже ослаблений
+                let mut q = u.clone();
+                q.hp = q.hp * 3 / 4;
+                q.dmg = q.dmg.map(|d| d * 4 / 5);
+                Box::leak(Box::new(q))
+            } else {
+                u
+            };
             let u: &'static Unit = if side == 0 && *id != "hero" { Box::leak(Box::new(g::troop(u))) } else { u };
             let kf = k as f32;
             let w = (COLS - 3) as f32;
@@ -881,7 +894,9 @@ impl Battle {
     fn fate(&mut self, a: usize, d: usize, n: i32) -> i32 {
         let mut n = n as f32;
         if rnd() * 100.0 < self.stacks[a].u.crit as f32 {
-            n *= 1.5;
+            // «Сойчине око» посилює саме стрільців Устини
+            let eye = if self.stacks[a].side == 0 && self.stacks[a].u.role("ranged") { g::sk("u5") } else { 0 };
+            n *= if eye > 0 { eye as f32 / 100.0 } else { 1.5 };
             self.pop(a, "Сильний удар!", rgb(1.0, 0.85, 0.3));
         }
         if rnd() * 100.0 < self.stacks[d].u.block as f32 {
@@ -1637,7 +1652,7 @@ fn new_round() {
         } else {
             0
         };
-        let (reg, hurt) = (s.u.regen, s.total() < s.full());
+        let (reg, hurt) = (s.u.regen + s.full() * s.u.mend / 100, s.total() < s.full());
         if reg > 0 && hurt && x.round > 1 {
             x.restore(*i, reg);
         }

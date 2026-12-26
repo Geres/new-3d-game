@@ -220,6 +220,9 @@ pub struct Unit {
     pub block: i32,
     #[serde(skip)]
     pub drain: i32,
+    /// Частка здоров'я, що вертається щораунду.
+    #[serde(skip)]
+    pub mend: i32,
     #[serde(skip)]
     pub res: i32,
     #[serde(skip)]
@@ -313,6 +316,7 @@ impl Unit {
             "crit" => self.crit += v,
             "block" => self.block += v,
             "drain" => self.drain += v,
+            "mend" => self.mend += v,
             "res" => self.res += v,
             "heal" => self.heal += v,
             "retal" => self.retal += v,
@@ -519,6 +523,12 @@ pub struct Item {
     pub price: i32,
     pub icon: Id,
     pub stats: Map<i32>,
+    /// Особливі властивості: «хто.що» для загонів і «sk.вміння» для прибавок до вмінь.
+    #[serde(default)]
+    pub eff: Map<i32>,
+    /// Ті самі властивості словами.
+    #[serde(default)]
+    pub perk: String,
     #[serde(default)]
     pub set: Option<Id>,
     #[serde(default)]
@@ -702,8 +712,32 @@ pub struct Side {
     /// Завдання супутника: просить він сам, а не хтось на дорозі.
     #[serde(default)]
     pub by: Option<Id>,
+    /// Завдання ланцюжка відкривається після цього.
+    #[serde(default)]
+    pub after: Option<Id>,
+    /// Місця пошуку відкриваються по черзі, а ворог з'являється в кінці сліду.
+    #[serde(default)]
+    pub trail: bool,
+    /// Полювання з дошки замовлень.
+    #[serde(default)]
+    pub hunt: Option<Hunt>,
     pub done: String,
     pub choices: Vec<Choice>,
+}
+impl Side {
+    /// Чи стоїть за завданням окремий мешканець.
+    pub fn folk(&self) -> bool {
+        self.by.is_none() && self.after.is_none() && self.hunt.is_none()
+    }
+}
+#[derive(Deserialize, Debug)]
+pub struct Hunt {
+    /// Способи підготуватися; один із них підказують сліди.
+    pub ways: Vec<String>,
+    pub right: usize,
+    pub gold: i32,
+    pub xp: i32,
+    pub stat: Map<i32>,
 }
 #[derive(Deserialize, Debug)]
 pub struct Spot {
@@ -1013,6 +1047,11 @@ pub fn stat_text<'a>(st: impl IntoIterator<Item = (&'a Id, &'a i32)>) -> String 
     st.into_iter().map(|(k, v)| format!("{} +{}{}", n[k], v, if *k == "ride" || *k == "spoils" { "%" } else { "" })).collect::<Vec<_>>().join(", ")
 }
 
+/// Усе, що дає річ: показники й особлива властивість.
+pub fn item_text(id: &str) -> String {
+    let it = item(id);
+    [stat_text(&it.stats), it.perk.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(". ")
+}
 /// Груба сила загону: для порівняння армій і рішень суперника.
 pub fn power(id: &str, n: i32) -> f32 {
     might(unit(id), n)

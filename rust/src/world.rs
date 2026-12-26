@@ -19,7 +19,6 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// Тестова збірка: у скринях удесятеро більше золота.
-pub const TEST_GOLD: i32 = 10;
 const CAMPS: [[f32; 2]; 2] = [[30.0, 66.0], [6.0, -76.0]];
 
 /// Що станеться, коли Ярина скористається місцем.
@@ -47,6 +46,8 @@ pub enum Act {
     Bell(usize),
     /// Камінь, що співає мелодію.
     Tune,
+    /// Дошка полювань.
+    Board,
     /// Побічне завдання: розмова та місце пошуку.
     Side(usize),
     Spot(usize, usize),
@@ -243,6 +244,7 @@ impl World {
         for s in &w.def.sites {
             w.site(s.id, s.x, s.z, s.yaw);
         }
+        w.board();
         w.side_state();
         ld.step(0.95, "Сідлаю коня").await;
         let at = v3(g().pos[0], 0.0, g().pos[1]);
@@ -318,10 +320,13 @@ impl World {
         }
         for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == *self.land.id()) {
             match g::side_state(&d.id) {
-                0 if d.by.is_some() => {}
+                0 if d.by.is_some() || d.hunt.is_some() || !g::side_open(d) => {}
                 1 if d.by.is_some() && g::side_ready(d) => {}
                 0 => l.push(v3(d.x, 0.0, d.z)),
                 1 if g::side_ready(d) => l.push(v3(d.x, 0.0, d.z)),
+                1 if d.trail && g::trail_done(d) => l.extend(d.battle.and_then(|b| self.sites.get(&b)).map(|s| s.pos)),
+                1 if d.trail => l.extend(d.spots.get(g::trail(d)).map(|s| v3(s.x, 0.0, s.z))),
+                1 if d.battle.is_some() && d.after.is_some() => l.extend(d.battle.and_then(|b| self.sites.get(&b)).map(|s| s.pos)),
                 1 => l.extend(d.spots.iter().enumerate().filter(|(k, _)| self.sides.contains_key(&(i, *k)) && !g::found(&format!("{}_{k}", d.id))).map(|(_, s)| v3(s.x, 0.0, s.z))),
                 _ => {}
             }
@@ -344,11 +349,11 @@ impl World {
             let mut l = if q[0] == "Male_Noble" { noble(q[1], col(q[2])) } else { folk(q[0], q[1], col(q[2])) };
             l.tint = Some(col(q[3]));
             // супутник, що вже пішов із героїнею, тут більше не стоїть, а завдання супутників дає він сам
-            if d.by.is_none() && !(d.mate.is_some() && g::side_state(&d.id) == 2) {
+            if d.folk() && !(d.mate.is_some() && g::side_state(&d.id) == 2) {
                 let n = self.npc(&l, d.x, d.z, d.yaw, &d.anim);
                 self.folk.insert(i, n);
             }
-            if d.by.is_none() {
+            if d.by.is_none() && d.hunt.is_none() {
                 self.spot(Act::Side(i), d.x, d.z, 3.0, &format!("Поговорити: {}", d.who));
             }
             for (k, s) in d.spots.iter().enumerate() {
@@ -363,6 +368,8 @@ impl World {
                     "blue" => (vec![part("props/Potion_1", xf(0.0, 0.0, 0.0, 0.0, 2.2))], rgb(0.4, 0.6, 1.0)),
                     "gold" => (vec![part("props/Coin_Pile_2", xf(0.0, 0.0, 0.0, 0.0, 2.0))], rgb(1.0, 0.85, 0.35)),
                     "ember" => (vec![part("nature/Pebble_Round_2", xf(0.0, 0.05, 0.0, 0.0, 1.6))], rgb(1.0, 0.45, 0.15)),
+                    "track" => (vec![part("nature/Pebble_Round_2", xf(0.0, 0.02, 0.0, 0.0, 0.9)), part("nature/Pebble_Round_1", xf(0.45, 0.02, 0.35, 40.0, 0.8)), part("nature/Pebble_Round_3", xf(-0.4, 0.02, 0.4, 90.0, 0.8))], rgb(1.0, 0.5, 0.25)),
+                    "relic" => (vec![part("props/Stool", xf(0.0, 0.0, 0.0, 0.0, 1.0)), part("props/Coin_Pile", xf(0.0, 0.5, 0.0, 0.0, 1.6))], rgb(1.0, 0.4, 0.6)),
                     _ => (vec![part("props/Scroll_1", xf(0.0, 0.05, 0.0, 30.0, 1.6))], rgb(1.0, 0.95, 0.7)),
                 };
                 let mut n = merged(&parts, Color::WHITE);
@@ -374,20 +381,51 @@ impl World {
             }
         }
     }
+    /// Дошка полювань: перше вільне місце біля головного табору землі.
+    fn board(&mut self) {
+        let Some(d) = db().side.iter().find(|d| d.hunt.is_some() && d.land == *self.land.id()) else { return };
+        let ok = |x: f32, z: f32| {
+            let p = on(x, z);
+            self.blockers.iter().all(|q| dist2(q[0], q[1], x, z) > q[2] + 1.7) && self.uses.iter().all(|u| dist2(u.pos.x, u.pos.z, x, z) > u.r + 2.6) && self.t.normal(x, z).y > 0.9 && p.y > 0.4 && (self.land == Land::City || self.t.river(x, z) > 9.0)
+        };
+        let at = (0..400).map(|k| (k as f32 * 2.4, 0.9 * (k as f32).sqrt())).map(|(a, r)| (d.x + r * a.cos(), d.z + r * a.sin())).find(|q| ok(q.0, q.1)).unwrap_or((d.x, d.z));
+        let p = on(at.0, at.1);
+        let face = (self.def.town.x - at.0).atan2(self.def.town.z - at.1);
+        let mut n = node3();
+        self.add(&n);
+        n.set_position(p);
+        n.set_rotation(v3(0.0, face, 0.0));
+        let wood = rgb(0.34, 0.23, 0.15);
+        for (q, s, c) in [(v3(-0.95, 1.1, 0.0), v3(0.14, 2.2, 0.14), wood), (v3(0.95, 1.1, 0.0), v3(0.14, 2.2, 0.14), wood), (v3(0.0, 1.45, 0.0), v3(1.9, 1.1, 0.07), rgb(0.45, 0.32, 0.2)), (v3(0.0, 2.25, 0.02), v3(2.3, 0.1, 0.5), wood), (v3(-0.5, 1.5, 0.05), v3(0.5, 0.68, 0.02), rgb(0.86, 0.79, 0.62)), (v3(0.15, 1.4, 0.05), v3(0.46, 0.58, 0.02), rgb(0.8, 0.72, 0.55)), (v3(0.66, 1.55, 0.05), v3(0.36, 0.5, 0.02), rgb(0.88, 0.82, 0.68))] {
+            let mut b = BoxMesh::new_gd();
+            b.set_size(s);
+            let mut m = StandardMaterial3D::new_gd();
+            m.set_albedo(c);
+            m.set_roughness(0.95);
+            b.set_material(&m);
+            let mut i = MeshInstance3D::new_alloc();
+            i.set_mesh(&b);
+            i.set_position(q);
+            n.add_child(&i);
+        }
+        self.solid(p.x, p.z, 0.8, 2.2);
+        self.uses.push(Use { act: Act::Board, pos: p, r: 3.0, label: "Дошка полювань".into() });
+    }
     /// Супутник рушає з місця, де чекав.
     pub fn leave(&mut self, i: usize) {
         kill(self.folk.remove(&i));
     }
     /// Показує знаки взятих завдань і ворогів, що їх чекають.
     pub fn side_state(&mut self) {
-        for ((i, _), (n, l)) in &mut self.sides {
-            let on = g::side_state(&db().side[*i].id) == 1;
+        for ((i, k), (n, l)) in &mut self.sides {
+            let d = &db().side[*i];
+            let on = g::side_state(&d.id) == 1 && (!d.trail || g::trail(d) == *k);
             n.set_visible(on);
             l.set_visible(on);
         }
         for d in &db().side {
             if let Some(s) = d.battle.and_then(|b| self.sites.get_mut(&b)) {
-                let on = g::side_state(&d.id) == 1 && !g::won(&d.battle.unwrap());
+                let on = g::side_state(&d.id) == 1 && !g::won(&d.battle.unwrap()) && (!d.trail || g::trail_done(d));
                 s.live = on;
                 s.node.set_visible(on);
             }
@@ -942,7 +980,7 @@ impl World {
                 let l = self.glow(p + v3(0.0, 0.9, 0.0), rgb(1.0, 0.75, 0.35), 1.6);
                 self.glows.insert(q.key, l);
             }
-            self.uses.push(Use { act: Act::Box { key: q.key, gold: q.gold * TEST_GOLD, items: q.items.clone(), node: n, need: None }, pos: p, r: 2.8, label: "Відкрити скриню".into() });
+            self.uses.push(Use { act: Act::Box { key: q.key, gold: q.gold, items: q.items.clone(), node: n, need: None }, pos: p, r: 2.8, label: "Відкрити скриню".into() });
         }
     }
     /// Камені мандрів.
