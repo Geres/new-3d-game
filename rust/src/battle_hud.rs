@@ -185,6 +185,10 @@ impl Battle {
             Mode::Abil if act => (format!("{}: обери ціль", self.stacks[self.me()].abil().unwrap().name), GOLD),
             Mode::Spell(s) if act => (format!("{}: обери {}", db::spell(&s).name, if db::spell(&s).target == Kind::Cell { "вільний гекс" } else { "ціль" }), db::spell(&s).col),
             Mode::Hop(_) if act => ("Перехід: обери вільний гекс".into(), db::spell("hop").col),
+            _ if act && !self.stabs(self.me(), &self.route()).is_empty() => {
+                let l: Vec<&str> = self.stabs(self.me(), &self.route()).into_iter().map(|q| self.stacks[q].u.name.as_str()).collect();
+                (format!("Ударять навздогін: {}", l.join(", ")), rgb(1.0, 0.45, 0.35))
+            }
             _ if act && self.tapped >= 0 && self.tapped == self.cursor && self.intent() != battle::Intent::None => ("Торкнись ще раз, щоб підтвердити".into(), rgb(0.7, 1.0, 0.75)),
             _ if act && self.target().is_some_and(|t| self.stacks[t].side == 1 && self.can_shoot(self.me()) && !self.sees(self.me(), t)) => ("Ціль за перешкодою: зміни позицію".into(), rgb(1.0, 0.6, 0.35)),
             _ => (String::new(), GOLD),

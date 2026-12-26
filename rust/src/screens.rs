@@ -1876,13 +1876,20 @@ fn paint_map(o: &mut Gd<Control>, sel: Option<usize>, near: bool, tex: &Gd<Textu
                 tag(o, q + v2(0.0, r + 15.0), &p.name, TEXT, if near { 18 } else { 15 });
             }
             "shrine" => badge(o, q, r, if g::found(&crate::far::poi_key(w.land, i)) { "·" } else { "+" }, rgb(1.0, 0.9, 0.55)),
+            "altar" => {
+                let left = !g::found(&crate::far::poi_key(w.land, i));
+                badge(o, q, r + 2.0, if left { "В" } else { "·" }, if left { rgb(0.85, 0.65, 1.0) } else { DIM });
+                if near {
+                    tag(o, q + v2(0.0, r + 18.0), &p.name, rgb(0.9, 0.78, 1.0), 16);
+                }
+            }
             "well" if near => badge(o, q, 8.0, "о", rgb(0.55, 0.8, 1.0)),
             _ => {}
         }
     }
     for (id, s) in w.sites.iter().filter(|(id, _)| **id != "drill") {
         let b = db::battle(id);
-        if b.again && !seen(id) || id.starts_with("q_") && !s.live {
+        if (b.again || id.starts_with("a_")) && !seen(id) || id.starts_with("q_") && !s.live {
             continue;
         }
         let p = pt(s.pos.x, s.pos.z);
@@ -1904,6 +1911,17 @@ fn paint_map(o: &mut Gd<Control>, sel: Option<usize>, near: bool, tex: &Gd<Textu
         o.draw_colored_polygon(&PackedVector2Array::from([p + v2(0.0, -12.0) * r, p + v2(8.0, 0.0) * r, p + v2(0.0, 12.0) * r, p + v2(-8.0, 0.0) * r]), c);
         if sel == Some(k) {
             o.draw_arc_ex(p, 17.0, 0.0, TAU, 32, Color::WHITE).width(3.0).antialiased(true).done();
+        }
+    }
+    // скрині, які бачила, але не відкрила
+    for u in &w.uses {
+        if let world::Act::Box { key, .. } = &u.act {
+            let p = pt(u.pos.x, u.pos.z);
+            if !g::found(key) && inside(p) && seen(&crate::far::box_seen(key)) {
+                let r = if near { 6.0 } else { 4.0 };
+                o.draw_rect(Rect2::new(p - v2(r, r), v2(r * 2.0, r * 2.0)), rgba(0.08, 0.05, 0.04, 0.95));
+                o.draw_rect(Rect2::new(p - v2(r - 1.5, r - 1.5), v2(r * 2.0 - 3.0, r * 2.0 - 3.0)), rgb(1.0, 0.75, 0.3));
+            }
         }
     }
     for q in w.side_marks() {
@@ -1960,7 +1978,13 @@ pub async fn map() {
     s.add_child(&wrap("Камені мандрів: доторкнися до каменя в дорозі, і сюди можна буде повертатися за мить.", 390.0, 18, DIM));
     let mut list = vb(5);
     expand(&list);
-    scroll(&mut s, 390.0, if g::side_list().is_empty() { 420.0 } else { 270.0 }).add_child(&list);
+    // найближчий із побачених хуторів: кого там наймають
+    let ham = {
+        let (w, me) = (world::w(), crate::player::p().pos());
+        def.pois.iter().enumerate().filter(|(i, q)| q.kind == "hamlet" && g().seen.contains(&crate::far::poi_key(w.land, *i))).map(|(_, q)| q).min_by(|a, b| dist2(a.x, a.z, me.x, me.z).total_cmp(&dist2(b.x, b.z, me.x, me.z)))
+    };
+    let less = if ham.is_some() { 150.0 } else { 0.0 };
+    scroll(&mut s, 390.0, if g::side_list().is_empty() { 390.0 } else { 240.0 } - less).add_child(&list);
     for (k, d) in def.stones.iter().enumerate() {
         let lit = g().stones.contains(&(k as i32 + def.stone_base));
         if !lit {
@@ -1976,11 +2000,20 @@ pub async fn map() {
         list.add_child(&b);
     }
     let lit = def.stones.iter().enumerate().filter(|(k, _)| g().stones.contains(&(*k as i32 + def.stone_base))).count();
+    if let Some(q) = ham {
+        s.add_child(&strong(&format!("Наймають: {}", q.name), 19, rgb(1.0, 0.85, 0.6)));
+        let mut gr = grid(9, 4, 4);
+        s.add_child(&gr);
+        for id in crate::far::recruits(q.key.split('|').nth(1).unwrap_or("")) {
+            gr.add_child(&pic(id, 38.0));
+        }
+    }
     for (d, t) in g::side_list().into_iter().take(3) {
         s.add_child(&strong(&d.name, 19, rgb(0.75, 0.9, 1.0)));
         s.add_child(&wrap(&t, 390.0, 17, DIM));
     }
     let n = (0..def.finds.len()).filter(|i| g::found(&format!("{}{i}", def.pref))).count();
+    s.add_child(&wrap("Х хутір, В вівтар, + святилище, о криниця, жовтий квадрат скриня", 390.0, 16, DIM));
     s.add_child(&label(&format!("Каменів знайдено: {lit} із {}    Знахідок: {n} із {}", def.stones.len(), def.finds.len()), 18, GOLD));
     s.add_child(&space_down());
     let c = ch.clone();
@@ -2182,6 +2215,7 @@ pub enum Pause {
     Settings,
     Help,
     Mates,
+    Pet,
     Deeds,
     Menu,
 }
@@ -2192,8 +2226,8 @@ pub async fn pause(can_save: bool) -> Pause {
     let mut t = title("Пауза", 34, GOLD);
     center(&mut t);
     v.add_child(&t);
-    for (t, p) in [("Продовжити", Pause::Back), ("Зберегти гру", Pause::Save), ("Супутники", Pause::Mates), ("Літопис", Pause::Deeds), ("Налаштування", Pause::Settings), ("Керування", Pause::Help), ("Вийти в меню", Pause::Menu)] {
-        if !matches!(p, Pause::Save | Pause::Mates | Pause::Deeds) || can_save {
+    for (t, p) in [("Продовжити", Pause::Back), ("Зберегти гру", Pause::Save), ("Супутники", Pause::Mates), ("Помічник", Pause::Pet), ("Літопис", Pause::Deeds), ("Налаштування", Pause::Settings), ("Керування", Pause::Help), ("Вийти в меню", Pause::Menu)] {
+        if !matches!(p, Pause::Save | Pause::Mates | Pause::Pet | Pause::Deeds) || can_save {
             let c = ch.clone();
             v.add_child(&button(t, 0.0, move || c.send(p)));
         }
@@ -2490,6 +2524,123 @@ pub async fn mates() -> Option<Id> {
                 }
             }
             Mate::Done => break None,
+        }
+    };
+    w.close();
+    r
+}
+#[derive(Clone, Copy)]
+enum PetEv {
+    Look(Id),
+    Take,
+    Done,
+}
+/// Вікно помічника: рівень, вміння, вдача й заміна. Повертає true, якщо час обрати вдачу.
+pub async fn pets() -> bool {
+    use crate::pet;
+    let mut w = Win::open(0.45);
+    let mut v = w.center(1080.0);
+    let ch: Chan<PetEv> = Chan::new();
+    heading(&mut v, "Помічник");
+    let mut h = hb(18);
+    v.add_child(&h);
+    let mut l = vb(6);
+    h.add_child(&l);
+    let mut info = vb(8);
+    min_size(&info, 600.0, 470.0);
+    h.add_child(&info);
+    let mut f = hb(20);
+    v.add_child(&f);
+    f.add_child(&hint("ui_accept", "Покликати із собою", 19).0);
+    f.add_child(&spacer());
+    let c = ch.clone();
+    let done = button("Закрити", 160.0, move || c.send(PetEv::Done));
+    f.add_child(&done);
+    if g().pet.is_none() {
+        info.add_child(&wrap("Поки що ти сама. Десь край дороги стоїть перекинутий кошик із трьома малятами: його позначено на компасі знаком питання. Обереш одного, і він ростиме разом із тобою.", 580.0, 22, TEXT));
+        focus(&f);
+        ch.recv().await;
+        w.close();
+        return false;
+    }
+    let mut at = g().pet.unwrap();
+    let mut rebuild = true;
+    let r = loop {
+        if std::mem::take(&mut rebuild) {
+            clear_kids(&l);
+            for (id, d) in &db().c.pets {
+                let (mut b, mut q) = row_button(400.0, 78.0, 6);
+                q.add_child(&pic(&pet::unit_id(id), 62.0));
+                let mut t = vb(-2);
+                t.set_alignment(AlignmentMode::CENTER);
+                expand(&t);
+                pass(&t);
+                q.add_child(&t);
+                t.add_child(&title(&d.name, 22, TEXT));
+                t.add_child(&label(&format!("{}, рівень {}", d.kind, pet::level(id)), 17, DIM));
+                if g().pet == Some(*id) {
+                    q.add_child(&strong("поруч", 18, GOLD));
+                }
+                send(&b, "focus_entered", &ch, PetEv::Look(*id));
+                send(&b, "pressed", &ch, PetEv::Take);
+                l.add_child(&b);
+                if at == *id {
+                    b.grab_focus();
+                }
+            }
+        }
+        match ch.recv().await {
+            PetEv::Look(id) => {
+                at = id;
+                clear_kids(&info);
+                let d = pet::def(&id);
+                let (lv, xp) = pet::level_of(g().pets.get(&id).copied().unwrap_or(0));
+                let way = g().petways.get(&id).copied();
+                info.add_child(&title(&format!("{}: {}, рівень {lv}", d.name, pet::age(lv)), 28, GOLD));
+                if lv < pet::TOP {
+                    let mut q = hb(12);
+                    info.add_child(&q);
+                    q.add_child(&bar(xp as f32, pet::need(lv) as f32, GOLD, 320.0, 14.0));
+                    q.add_child(&label(&format!("досвід {xp}/{}", pet::need(lv)), 18, DIM));
+                }
+                info.add_child(&wrap(&d.bio, 590.0, 20, TEXT));
+                for (a, n) in d.acts.iter().zip(pet::OPEN) {
+                    let e = &db().m.acts[a];
+                    let have = lv >= n;
+                    let mut q = hb(10);
+                    info.add_child(&q);
+                    q.add_child(&icon(&e.icon, 36.0, if have { GOLD } else { rgba(1.0, 1.0, 1.0, 0.25) }));
+                    let mut t = vb(0);
+                    q.add_child(&t);
+                    t.add_child(&strong(&if have { format!("{} (раз на {} р.)", e.name, e.cd) } else { format!("{}: з {n} рівня", e.name) }, 19, if have { GOLD } else { DIM }));
+                    let k = pet::power_at(a, lv.max(n), way.is_some_and(|q| q == "wild"));
+                    t.add_child(&wrap(&e.text.replace('%', &k.to_string()), 535.0, 18, DIM));
+                }
+                let st: Vec<(Id, i32)> = {
+                    let mut s = g().clone();
+                    s.pet = Some(id);
+                    d.stats.keys().map(|k| (*k, pet::stat(k, &s))).collect()
+                };
+                info.add_child(&strong(&format!("Поруч дає: {}", db::stat_text(st.iter().map(|q| (&q.0, &q.1)))), 19, rgb(0.7, 0.9, 1.0)));
+                let t = match way.map(|q| &db().c.pet_ways[&q]) {
+                    Some(q) => format!("Вдача: {}. {}.", q.name.to_lowercase(), q.text),
+                    None => format!("Вдача проявиться на {} рівні.", pet::WAY),
+                };
+                info.add_child(&wrap(&t, 590.0, 18, DIM));
+            }
+            PetEv::Take => {
+                if g().pet == Some(at) {
+                    if pet::level(&at) >= pet::WAY && !g().petways.contains_key(&at) {
+                        break true;
+                    }
+                    continue;
+                }
+                pet::take(at);
+                snd::play("cloth", 0.7);
+                toast(format!("{} іде з тобою", pet::def(&at).name));
+                rebuild = true;
+            }
+            PetEv::Done => break false,
         }
     };
     w.close();

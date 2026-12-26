@@ -191,6 +191,17 @@ pub async fn run() {
         rt::spawn(clicker());
         camp16().await;
     }
+    if has("altars") || has("altlook") {
+        altars(has("altlook")).await;
+    }
+    if has("petlook") {
+        petlook().await;
+    }
+    if has("pet") {
+        FAST.set(3.0);
+        rt::spawn(clicker());
+        pet().await;
+    }
     if has("mates") {
         FAST.set(3.0);
         rt::spawn(clicker());
@@ -1276,6 +1287,241 @@ async fn aim() {
         godot_print!("AIM {id}: перемога {} раундів {}", r.win, r.rounds);
         assert!(r.rounds < 25);
     }
+}
+/// Натискає кнопку, текст якої починається так.
+async fn press(t: &str) {
+    for _ in 0..300 {
+        rt::frames(1).await;
+        let Some(top) = screens::top() else { continue };
+        let mut l = vec![];
+        all_buttons(&top, &mut l);
+        if let Some(b) = l.iter_mut().find(|b| b.get_text().to_string().starts_with(t)) {
+            b.emit_signal("pressed", &[]);
+            rt::frames(3).await;
+            return;
+        }
+    }
+    panic!("немає кнопки {t}");
+}
+/// Вівтарі: сторожа, загадка, дар на вибір, карта; у кожній землі ще й один бій зі сторожею.
+async fn altars(quick: bool) {
+    gs::cfg_mut().tips = false;
+    for l in ["city", "snow", "bog", "sand", "home"] {
+        {
+            let mut s = gm();
+            (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 6, 6, 6, 6);
+        }
+        go_land(l).await;
+        rt::frames(5).await;
+        let spots: Vec<(usize, Use)> = w().uses.iter().filter_map(|u| if let Act::Altar(i) = u.act { Some((i, u.clone())) } else { None }).collect();
+        assert!(spots.len() == 2, "{l}: вівтарів {}", spots.len());
+        for (i, u) in spots {
+            let def = w().def;
+            let d = &def.pois[i];
+            let guard = d.key.split('|').next().unwrap();
+            let a = d.yaw.to_radians();
+            at(d.x + a.sin() * 11.0, d.z + a.cos() * 11.0, a, &format!("altar_{l}_{}", (guard == "?") as i32)).await;
+            wm().tick(0.1, on(d.x, d.z));
+            let key = crate::far::poi_key(w().land, i);
+            assert!(g().seen.contains(&key));
+            if quick {
+                continue;
+            }
+            let was = g().extra.clone();
+            if guard == "?" {
+                let q: Vec<&str> = d.text.split('|').collect();
+                let ok: usize = q[5].parse().unwrap();
+                for (n, k) in [(0, (ok + 1) % 3), (1, ok)] {
+                    let u = u.clone();
+                    rt::spawn(async move { story::interact(u).await });
+                    press(q[2 + k]).await;
+                    if n == 0 {
+                        shut_top();
+                        rt::frames(6).await;
+                        assert!(g().nights.contains_key(&key) && !gs::found(&key), "{l}: хибна відповідь");
+                        story::interact(u2(i)).await;
+                        gm().nights.shift_remove(&key);
+                    }
+                }
+            } else {
+                story::interact(u.clone()).await;
+                assert!(!screens::busy(), "{l}: сторожа ще жива");
+                army(&[("halberds", 8), ("crossbows", 9), ("stags", 6), ("swords", 10), ("healers", 6)]);
+                battle::start(guard.into(), None, 20.0, true);
+                let r = battle::outcome().await;
+                battle::close();
+                godot_print!("ALTAR {guard}: перемога {} раундів {}", r.win, r.rounds);
+                gm().won.push(guard.into());
+                wm().clear_site(guard.into());
+                rt::spawn(async move { story::interact(u).await });
+                rt::frames(5).await;
+                shut_top();
+            }
+            let gift = d.key.split('|').nth(1).unwrap().split_once(':').unwrap().0;
+            press(&db().i.stat_names[gift]).await;
+            for _ in 0..40 {
+                rt::frames(2).await;
+                shut_top();
+            }
+            assert!(gs::found(&key) && g().extra != was, "{l}: дару немає");
+            story::interact(u2(i)).await;
+            godot_print!("ALTAR {l} {}: {gift} {:?}", d.name, g().extra.get(gift));
+        }
+        at(w().def.pois[0].x, w().def.pois[0].z + 14.0, 0.0, "ham").await;
+        let def = w().def;
+        wm().tick(0.1, on(def.pois[0].x, def.pois[0].z));
+        window(async { screens::map().await; }, &format!("map_{l}")).await;
+    }
+}
+fn u2(i: usize) -> Use {
+    w().uses.iter().find(|u| matches!(u.act, Act::Altar(k) if k == i)).unwrap().clone()
+}
+/// Помічники очима: гніздо зблизька, три віки поруч із героїнею, бій і вікно.
+async fn petlook() {
+    use crate::pet as pt;
+    let q = w().uses.iter().find(|u| matches!(u.act, Act::Nest)).expect("немає гнізда").pos;
+    at(q.x + 1.6, q.z + 1.2, 0.0, "nest").await;
+    let ids: Vec<Id> = db().c.pets.keys().copied().collect();
+    for id in &ids {
+        pt::take(*id);
+        let mut l = vec![];
+        for (k, n) in [1, 5, 10].into_iter().enumerate() {
+            gm().pets.insert(*id, (1..n).map(pt::need).sum());
+            let mut f = pt::figure(id);
+            w().root.clone().add_child(&f);
+            f.set_position(on(q.x + 4.6 + 2.0 * k as f32, q.z + 6.0) + v3(0.0, pt::def(id).lift, 0.0));
+            f.set_rotation(v3(0.0, 0.5, 0.0));
+            crate::art::play(&f, &db::unit(&pt::unit_id(id)).idle, 0.0, 1.0);
+            l.push(f);
+        }
+        pt::hide(true);
+        at(q.x + 5.6, q.z + 7.5, 0.0, &format!("ages_{id}")).await;
+        l.into_iter().for_each(|f| kill(Some(f)));
+    }
+    gm().petways.insert(ids[1], "nose".into());
+    window(async { screens::pets().await; }, "pet_win").await;
+}
+/// Помічник: гніздо, ріст, усі бойові вміння, вдача, знахідки; заодно удар навздогін.
+async fn pet() {
+    use crate::pet as pt;
+    let q = w().uses.iter().find(|u| matches!(u.act, Act::Nest)).expect("немає гнізда").pos;
+    at(q.x + 0.4, q.z + 3.2, 0.0, "nest").await;
+    assert!(w().side_marks().iter().any(|m| m.distance_to(q) < 0.5));
+    go(|a| matches!(a, Act::Nest)).await;
+    assert!(g().pet.is_some() && !w().uses.iter().any(|u| matches!(u.act, Act::Nest)));
+    let xp: i32 = (1..7).map(pt::need).sum();
+    let ids: Vec<Id> = db().c.pets.keys().copied().collect();
+    for id in &ids {
+        pt::take(*id);
+        for (n, k) in [("a", 0), ("b", xp)] {
+            gm().pets.insert(*id, k);
+            pt::drop_all();
+            pt::follow(0.1);
+            at(q.x + 6.0, q.z + 8.0, PI * 0.8, &format!("pet_{id}_{n}")).await;
+        }
+        assert!(pt::level(id) == 7 && gs::acts().len() >= 3, "{id}: рівень {}", pt::level(id));
+        army(&[("swords", 6), ("archers", 6), ("berserks", 4)]);
+        for (k, a) in pt::def(id).acts.iter().enumerate() {
+            battle::start("farm".into(), None, 1.0, false);
+            my_turn().await;
+            while !b().hero_turn() {
+                battle::do_guard();
+                rt::frames(2).await;
+                my_turn().await;
+            }
+            assert!(gs::acts().contains(a));
+            let foe = db().m.acts[a].kind == db::Kind::Enemy;
+            let sum = |s: i32| b().alive(s).iter().map(|q| b().stacks[*q].total()).sum::<i32>();
+            let was = (b().alive(0).len(), sum(0), sum(1));
+            battle::pick_act(*a);
+            if b().mode == Mode::Abil {
+                let q = b().alive(foe as i32)[0];
+                let c = b().stacks[q].cell;
+                bm().cursor = c;
+                bm().aim();
+                assert!(b().intent() == Intent::Abil, "{a}: дію не застосувати");
+                if k < 2 {
+                    snap(&format!("act_{a}_aim")).await;
+                }
+                battle::confirm();
+            }
+            rt::sleep(0.75).await;
+            snap(&format!("act_{a}")).await;
+            my_turn().await;
+            godot_print!("PET {a}: сила {}, загонів {}→{}, свої {}→{}, вороги {}→{}, знову через {}", pt::power(a), was.0, b().alive(0).len(), was.1, sum(0), was.2, sum(1), battle::act_wait(&b(), a));
+            if foe || *a == "pj_rain" {
+                assert!(sum(1) < was.2);
+            }
+            {
+                let mut x = bm();
+                x.over = true;
+                x.acted = true;
+            }
+            battle::outcome().await;
+            battle::close();
+        }
+    }
+    // вдача, приріст і знахідка
+    let was = gs::stat("def");
+    story::pet_way().await;
+    assert!(g().petways.len() == 1, "вдачу не обрано");
+    gm().petways.insert("chick".into(), "loyal".into());
+    gs::sync();
+    assert!(gs::stat("def") > was, "вірний друг нічого не додав");
+    let was = (g().gold, g().herbs);
+    gm().petdig = 0.0;
+    for i in 0..200 {
+        pm().place(on(q.x + 6.0 + (i % 20) as f32, q.z + 8.0) + v3(0.0, 0.15, 0.0));
+        for _ in 0..12 {
+            pt::follow(0.05);
+        }
+    }
+    assert!((g().gold, g().herbs) != was, "помічник нічого не знайшов");
+    godot_print!("PET: вдача й знахідки працюють");
+    // удар навздогін
+    army(&[("militia", 8), ("swords", 8)]);
+    battle::start("farm".into(), None, 1.0, false);
+    my_turn().await;
+    while b().hero_turn() {
+        battle::do_guard();
+        rt::frames(2).await;
+        my_turn().await;
+    }
+    let me = b().me();
+    let foe = {
+        let mut x = bm();
+        let f = x.alive(1).into_iter().find(|q| x.stacks[*q].u.shots == 0).unwrap();
+        let c = x.near(x.stacks[me].cell).find(|c| x.vacant(*c)).unwrap();
+        let p = x.c(c).pos;
+        x.stacks[f].cell = c;
+        x.stacks[f].node.set_position(p);
+        x.stacks[f].snap = false;
+        x.refill();
+        let l: Vec<i32> = (0..x.cells.len() as i32).filter(|i| x.reach[*i as usize] > 0).collect();
+        let to = l.iter().find(|i| {
+            x.cursor = **i;
+            x.aim();
+            !x.stabs(me, &x.route()).is_empty()
+        });
+        assert!(to.is_some(), "нікуди відступити");
+        f
+    };
+    let hp = b().stacks[me].total();
+    snap("stab").await;
+    battle::confirm();
+    rt::sleep(0.6).await;
+    snap("stab2").await;
+    rt::until(|| !b().busy).await;
+    assert!(b().stacks[me].total() < hp && b().stacks[foe].snap, "удару навздогін не було");
+    godot_print!("STAB: {} → {}", hp, b().stacks[me].total());
+    {
+                let mut x = bm();
+                x.over = true;
+                x.acted = true;
+            }
+    battle::outcome().await;
+    battle::close();
+    window(async { screens::pets().await; }, "pet_win").await;
 }
 /// У кожному бою має бути повноцінне поле, а кожен загін на своєму гексі.
 /// `quick` — лише розстановка, без самого бою.

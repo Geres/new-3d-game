@@ -115,6 +115,7 @@ impl World {
                 "hamlet" => self.hamlet(i, p),
                 "shrine" => self.shrine(i, p),
                 "well" => self.well(i, p),
+                "altar" => self.altar(i, p),
                 _ => self.landmark(p),
             }
         }
@@ -409,6 +410,11 @@ impl World {
         // що героїня бачила, те з'являється на карті
         let mut seen: Vec<Id> = self.sites.iter().filter(|(_, s)| near(s) < NEAR).map(|q| *q.0).collect();
         seen.extend(self.def.pois.iter().enumerate().filter(|(_, q)| dist2(q.x, q.z, p.x, p.z) < 90.0).map(|(i, _)| poi_key(self.land, i)));
+        // нерозкриті скрині, повз які проходила
+        seen.extend(self.uses.iter().filter_map(|u| match &u.act {
+            Act::Box { key, .. } if dist2(u.pos.x, u.pos.z, p.x, p.z) < 32.0 && !g::found(key) => Some(box_seen(key)),
+            _ => None,
+        }));
         seen.retain(|k| !g().seen.contains(k));
         if !seen.is_empty() {
             g::gm().seen.extend(seen);
@@ -504,6 +510,67 @@ impl World {
             self.far_lamp(rgb(1.0, 0.8, 0.45), 2.0, 8.0, c + v3(0.0, 1.8, 0.0), 60.0);
         }
         self.spot(Act::Shrine(i), p.x, p.z, 3.0, &p.name);
+    }
+    /// Вівтар предків: кам'яне коло на узвишші, чаша з вогнем і плита. Більший за святилище, і дар дає більший.
+    fn altar(&mut self, i: usize, p: &'static Poi) {
+        let c = on(p.x, p.z);
+        let turn = Basis::from_axis_angle(Vector3::UP, p.yaw.to_radians());
+        let (stone, trim) = match self.land {
+            Land::Home => (rgb(0.5, 0.48, 0.44), rgb(1.0, 0.72, 0.3)),
+            Land::City => (rgb(0.36, 0.36, 0.42), rgb(0.7, 0.55, 1.0)),
+            Land::Snow => (rgb(0.62, 0.7, 0.78), rgb(0.4, 0.75, 1.0)),
+            Land::Bog => (rgb(0.34, 0.4, 0.32), rgb(0.45, 1.0, 0.6)),
+            _ => (rgb(0.7, 0.52, 0.36), rgb(1.0, 0.5, 0.25)),
+        };
+        let s = mat(stone, 0.95, 0.0, 0.0);
+        let dark = mat(stone.darkened(0.35), 0.9, 0.0, 0.0);
+        let gem = mat(trim, 0.3, 0.0, 2.2);
+        let mut n = node3();
+        n.set_position(c);
+        n.set_basis(turn);
+        self.add(&n);
+        cyl(&mut n, 5.6, 5.9, 0.24, 0.02, &s);
+        cyl(&mut n, 3.3, 3.6, 0.2, 0.2, &dark);
+        // стовпи з капітелями; два з них давно впали
+        for k in 0..8 {
+            let a = TAU * (k as f32 + 0.5) / 8.0;
+            let o = v3(a.sin() * 4.9, 0.0, a.cos() * 4.9);
+            let h = [3.6, 3.4, 1.2, 3.5, 3.6, 3.3, 0.9, 3.5][k];
+            cyl(&mut n, 0.34, 0.42, h, h * 0.5, &s).set_position(o + v3(0.0, h * 0.5, 0.0));
+            cyl(&mut n, 0.55, 0.55, 0.24, 0.2, &dark).set_position(o + v3(0.0, 0.2, 0.0));
+            if h > 2.0 {
+                n.add_child(&mi_at(&boxed(v3(0.95, 0.24, 0.95), &dark), o + v3(0.0, h + 0.1, 0.0)));
+                n.add_child(&mi_at(&boxed(v3(0.12, 0.5, 0.12), &gem), o * 0.925 + v3(0.0, 1.9, 0.0)));
+            } else {
+                let mut m = mi_at(&boxed(v3(0.62, 0.62, 2.1), &s), o * 1.28 + v3(0.0, 0.2, 0.0));
+                m.set_rotation(v3(0.1, a + 0.7, 0.3));
+                n.add_child(&m);
+            }
+            let g = c + turn * o;
+            self.solid(g.x, g.z, 0.5, 3.0);
+        }
+        // плита й чаша
+        n.add_child(&mi_at(&boxed(v3(1.5, 0.8, 0.8), &dark), v3(0.0, 0.7, 0.0)));
+        n.add_child(&mi_at(&boxed(v3(2.3, 0.22, 1.3), &s), v3(0.0, 1.2, 0.0)));
+        n.add_child(&mi_at(&boxed(v3(1.6, 0.1, 0.06), &gem), v3(0.0, 0.8, 0.41)));
+        cyl(&mut n, 0.5, 0.22, 0.3, 1.45, &dark);
+        self.solid(c.x, c.z, 1.1, 1.4);
+        let key = poi_key(self.land, i);
+        if !g::found(&key) {
+            let mut b = mi_at(&ball(0.26, &gem), v3(0.0, 2.05, 0.0));
+            no_shadow(&mut b);
+            n.add_child(&b);
+            let mut t = b.create_tween();
+            t.set_loops();
+            for y in [2.25, 1.95] {
+                t.tween_property(&b, "position:y", &f32::to_variant(&y), 1.6).set_trans(tween::TransitionType::SINE);
+            }
+            let mut l = self.glow(c + v3(0.0, 2.1, 0.0), trim, 3.6);
+            l.set_visibility_range_end(140.0);
+            self.glows.insert(key, l);
+            self.far_lamp(trim, 3.2, 11.0, c + v3(0.0, 2.4, 0.0), 70.0);
+        }
+        self.spot(Act::Altar(i), p.x, p.z, 3.4, &p.name);
     }
     fn well(&mut self, i: usize, p: &'static Poi) {
         let c = on(p.x, p.z);
@@ -672,6 +739,10 @@ impl World {
 }
 
 /// Дотик до святилища: дар на все життя.
+/// Під яким ім'ям карта пам'ятає побачену скриню.
+pub fn box_seen(key: &str) -> Id {
+    Id::new(&format!("box:{key}"))
+}
 pub fn bless(i: usize) -> Option<(&'static Poi, Id, i32)> {
     let w = crate::world::w();
     let p = &w.def.pois[i];

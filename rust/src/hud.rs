@@ -201,7 +201,9 @@ fn paint(c: &mut Gd<Control>) {
         }
     }
     let bear = |q: Vector3| wrap_pi((q.x - me.x).atan2(-(q.z - me.z)) - hd);
-    for u in w.uses.iter().filter(|u| matches!(u.act, Act::Find(..)) && dist2(u.pos.x, u.pos.z, me.x, me.z) < 26.0) {
+    // помічник чує скарби здалеку, зокрема й скрині
+    let nose = crate::pet::sense();
+    for u in w.uses.iter().filter(|u| (matches!(u.act, Act::Find(..)) || nose.is_some() && matches!(u.act, Act::Box { .. })) && dist2(u.pos.x, u.pos.z, me.x, me.z) < nose.unwrap_or(26.0)) {
         let e = bear(u.pos);
         if e.abs() < span * 0.48 {
             c.draw_circle(v2(wide * 0.5 + e / span * wide, 22.0), 4.5, rgba(1.0, 0.88, 0.5, 0.95));
@@ -209,7 +211,7 @@ fn paint(c: &mut Gd<Control>) {
     }
     let mut marks: Vec<(Vector3, Color, &str)> = w.marks().into_iter().map(|q| (q, GOLD, "!")).collect();
     marks.extend(w.side_marks().into_iter().filter(|q| dist2(q.x, q.z, me.x, me.z) < 260.0).map(|q| (q, rgb(0.6, 0.85, 1.0), "?")));
-    marks.extend(w.sites.iter().filter(|(id, s)| s.live && (!crate::db::battle(id).again || dist2(s.pos.x, s.pos.z, me.x, me.z) < 170.0)).map(|(_, s)| (s.pos, rgb(1.0, 0.36, 0.16), "×")));
+    marks.extend(w.sites.iter().filter(|(id, s)| s.live && (!crate::db::battle(id).again && !id.starts_with("a_") || dist2(s.pos.x, s.pos.z, me.x, me.z) < 170.0)).map(|(_, s)| (s.pos, rgb(1.0, 0.36, 0.16), "×")));
     if !p.mounted && p.riding {
         marks.push((p.horse.get_position(), rgb(0.75, 0.6, 0.4), "к"));
     }

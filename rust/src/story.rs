@@ -87,6 +87,8 @@ pub async fn interact(u: Use) {
         }
         Act::Tune => bog::sing().await,
         Act::Board => board().await,
+        Act::Nest => nest().await,
+        Act::Altar(i) => altar(i).await,
         Act::Side(i) => side(i).await,
         Act::Spot(i, k) => spot(i, k).await,
         Act::Camp => camp().await,
@@ -437,6 +439,114 @@ async fn board() {
         }
     }
 }
+/// Вибір помічника. Решта малят теж лишається при заставі: змінити можна будь-коли.
+async fn nest() {
+    snd::play("cloth", 0.8);
+    say("Гніздо край дороги", "У перекинутому кошику з сіном троє малят. Поруч слід від воза, який дуже поспішав. Усі троє дивляться на тебе так, ніби ти запізнилася.").await;
+    let l: Vec<(&Id, &db::PetDef)> = db().c.pets.iter().collect();
+    let mut o: Vec<String> = l.iter().map(|(_, d)| format!("{}, {}", d.name, d.kind.to_lowercase())).collect();
+    o.push("Подумаю ще".into());
+    let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
+    loop {
+        let k = talk("Хто піде з тобою?", "Помічник росте разом із тобою: чує скарби, щось знаходить і допомагає в бою. Інших двох заберуть на заставу, і ти зможеш поміняти їх у вікні помічника.", &o).await;
+        let Some((id, d)) = l.get(k) else { return };
+        let a: Vec<String> = d.acts.iter().zip(crate::pet::OPEN).map(|(a, n)| format!("{} ({n} рівень)", db().m.acts[a].name)).collect();
+        if talk(&format!("{}, {}", d.name, d.kind.to_lowercase()), &format!("{} Умітиме: {}. Додає: {}.", d.bio, a.join(", "), db::stat_text(&d.stats)), &["Ходімо зі мною", "Глянути інших"]).await != 0 {
+            continue;
+        }
+        crate::pet::take(**id);
+        for (q, _) in &l {
+            gm().pets.entry(**q).or_insert(0);
+        }
+        wm().drop_nest();
+        snd::play("ok", 1.0);
+        toast(format!("{} тепер із тобою. Меню паузи, «Помічник»", d.name));
+        crate::teach::first("pet").await;
+        save_soft();
+        return;
+    }
+}
+/// На п'ятому рівні помічник обирає вдачу.
+pub async fn pet_way() {
+    let Some(id) = g().pet else { return };
+    if crate::pet::level(&id) < crate::pet::WAY || g().petways.contains_key(&id) {
+        return;
+    }
+    let d = crate::pet::def(&id);
+    let w: Vec<(&Id, &db::PetWay)> = db().c.pet_ways.iter().collect();
+    let o: Vec<String> = w.iter().map(|(_, q)| format!("{}: {}", q.name, q.text)).collect();
+    let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
+    let k = talk(&format!("{} підростає", d.name), "Видно вже й характер. Яким він буде? Вдачу обирають один раз.", &o).await;
+    if let Some((w, q)) = w.get(k) {
+        gm().petways.insert(id, **w);
+        g::sync();
+        changed();
+        snd::play("magic", 0.9);
+        toast(format!("{}: {}", d.name, q.name.to_lowercase()));
+        save_soft();
+    }
+}
+/// Вівтар: одні стережуть, другі питають. Дар обирають один раз, і він лишається назавжди.
+async fn altar(i: usize) {
+    let land = w().land;
+    let def = w().def;
+    let p = &def.pois[i];
+    let key = far::poi_key(land, i);
+    if found(&key) {
+        toast("Вівтар уже дав тобі свій дар");
+        return;
+    }
+    crate::teach::first("altar").await;
+    let mut gifts = p.key.split('|');
+    let guard = gifts.next().unwrap();
+    let mut text = p.text.split('|');
+    let intro = text.next().unwrap();
+    if guard == "?" {
+        if g().nights.get(&key).copied().unwrap_or(0) == g().day {
+            toast("Камінь мовчить. Спитає знову завтра");
+            return;
+        }
+        let q: Vec<&str> = text.collect();
+        let k = talk(&p.name, &format!("{intro}\n\n«{}»", q[0]), &[q[1], q[2], q[3], "Відійти й подумати"]).await;
+        if k == 3 {
+            return;
+        }
+        if k.to_string() != q[4] {
+            let day = g().day;
+            gm().nights.insert(key, day);
+            snd::play("error", 0.6);
+            say(&p.name, "Світло в чаші гасне. Не сердито, радше розчаровано. Камінь спитає знову завтра.").await;
+            save_soft();
+            return;
+        }
+        snd::play("ok", 0.9);
+    } else {
+        if !won(guard) {
+            toast(format!("Вівтар стережуть: {}", db::battle(guard).name));
+            return;
+        }
+        say(&p.name, intro).await;
+    }
+    let l: Vec<(Id, i32)> = gifts.map(|q| q.split_once(':').unwrap()).map(|(k, v)| (k.into(), v.parse().unwrap())).collect();
+    let mut o: Vec<String> = l.iter().map(|(k, v)| format!("{} +{v}", db().i.stat_names[k])).collect();
+    o.push("Повернуся пізніше".into());
+    let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
+    let k = talk(&p.name, "Вівтар готовий віддати дар. Він один, і він назавжди. Що візьмеш?", &o).await;
+    let Some((s, v)) = l.get(k).copied() else { return };
+    {
+        let mut st = gm();
+        *st.extra.entry(s).or_insert(0) += v;
+        st.found.push(key);
+    }
+    g::sync();
+    wm().drop_glow(key);
+    snd::play("magic", 1.0);
+    changed();
+    toast(format!("Дар вівтаря: {} +{v}", db().i.stat_names[&s]));
+    g::add_xp(100);
+    spend().await;
+    save_soft();
+}
 /// Перед лігвом: який спосіб підказали сліди.
 async fn prepare(id: Id) {
     battle::PREP.set(false);
@@ -468,7 +578,8 @@ async fn spot(i: usize, k: usize) {
 
 /// Далека оселя: найм і крам, якого більше ніде немає.
 async fn hamlet(i: usize) {
-    let p = &w().def.pois[i];
+    let def = w().def;
+    let p = &def.pois[i];
     let (who, line) = p.text.split_once('|').unwrap();
     let mut k = p.key.split('|');
     let (key, rec) = (k.next().unwrap(), k.next().unwrap());
@@ -1019,6 +1130,13 @@ async fn reward(id: Id, r: &Outcome) {
     }
     g::add_xp(xp);
     spend().await;
+    if let Some(l) = crate::pet::learn(20) {
+        let d = crate::pet::def(&g().pet.unwrap());
+        snd::play("magic", 0.8);
+        let new = crate::pet::OPEN.iter().position(|q| *q == l).map_or(String::new(), |k| format!(" Нове вміння: «{}»", db().m.acts[&d.acts[k]].name));
+        toast(format!("{} підріс: рівень {l}, {}.{new}", d.name, crate::pet::age(l)));
+        pet_way().await;
+    }
     let st = g().clone();
     match id.s() {
         "d_queen" => {
@@ -1044,6 +1162,7 @@ async fn reward(id: Id, r: &Outcome) {
                 toast(if done { "Дзвони вже озвалися. Шлях до Серця відкрито" } else { "Стежка до дзвонів вільна. Вони на сході" });
             }
         }
+        x if x.starts_with("a_") => toast("Сторожі більше немає. Підійди до вівтаря"),
         x if x.starts_with("q_") || x.starts_with("hunt_") || x.starts_with("reg_") => {
             if let Some(d) = db().side.iter().find(|d| d.battle == Some(id)) {
                 toast(format!("{}: повернися до того, хто просив ({})", d.name, d.who));

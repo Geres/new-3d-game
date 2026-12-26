@@ -22,6 +22,7 @@ mod battle;
 mod bog;
 mod sand;
 mod keep;
+mod pet;
 mod far;
 mod battle_hud;
 mod screens;

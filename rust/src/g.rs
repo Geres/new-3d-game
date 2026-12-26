@@ -133,6 +133,11 @@ pub struct State {
     /// Супутники, що приєдналися, і той, хто йде поруч.
     pub mates: Vec<Id>,
     pub mate: Option<Id>,
+    /// Помічник поруч, досвід кожного, обрана вдача й коли востаннє щось знайшов.
+    pub pet: Option<Id>,
+    pub pets: Map<i32>,
+    pub petways: Map<Id>,
+    pub petdig: f32,
     /// Чим закінчилася історія: 1 — варту прийнято, 2 — вогонь згашено.
     pub fin: i32,
     /// Лічильники для досягнень і медалей.
@@ -224,6 +229,10 @@ impl Default for State {
             till: 0,
             mates: vec![],
             mate: None,
+            pet: None,
+            pets: map(vec![]),
+            petways: Map::new(),
+            petdig: 0.0,
             fin: 0,
             tally: Map::new(),
             beasts: Map::new(),
@@ -713,6 +722,7 @@ pub fn stat(k: &str) -> i32 {
         let full = s.side.get(&d.quests[1]).copied().unwrap_or(0) == 2;
         v += d.stats.get(k).copied().unwrap_or(0) * if full { 2 } else { 1 };
     }
+    v += crate::pet::stat(k, &s);
     v += crate::deeds::gives(k, &s.medals);
     boosts(|q, n| {
         if q.strip_prefix("stat.") == Some(k) {
@@ -994,6 +1004,8 @@ pub fn acts() -> Vec<Id> {
     let mut l = vec![m.heroes[&s.hero].act];
     l.extend(s.skills.keys().filter_map(|k| m.skills.get(k)?.abil));
     l.extend(s.mate.and_then(|k| db().c.mates.get(&k)).map(|d| d.act));
+    drop(s);
+    l.extend(crate::pet::acts());
     l
 }
 pub fn knows(spell: &str) -> bool {
@@ -1271,7 +1283,7 @@ pub fn mate_power() -> i32 {
 /// Опис бойової дії; у супутників «%» — сила.
 pub fn act_text(id: &str) -> String {
     let t = &db().m.acts[id].text;
-    if id.starts_with("m_") { t.replace('%', &mate_power().to_string()) } else { t.clone() }
+    if crate::pet::is_act(id) { t.replace('%', &crate::pet::power(id).to_string()) } else if id.starts_with("m_") { t.replace('%', &mate_power().to_string()) } else { t.clone() }
 }
 /// Гвардія обирає гілку.
 pub fn set_way(l: List, i: usize, way: i32) {

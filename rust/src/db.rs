@@ -801,6 +801,29 @@ pub struct Camp {
     pub keep: Map<Build>,
     /// Кого можна найняти на заставі: будівля, рівень, загони.
     pub hire: Vec<(Id, i32, Vec<Id>)>,
+    pub pets: Map<PetDef>,
+    pub pet_ways: Map<PetWay>,
+}
+/// Помічник, що росте разом із героїнею.
+#[derive(Deserialize, Debug)]
+pub struct PetDef {
+    pub name: String,
+    pub kind: String,
+    pub bio: String,
+    /// Що сказати, коли він щось знайшов.
+    pub find: String,
+    /// На якій висоті літає.
+    pub lift: f32,
+    /// Що дає героїні за кожні три рівні.
+    pub stats: Map<i32>,
+    /// Бойові вміння на 1, 4 і 7 рівнях.
+    pub acts: [Id; 3],
+}
+#[derive(Deserialize, Debug)]
+pub struct PetWay {
+    pub name: String,
+    pub icon: String,
+    pub text: String,
 }
 
 /// Досягнення, медалі й бестіарій.

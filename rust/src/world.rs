@@ -48,6 +48,10 @@ pub enum Act {
     Tune,
     /// Дошка полювань.
     Board,
+    /// Гніздо з малятами: вибір помічника.
+    Nest,
+    /// Вівтар: дар на вибір.
+    Altar(usize),
     /// Побічне завдання: розмова та місце пошуку.
     Side(usize),
     Spot(usize, usize),
@@ -139,6 +143,7 @@ pub struct World {
     /// Знаки побічних завдань: номер завдання й місця.
     sides: HashMap<(usize, usize), (Gd<Node3D>, Gd<MeshInstance3D>)>,
     stones: Vec<Gd<MeshInstance3D>>,
+    nest: Option<Gd<Node3D>>,
     pub glows: HashMap<Id, Gd<MeshInstance3D>>,
     pub stream: crate::far::Stream,
     finds: HashMap<usize, (Gd<MeshInstance3D>, Gd<MeshInstance3D>)>,
@@ -218,6 +223,7 @@ impl World {
             folk: HashMap::new(),
             sides: HashMap::new(),
             stones: vec![],
+            nest: None,
             glows: HashMap::new(),
             stream: Default::default(),
             finds: HashMap::new(),
@@ -245,6 +251,7 @@ impl World {
             w.site(s.id, s.x, s.z, s.yaw);
         }
         w.board();
+        w.nest();
         w.side_state();
         ld.step(0.95, "Сідлаю коня").await;
         let at = v3(g().pos[0], 0.0, g().pos[1]);
@@ -315,6 +322,7 @@ impl World {
     /// Побічні завдання: хто чекає розмови й де ще шукати.
     pub fn side_marks(&self) -> Vec<Vector3> {
         let mut l = vec![];
+        l.extend(self.nest.as_ref().map(|n| n.get_position()));
         if self.land == Land::Home && g().stage >= 4 && !g().keep.contains_key("met") {
             l.push(v3(-18.0, 0.0, -87.5));
         }
@@ -381,14 +389,33 @@ impl World {
             }
         }
     }
-    /// Дошка полювань: перше вільне місце біля головного табору землі.
-    fn board(&mut self) {
-        let Some(d) = db().side.iter().find(|d| d.hunt.is_some() && d.land == *self.land.id()) else { return };
+    /// Перше вільне місце поруч: не на дорозі в людей і не в камені.
+    fn gap(&self, x0: f32, z0: f32) -> (f32, f32) {
         let ok = |x: f32, z: f32| {
             let p = on(x, z);
             self.blockers.iter().all(|q| dist2(q[0], q[1], x, z) > q[2] + 1.7) && self.uses.iter().all(|u| dist2(u.pos.x, u.pos.z, x, z) > u.r + 2.6) && self.t.normal(x, z).y > 0.9 && p.y > 0.4 && (self.land == Land::City || self.t.river(x, z) > 9.0)
         };
-        let at = (0..400).map(|k| (k as f32 * 2.4, 0.9 * (k as f32).sqrt())).map(|(a, r)| (d.x + r * a.cos(), d.z + r * a.sin())).find(|q| ok(q.0, q.1)).unwrap_or((d.x, d.z));
+        (0..400).map(|k| (k as f32 * 2.4, 0.9 * (k as f32).sqrt())).map(|(a, r)| (x0 + r * a.cos(), z0 + r * a.sin())).find(|q| ok(q.0, q.1)).unwrap_or((x0, z0))
+    }
+    /// Покинуте гніздо з трьома малятами чекає, доки хтось обере собі помічника.
+    fn nest(&mut self) {
+        if self.land == Land::Crypt || g().pet.is_some() {
+            return;
+        }
+        let q = if self.land == Land::Home { self.gap(9.0, 74.0) } else { self.gap(self.def.town.x * 0.4, self.def.town.z + 22.0) };
+        let n = crate::pet::nest(q);
+        self.add(&n);
+        self.nest = Some(n);
+        self.uses.push(Use { act: Act::Nest, pos: on(q.0, q.1), r: 3.0, label: "Зазирнути в гніздо".into() });
+    }
+    pub fn drop_nest(&mut self) {
+        kill(self.nest.take());
+        self.uses.retain(|u| !matches!(u.act, Act::Nest));
+    }
+    /// Дошка полювань: перше вільне місце біля головного табору землі.
+    fn board(&mut self) {
+        let Some(d) = db().side.iter().find(|d| d.hunt.is_some() && d.land == *self.land.id()) else { return };
+        let at = self.gap(d.x, d.z);
         let p = on(at.0, at.1);
         let face = (self.def.town.x - at.0).atan2(self.def.town.z - at.1);
         let mut n = node3();

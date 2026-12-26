@@ -224,6 +224,7 @@ fn shut() {
     crate::teach::drop_all();
     views::drop_all();
     crate::keep::drop_all();
+    crate::pet::drop_all();
     HUD.with(|h| *h.borrow_mut() = None);
     player::put(None);
     world::put(None);
@@ -325,6 +326,7 @@ fn roam(dt: f32) {
     with_hud(|h| h.say(near.as_ref().map_or("", |u| &u.label)));
     NEAR.with(|n| *n.borrow_mut() = near);
     crate::keep::follow(dt);
+    crate::pet::follow(dt);
     let moved = wm().tick(dt, pos);
     if let Some(to) = moved {
         pm().place(to);
@@ -430,6 +432,13 @@ pub async fn pause(can_save: bool) {
             }
             Pause::Help => screens::help().await,
             Pause::Deeds => crate::annals::open(0).await,
+            Pause::Pet => {
+                if screens::pets().await {
+                    story::pet_way().await;
+                }
+                save_soft();
+                break;
+            }
             Pause::Mates => {
                 story::mates().await;
                 break;
@@ -600,6 +609,7 @@ pub async fn load_land(first: bool) {
     rt::frames(2).await;
     HUD.with(|h| *h.borrow_mut() = None);
     crate::keep::drop_all();
+    crate::pet::drop_all();
     player::put(None);
     world::put(None);
     rt::next_frame().await;
@@ -703,6 +713,7 @@ pub async fn fight(id: Id) -> Outcome {
     }
     let show = |on: bool| {
         crate::keep::hide(!on);
+        crate::pet::hide(!on);
         with_hud(|h| h.root.set_visible(on));
         let p = p();
         p.body.clone().set_visible(on);
