@@ -15,9 +15,27 @@ use godot::prelude::*;
 use std::cell::{Cell as Flag, Ref, RefCell, RefMut};
 use std::collections::VecDeque;
 
-pub const COLS: i32 = 13;
-pub const ROWS: i32 = 13;
+pub const COLS: i32 = 11;
+pub const ROWS: i32 = 11;
 const R: f32 = 1.42;
+/// Перешкоди: літера на карті бою, назва й висота. Вищі за людину закривають постріл, нижчі лише прикривають.
+const BLOCKS: [(char, &str, f32); 15] = [
+    ('g', "crag", 2.4),
+    ('t', "tree", 4.0),
+    ('i', "ice", 2.4),
+    ('p', "pillar", 3.0),
+    ('w', "wall", 2.6),
+    ('v', "wagon", 2.2),
+    ('h', "hay", 2.2),
+    ('s', "stack", 2.3),
+    ('o', "fountain", 1.0),
+    ('r', "rock", 0.9),
+    ('l', "log", 0.6),
+    ('b', "barrel", 1.0),
+    ('c', "crate", 1.0),
+    ('f', "fence", 1.0),
+    ('d', "dummy", 1.0),
+];
 const FORM: [[f32; 2]; 5] = [[0.0, 0.62], [-0.62, 0.12], [0.62, 0.12], [-0.34, -0.55], [0.38, -0.55]];
 
 pub struct Cell {
@@ -26,6 +44,8 @@ pub struct Cell {
     pub ok: bool,
     /// Належить полю (разом із перешкодами).
     pub inb: bool,
+    /// Висота перешкоди, що закриває огляд; 0 — огляд вільний.
+    pub tall: f32,
     /// Чотири кільця по 12 точок для малювання.
     ring: [[Vector3; 12]; 4],
 }
@@ -169,7 +189,7 @@ pub struct Battle {
     pub auto: bool,
     pub fast: f32,
     pub over: bool,
-    acted: bool,
+    pub acted: bool,
     /// Гравець увімкнув автобій посеред свого ходу.
     handover: bool,
     /// Відновлення кожної дії героїні.
@@ -427,9 +447,14 @@ impl Battle {
             let lx = (c - (COLS - 1) as f32 * 0.5 + odd) * ww;
             let lz = (r - (ROWS - 1) as f32 * 0.5) * 1.5 * R;
             let p = self.local(lx, lz);
-            let mut inb = self.def.shape.iter().any(|e| ((c + odd - e[0]) / (e[2] + 0.6)).powi(2) + ((r - e[1]) / (e[3] + 0.5)).powi(2) <= 1.0);
+            let mark = self.def.map.get((i / COLS) as usize).and_then(|l| l.chars().nth((i % COLS) as usize)).unwrap_or(' ');
+            let mut inb = mark != ' ';
             inb &= !(matches!(self.land, Land::Home | Land::Bog) && p.y < WATER + 0.3) && t.normal(p.x, p.z).y >= 0.8;
             inb &= near.iter().all(|q| dist2(q[0], q[1], p.x, p.z) >= q[2] + 0.75);
+            let kind = BLOCKS.iter().find(|q| q.0 == mark);
+            // будинок чи стовбур посеред поля теж закриває огляд
+            let wall = near.iter().any(|q| q[2] >= 0.8 && dist2(q[0], q[1], p.x, p.z) < q[2] + 0.4);
+            let tall = if wall { 4.0 } else { kind.filter(|_| inb).map_or(0.0, |q| q.2) };
             let ring = [0.52, 0.86, 0.95, 1.0].map(|k| {
                 std::array::from_fn(|i| {
                     let a = TAU * i as f32 / 12.0 + PI / 6.0;
@@ -437,18 +462,20 @@ impl Battle {
                     self.local(lx + a.cos() * rr, lz + a.sin() * rr) + v3(0.0, lift, 0.0)
                 })
             });
-            self.cells.push(Cell { pos: p, ok: inb, inb, ring });
+            self.cells.push(Cell { pos: p, ok: inb, inb, ring, tall });
         }
-        for o in &self.def.block {
-            let i = idx(o.c, o.r) as usize;
-            if self.cells[i].inb {
-                self.cells[i].ok = false;
-                self.obstacle(&o.kind, self.cells[i].pos);
+        for (r, l) in self.def.map.iter().enumerate() {
+            for (c, m) in l.chars().enumerate() {
+                let i = idx(c as i32, r as i32) as usize;
+                if let Some(o) = BLOCKS.iter().find(|q| q.0 == m).filter(|_| self.cells[i].inb) {
+                    self.cells[i].ok = false;
+                    self.obstacle(o.1, self.cells[i].pos);
+                }
             }
         }
         // відрізані клаптики поля прибираємо
         let start = (0..self.cells.len()).filter(|i| self.cells[*i].ok).min_by(|a, b| {
-            let k = |i: usize| v2((i as i32 % COLS - 6) as f32, (i as i32 / COLS - 10) as f32).length();
+            let k = |i: usize| v2((i as i32 % COLS - 5) as f32, (i as i32 / COLS - 9) as f32).length();
             k(*a).total_cmp(&k(*b))
         });
         let f = self.flood(start.expect("поле бою порожнє") as i32, 99, true).0;
@@ -456,6 +483,12 @@ impl Battle {
             if c.ok && k < 0 {
                 c.ok = false;
                 c.inb = false;
+            }
+        }
+        // камінь, до якого вже ніхто не підійде, лишається за межею поля
+        for i in 0..self.cells.len() {
+            if !self.cells[i].ok && !nbrs(i as i32).any(|j| self.c(j).ok) {
+                self.cells[i].inb = false;
             }
         }
         self.border();
@@ -483,7 +516,7 @@ impl Battle {
                 let mut h = art::hay();
                 h.set_position(p - v3(0.0, 0.08, 0.0));
                 h.set_rotation(v3(0.0, ry, 0.0));
-                h.set_scale(Vector3::ONE * rng.randf_range(0.9, 1.1));
+                h.set_scale(Vector3::ONE * rng.randf_range(1.15, 1.3));
                 self.root.add_child(&h);
                 return;
             }
@@ -501,11 +534,13 @@ impl Battle {
             "tree" => {
                 let m = world::w().mesh_of(if ash { "DeadTree_1" } else { "CommonTree_1" }, 7.0, 0.1, rgb(0.95, 0.95, 0.75), 0.35);
                 let mut i = mi(&m.0);
-                i.set_transform(xform(turn(ry).scaled(Vector3::ONE * 0.5), p - v3(0.0, 0.1, 0.0)) * m.1);
+                i.set_transform(xform(turn(ry).scaled(Vector3::ONE * 0.72), p - v3(0.0, 0.1, 0.0)) * m.1);
                 self.root.add_child(&i);
                 return;
             }
             "rock" => vec![part(format!("nature/Rock_Medium_{}", rng.randi_range(1, 3)), xf(0.0, -0.2, 0.0, ry, 0.72)), part("nature/Rock_Medium_1", xf(0.7, -0.15, 0.5, ry * 2.0, 0.3))],
+            "crag" => vec![part(format!("nature/Rock_Medium_{}", rng.randi_range(1, 3)), Transform3D::new(turn(ry).scaled(v3(0.95, 1.45, 0.95)), v3(0.0, -0.3, 0.0))), part("nature/Rock_Medium_2", xf(0.75, -0.2, 0.5, ry * 2.0, 0.4))],
+            "stack" => vec![part("village/Prop_Crate", xf(-0.45, 0.0, 0.1, 12.0, 1.0)), part("village/Prop_Crate", xf(0.55, 0.0, 0.0, 40.0, 1.0)), part("village/Prop_Crate", xf(0.0, 0.95, 0.05, 25.0, 0.95)), part("props/Barrel", mv(0.2, 0.0, -0.85))],
             "crate" => vec![part("village/Prop_Crate", xf(-0.4, 0.0, 0.0, 20.0, 1.0)), part("village/Prop_Crate", xf(0.55, 0.0, 0.35, 50.0, 0.75)), part("props/Barrel", mv(0.3, 0.0, -0.7))],
             "barrel" => vec![part("props/Barrel", mv(-0.4, 0.0, 0.2)), part("props/Barrel", mv(0.4, 0.0, 0.35)), part("props/Barrel", mv(0.1, 0.0, -0.45))],
             "wagon" => vec![part("village/Prop_Wagon", xf(0.2, 0.0, 1.0, 95.0, 1.0))],
@@ -629,7 +664,7 @@ impl Battle {
             let col = if side == 1 {
                 1.5 + (kf + 0.5) * w / n - 0.5
             } else if k == 0 {
-                6.0
+                5.0
             } else {
                 1.5 + (kf - 0.5) * w / (n - 1.0).max(1.0) - 0.5
             }
@@ -755,6 +790,47 @@ impl Battle {
     pub fn can_shoot(&self, s: usize) -> bool {
         self.stacks[s].shots > 0 && !self.threatened(s)
     }
+    /// Чи пролетить стріла між гексами: високі перешкоди й горби затуляють, а згори видно далі.
+    pub fn clear(&self, a: i32, z: i32) -> bool {
+        let (p, q) = (self.c(a).pos + v3(0.0, 1.6, 0.0), self.c(z).pos + v3(0.0, 1.3, 0.0));
+        let d = q - p;
+        let flat = v2(d.x, d.z);
+        let len = flat.length_squared().max(0.01);
+        (0..self.cells.len() as i32).filter(|i| *i != a && *i != z).all(|i| {
+            let c = self.c(i);
+            let o = c.pos - p;
+            let k = (o.x * flat.x + o.z * flat.y) / len;
+            if !(0.0..=1.0).contains(&k) || (!c.inb && c.tall == 0.0) {
+                return true;
+            }
+            let off = v2(o.x, o.z) - flat * k;
+            off.length() > 0.95 || c.pos.y + c.tall.max(0.2) < p.y + d.y * k
+        })
+    }
+    /// Для перевірки: скільки клітинок посередині поля перекривають дорогу наодинці.
+    pub fn chokes(&self) -> usize {
+        let top = |i: i32| i / COLS <= 2;
+        let start = (0..self.cells.len() as i32).rev().find(|i| self.c(*i).ok).unwrap_or(0);
+        (0..self.cells.len() as i32)
+            .filter(|x| self.c(*x).ok && (3..=7).contains(&(x / COLS)))
+            .filter(|x| {
+                let mut seen = vec![false; self.cells.len()];
+                let mut q = vec![start];
+                seen[start as usize] = true;
+                while let Some(a) = q.pop() {
+                    for j in self.near(a) {
+                        if j != *x && self.c(j).ok && !std::mem::replace(&mut seen[j as usize], true) {
+                            q.push(j);
+                        }
+                    }
+                }
+                !(0..self.cells.len() as i32).any(|i| top(i) && seen[i as usize])
+            })
+            .count()
+    }
+    pub fn sees(&self, s: usize, t: usize) -> bool {
+        self.clear(self.stacks[s].cell, self.stacks[t].cell)
+    }
     /// Гекси, з яких можна дістати ціль, від найближчого.
     fn melee_from(&self, t: usize) -> Vec<i32> {
         let mut l: Vec<i32> = self.near(self.stacks[t].cell).filter(|i| self.reach[*i as usize] >= 0).collect();
@@ -780,7 +856,7 @@ impl Battle {
             }
             (Mode::Spell(s), Some(t)) if (db::spell(&s).target == Kind::Enemy) == (self.stacks[t].side == 1) => Intent::Cast,
             (Mode::Plain, Some(t)) if self.stacks[t].side == 1 => {
-                if self.can_shoot(cur) {
+                if self.can_shoot(cur) && self.sees(cur, t) {
                     Intent::Shoot
                 } else if !self.melee_from(t).is_empty() {
                     Intent::Melee
@@ -815,7 +891,7 @@ impl Battle {
             return false;
         }
         if a.kind == Kind::Enemy {
-            return q.side != x.side && dist(x.cell, q.cell) <= a.reach.unwrap_or(99);
+            return q.side != x.side && dist(x.cell, q.cell) <= a.reach.unwrap_or(99) && (!a.ranged || self.sees(s, t));
         }
         if q.side != x.side || dist(x.cell, q.cell) > a.reach.unwrap_or(99) {
             return false;
@@ -1250,7 +1326,7 @@ impl Battle {
         let f = self.flood_as(q.cell, q.u.spd, false, q.u.is("fly")).0;
         let shoots = q.shots > 0 && !self.threatened(s);
         let range = self.range_of(s);
-        (0..self.cells.len() as i32).filter(|i| f[*i as usize] >= 0 || (self.c(*i).ok && (self.near(*i).any(|j| f[j as usize] >= 0) || (shoots && dist(*i, q.cell) <= range)))).collect()
+        (0..self.cells.len() as i32).filter(|i| f[*i as usize] >= 0 || (self.c(*i).ok && (self.near(*i).any(|j| f[j as usize] >= 0) || (shoots && dist(*i, q.cell) <= range && self.clear(q.cell, *i))))).collect()
     }
     /// Гекси крижаної стіни: обраний і двоє вільних сусідів упоперек поля.
     fn wall_cells(&self, c: i32) -> Vec<i32> {
@@ -1285,6 +1361,14 @@ impl Battle {
             let cur = self.me();
             match self.mode {
                 Mode::Plain => {
+                    // кого буде видно з гекса, на який дивиться гравець
+                    if self.intent() == Intent::Move && self.stacks[cur].shots > 0 {
+                        for d in self.alive(1) {
+                            if self.clear(self.cursor, self.stacks[d].cell) {
+                                self.mark(self.stacks[d].cell, rgb(1.0, 0.62, 0.12), 0.3);
+                            }
+                        }
+                    }
                     for i in 0..self.cells.len() as i32 {
                         if self.reach[i as usize] > 0 {
                             self.fill(i, rgba(0.1, 0.62, 0.16, 0.3));
@@ -1292,7 +1376,7 @@ impl Battle {
                         }
                     }
                     for d in self.alive(1) {
-                        if self.can_shoot(cur) || !self.melee_from(d).is_empty() {
+                        if (self.can_shoot(cur) && self.sees(cur, d)) || !self.melee_from(d).is_empty() {
                             self.mark(self.stacks[d].cell, rgb(0.9, 0.09, 0.05), 0.45);
                         }
                     }
@@ -1617,6 +1701,7 @@ fn new_round() {
                 x.walls.push((c, t - 1, n));
             } else {
                 x.cells[c as usize].ok = true;
+                x.cells[c as usize].tall = 0.0;
                 kill(Some(n));
             }
         }
@@ -2796,6 +2881,7 @@ async fn cast(s: Id, t: usize, cell: i32) {
             for i in x.wall_cells(cell) {
                 let at = x.c(i).pos;
                 x.cells[i as usize].ok = false;
+                x.cells[i as usize].tall = 2.4;
                 let n = ice_node(at, &mut seeded(i as u64 * 7 + 3));
                 x.root.add_child(&n);
                 x.burst(at + v3(0.0, 0.8, 0.0), rgb(0.7, 0.9, 1.0), 20, 0.12, 3.0, 0.8);
@@ -2951,6 +3037,8 @@ async fn think(c: usize) {
         Shoot(usize),
         Melee(usize, Vec<i32>),
         Go(Vec<i32>),
+        /// Перейти туди, звідки видно ціль, і вистрілити.
+        Hunt(usize, Vec<i32>),
         Stay,
     }
     let plan = {
@@ -2977,7 +3065,8 @@ async fn think(c: usize) {
         let mend = (me.side == 0 && ready && me.has_abil("mend")).then(|| x.alive(0).into_iter().filter(|q| x.abil_ok(c, *q) && x.stacks[*q].n < x.stacks[*q].n0).max_by_key(|q| x.stacks[*q].full() - x.stacks[*q].total())).flatten();
         if let Some(q) = mend.or(special) {
             Plan::Abil(q)
-        } else if x.can_shoot(c) {
+        } else if x.can_shoot(c) && foes.iter().any(|q| x.sees(c, *q)) {
+            let foes: Vec<usize> = foes.iter().copied().filter(|q| x.sees(c, *q)).collect();
             let fastest = foes.iter().copied().max_by_key(|i| x.stacks[*i].u.spd);
             let crowd = foes.iter().copied().find(|i| !x.around(x.stacks[*i].cell, x.stacks[*i].side).is_empty());
             match (fastest, crowd) {
@@ -2985,6 +3074,11 @@ async fn think(c: usize) {
                 (_, Some(q)) if me.has_abil("volley") && ready => Plan::Abil(q),
                 _ => best(foes.iter().map(|d| (*d, 0)).collect(), true).map_or(Plan::Stay, |q| Plan::Shoot(q.0)),
             }
+        } else if let Some((q, i)) = Some(c)
+            .filter(|_| x.can_shoot(c))
+            .and_then(|_| (0..x.cells.len() as i32).filter(|i| x.reach[*i as usize] > 0 && x.around(*i, 1 - me.side).is_empty()).filter_map(|i| best(foes.iter().filter(|q| x.clear(i, x.stacks[**q].cell)).map(|q| (*q, 0)).collect(), true).map(|q| (q.0, i))).min_by_key(|q| x.reach[q.1 as usize]))
+        {
+            Plan::Hunt(q, route(i))
         } else if let Some((d, spot)) = best(foes.iter().filter_map(|d| x.melee_from(*d).first().map(|s| (*d, *s))).collect(), false) {
             Plan::Melee(d, route(spot))
         } else {
@@ -2997,8 +3091,20 @@ async fn think(c: usize) {
             }
         }
     };
+    if std::env::var("AIDBG").is_ok() {
+        let x = b();
+        let p = match &plan {
+            Plan::Abil(q) => format!("abil {q}"),
+            Plan::Shoot(q) => format!("shoot {q}"),
+            Plan::Melee(q, _) => format!("melee {q}"),
+            Plan::Hunt(q, _) => format!("hunt {q}"),
+            Plan::Go(p) => format!("go {}", p.len()),
+            Plan::Stay => "stay".into(),
+        };
+        godot_print!("r{} {} side{} n{} cell{} {p}", x.round, x.stacks[c].id, x.stacks[c].side, x.stacks[c].n, x.stacks[c].cell);
+    }
     // коротке власне вміння перед ударом
-    if matches!(plan, Plan::Melee(..) | Plan::Shoot(_)) && !hero {
+    if matches!(plan, Plan::Melee(..) | Plan::Shoot(_) | Plan::Hunt(..)) && !hero {
         let own = {
             let x = b();
             x.abil_ready(c) && ["frenzy", "sweep", "brace", "march"].contains(&x.stacks[c].abil().unwrap().id.s())
@@ -3013,6 +3119,14 @@ async fn think(c: usize) {
         Plan::Melee(q, p) => {
             walk(c, p).await;
             melee(c, q).await;
+        }
+        Plan::Hunt(q, p) => {
+            walk(c, p).await;
+            // дорогою могли вдарити навздогін
+            let ok = b().stacks[c].n > 0 && b().can_shoot(c) && b().stacks[q].n > 0;
+            if ok {
+                shoot(c, q, 1.0).await;
+            }
         }
         Plan::Go(p) => {
             walk(c, p).await;

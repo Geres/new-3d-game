@@ -479,12 +479,6 @@ pub struct ClassDef {
     pub army: Option<(Id, i32)>,
 }
 
-#[derive(Deserialize, Debug)]
-pub struct Block {
-    pub c: i32,
-    pub r: i32,
-    pub kind: Id,
-}
 
 #[derive(Deserialize, Debug)]
 pub struct BattleDef {
@@ -504,9 +498,8 @@ pub struct BattleDef {
     pub again: bool,
     #[serde(default)]
     pub loot: Option<Id>,
-    /// Еліпси поля: центр і радіуси в клітинках.
-    pub shape: Vec<[f32; 4]>,
-    pub block: Vec<Block>,
+    /// Поле рядками, перший — бік ворога: пробіл — поза полем, крапка — вільно, літера — перешкода з `battle::BLOCKS`.
+    pub map: Vec<String>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -1017,16 +1010,22 @@ pub fn ranked(id: Id, rank: i32, way: i32) -> &'static Unit {
 }
 /// Рівні складності: назва, здоров'я ворогів, їхня шкода, золото за бої.
 pub const HARD: [(&str, f32, f32, f32); 3] = [("Легка", 0.78, 0.72, 1.0), ("Звичайна", 1.0, 1.0, 1.0), ("Важка", 1.25, 1.2, 1.2)];
+/// На менших аренах вороги ходять повільніше: найшвидші втрачають два кроки, а двоє кроків має кожен.
+pub fn slower(spd: i32) -> i32 {
+    match spd {
+        ..=2 => spd,
+        3 | 4 => spd - 1,
+        _ => spd - 2,
+    }
+}
 /// Картка ворога за обраною складністю.
 pub fn foe(id: Id, diff: i32) -> &'static Unit {
     let base = unit(&id);
-    if diff == 1 {
-        return base;
-    }
     FOES.with(|m| {
         *m.borrow_mut().entry((id, diff)).or_insert_with(|| {
             let q = HARD[diff.clamp(0, 2) as usize];
             let mut u = base.clone();
+            u.spd = slower(u.spd);
             u.hp = ((u.hp as f32 * q.1).round() as i32).max(1);
             u.dmg = u.dmg.map(|d| ((d as f32 * q.2).round() as i32).max(1));
             Box::leak(Box::new(u))

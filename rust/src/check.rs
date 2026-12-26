@@ -162,6 +162,9 @@ pub async fn run() {
     if has("horse") {
         horse().await;
     }
+    if has("aim") {
+        aim().await;
+    }
     if has("poster") {
         poster().await;
     }
@@ -1174,6 +1177,60 @@ async fn boxes() {
         }
     }
 }
+/// Стрілець проходить увесь свій хід і того ж ходу стріляє; крізь скелю не можна.
+async fn aim() {
+    army(&[("archers", 8)]);
+    battle::start("r_home1".into(), None, 1.0, false);
+    loop {
+        rt::until(|| b().player_turn && !b().busy).await;
+        if b().stacks[b().me()].id == "archers" {
+            break;
+        }
+        bm().acted = true;
+        rt::frames(3).await;
+    }
+    let (me, ap, shots) = {
+        let mut x = bm();
+        let me = x.me();
+        // найдальший крок, з якого видно хоч когось
+        let foes: Vec<i32> = x.alive(1).iter().map(|q| x.stacks[*q].cell).collect();
+        let to = (0..x.cells.len() as i32).filter(|i| x.reach[*i as usize] == x.stacks[me].ap && foes.iter().any(|f| x.clear(*i, *f))).max_by_key(|i| foes.iter().filter(|f| x.clear(*i, **f)).count()).expect("нікуди вийти на постріл");
+        x.cursor = to;
+        x.aim();
+        assert!(x.intent() == Intent::Move);
+        (me, x.stacks[me].ap, x.stacks[me].shots)
+    };
+    snap("aim0").await;
+    battle::confirm();
+    rt::until(|| !b().busy).await;
+    {
+        let mut x = bm();
+        assert!(x.player_turn && x.me() == me && x.stacks[me].ap == 0, "хід скінчився після кроку");
+        let all = x.alive(1);
+        if let Some(h) = all.iter().find(|q| !x.sees(me, **q)) {
+            x.cursor = x.stacks[*h].cell;
+            assert!(x.intent() != Intent::Shoot, "стріляє крізь перешкоду");
+        }
+        let t = *all.iter().find(|q| x.sees(me, **q)).unwrap();
+        x.cursor = x.stacks[t].cell;
+        x.aim();
+        assert!(x.intent() == Intent::Shoot, "після руху не стріляє");
+    }
+    snap("aim1").await;
+    battle::confirm();
+    rt::until(|| b().stacks[me].shots < shots).await;
+    godot_print!("AIM: пройшли {ap}, вистрілили");
+    bm().over = true;
+    battle::outcome().await;
+    // кілька коротких боїв зі стрільцями: ніхто не застрягає за каменем
+    for id in ["bridge", "r_home1", "r_home12", "farm", "bridge", "r_home3", "bridge", "r_home5", "r_home7"] {
+        army(&[("archers", 8), ("militia", 8), ("swords", 6), ("healers", 6), ("reapers", 8)]);
+        battle::start(id.into(), None, 20.0, true);
+        let r = battle::outcome().await;
+        godot_print!("AIM {id}: перемога {} раундів {}", r.win, r.rounds);
+        assert!(r.rounds < 25);
+    }
+}
 /// У кожному бою має бути повноцінне поле, а кожен загін на своєму гексі.
 /// `quick` — лише розстановка, без самого бою.
 async fn grid(quick: bool) {
@@ -1185,8 +1242,7 @@ async fn grid(quick: bool) {
         s.sand = 2;
         s.stage = 4;
     }
-    for l in if quick { &["crypt", "bog", "sand"][..] } else { &["home", "city", "crypt", "snow", "bog", "sand"][..] } {
-        let l = *l;
+    for l in ["home", "city", "crypt", "snow", "bog", "sand"] {
         let ids: Vec<Id> = db().lands[l].sites.iter().map(|s| s.id).collect();
         if g().land != l {
             go_land(Id::new(l).s()).await;
@@ -1202,8 +1258,11 @@ async fn grid(quick: bool) {
                 let mut c: Vec<i32> = x.stacks.iter().map(|s| s.cell).collect();
                 c.sort();
                 c.dedup();
-                godot_print!("GRID {id} {ms}ms cells {ok} stacks {} apart {}", x.stacks.len(), c.len() == x.stacks.len());
-                assert!(ok > 60 && c.len() == x.stacks.len());
+                // скільки пар «свій — ворог» бачать одне одного на початку й чи не заступить дорогу один загін
+                let (a, z) = (x.alive(0), x.alive(1));
+                let see = a.iter().flat_map(|p| z.iter().map(move |q| (*p, *q))).filter(|q| x.sees(q.0, q.1)).count() * 100 / (a.len() * z.len()).max(1);
+                godot_print!("GRID {id} {ms}ms cells {ok} stacks {} apart {} видно {see}% пробок {}", x.stacks.len(), c.len() == x.stacks.len(), x.chokes());
+                assert!(ok > 45 && c.len() == x.stacks.len());
             }
             if quick {
                 rt::frames(2).await;
