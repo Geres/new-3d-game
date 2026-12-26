@@ -26,6 +26,7 @@ pub fn put(sk: &mut Gd<Skeleton3D>, s: &str) {
         "feathers" => feathers(sk, col(rgb(0.1, 0.25, 0.6)), col(rgb(0.06, 0.06, 0.08))),
         "furcollar" => collar(sk, col(rgb(0.4, 0.28, 0.18))),
         "circlet" => circlet(sk, col(rgb(0.9, 0.7, 0.3)), col(rgb(0.8, 0.1, 0.1))),
+        "wreath" => wreath(sk),
         "runes" => runes(sk, col(rgb(0.4, 0.75, 1.0))),
         "pads" => pads(sk, col(rgb(0.7, 0.72, 0.76)), col(rgb(0.8, 0.6, 0.25))),
         "tusks" => tusks(sk),
@@ -229,15 +230,55 @@ fn collar(sk: &mut Gd<Skeleton3D>, c: Color) {
     st.set_material(&m);
     hold_node(sk, "spine_03", &mi(&st.commit().unwrap()).upcast());
 }
+/// Обруч довкола чола: сидить на волоссі, спереду трохи нижче.
+fn band(m: &Gd<StandardMaterial3D>, thin: f32) -> Gd<Node3D> {
+    let mut n = node3();
+    let mut t = TorusMesh::new_gd();
+    t.set_inner_radius(0.955);
+    t.set_outer_radius(1.0);
+    t.set_rings(48);
+    t.set_ring_segments(10);
+    t.set_material(m);
+    let mut o = mi(&t);
+    o.set_scale(v3(0.092, thin, 0.118));
+    n.add_child(&o);
+    n.set_position(v3(0.0, 0.158, 0.012));
+    n.set_rotation_degrees(v3(9.0, 0.0, 0.0));
+    n
+}
 fn circlet(sk: &mut Gd<Skeleton3D>, gold: Color, gem: Color) {
-    let m = mat(gold, 0.28, 0.7, 0.0);
-    let at = |a: f32| v3(a.sin() * 0.088, 0.115 + a.cos() * 0.012, a.cos() * 0.112 + 0.02);
-    for k in 0..40 {
-        hold_node(sk, "Head", &rod(at(TAU * k as f32 / 40.0), at(TAU * (k + 1) as f32 / 40.0), 0.0055, &m).upcast());
+    let m = mat(gold, 0.26, 0.85, 0.0);
+    let mut n = band(&m, 0.20);
+    let stone = mat(gem, 0.06, 0.1, 0.35);
+    for (a, s) in [(0.0f32, 1.0f32), (0.34, 0.55), (-0.34, 0.55), (0.62, 0.4), (-0.62, 0.4)] {
+        let p = v3(a.sin() * 0.092, 0.0, a.cos() * 0.118);
+        let mut g = mi_at(&ball(0.011 * s, &stone), p);
+        g.set_scale(v3(0.85, 1.3, 0.6));
+        n.add_child(&g);
+        let mut r = mi_at(&ball(0.0135 * s, &m), p - v3(a.sin(), 0.0, a.cos()) * 0.003);
+        r.set_scale(v3(0.95, 1.35, 0.5));
+        n.add_child(&r);
     }
-    let mut g = mi_at(&ball(0.014, &mat(gem, 0.08, 0.1, 0.9)), at(0.0) + v3(0.0, 0.006, 0.004));
-    g.set_scale(v3(0.8, 1.35, 0.6));
-    hold_node(sk, "Head", &g.upcast());
+    hold_node(sk, "Head", &n);
+}
+/// Вінок знахарки: листя, маки й ромашки довкола голови.
+fn wreath(sk: &mut Gd<Skeleton3D>) {
+    let mut n = band(&mat(rgb(0.16, 0.22, 0.07), 0.9, 0.0, 0.0), 0.24);
+    let green = [mat(rgb(0.14, 0.27, 0.07), 0.8, 0.0, 0.0), mat(rgb(0.22, 0.34, 0.1), 0.8, 0.0, 0.0)];
+    let bloom = [mat(rgb(0.62, 0.05, 0.04), 0.7, 0.0, 0.0), mat(rgb(0.85, 0.83, 0.76), 0.7, 0.0, 0.0), mat(rgb(0.2, 0.3, 0.75), 0.7, 0.0, 0.0)];
+    for k in 0..64 {
+        let a = TAU * k as f32 / 64.0;
+        let p = v3(a.sin() * 0.093, 0.0, a.cos() * 0.119);
+        let out = v3(a.sin(), 0.0, a.cos());
+        let up = if k % 2 == 0 { 0.02 } else { -0.013 };
+        n.add_child(&cone(p, p + out * 0.012 + v3(a.cos() * 0.02, up, -a.sin() * 0.02), 0.007, 4, &green[k % 2]));
+        if k % 5 == 0 {
+            let mut f = mi_at(&ball(0.013, &bloom[(k / 5) % 3]), p + out * 0.005 + v3(0.0, 0.004, 0.0));
+            f.set_scale(v3(1.0, 0.75, 1.0));
+            n.add_child(&f);
+        }
+    }
+    hold_node(sk, "Head", &n);
 }
 /// Рунні таблички повільно кружляють довкола.
 fn runes(sk: &mut Gd<Skeleton3D>, c: Color) {

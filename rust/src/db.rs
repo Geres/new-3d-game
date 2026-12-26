@@ -114,6 +114,8 @@ pub struct Held {
 #[serde(default)]
 pub struct Look {
     pub body: Option<Id>,
+    /// Голова з теки heroes замість спільної.
+    pub face: Option<Id>,
     pub file: Option<Id>,
     pub parts: Vec<Id>,
     pub hide: Vec<Id>,
@@ -436,6 +438,9 @@ pub struct HeroDef {
     pub last: String,
     /// Основа для відмінків: «Ярин» + «а», «и», «у», «о».
     pub stem: String,
+    /// Відмінки чоловічого імені: хто, кого, кому, бачу кого, ким, гей.
+    #[serde(default)]
+    pub cases: Vec<String>,
     pub title: String,
     pub bio: String,
     pub act: Id,
@@ -447,6 +452,11 @@ pub struct HeroDef {
     pub hair: Id,
     #[serde(deserialize_with = "color")]
     pub hair_col: Color,
+    #[serde(deserialize_with = "color")]
+    pub hair_tip: Color,
+    /// Чоловік: своя постава й «прийшов» замість «прийшла».
+    #[serde(default)]
+    pub man: bool,
     #[serde(deserialize_with = "color")]
     pub tint: Color,
     /// Одяг, у якому вона починає, і барва, що лягає на все її вбрання.
@@ -515,7 +525,11 @@ pub struct Wear {
     pub parts: Vec<Id>,
     #[serde(deserialize_with = "color")]
     pub tint: Color,
+    #[serde(default)]
     pub metal: bool,
+    /// Оздоби, що приходять разом із річчю: плащ, хутро, наплічники.
+    #[serde(default)]
+    pub trim: Vec<String>,
 }
 
 #[derive(Deserialize, Debug)]

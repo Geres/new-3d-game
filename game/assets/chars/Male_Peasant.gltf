@@ -1449,17 +1449,17 @@
 		{
 			"mimeType":"image/png",
 			"name":"T_Peasant_Normal",
-			"uri":"T_Peasant_Normal.png"
+			"uri":"T_Peasant_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Peasant_BaseColor",
-			"uri":"T_Peasant_BaseColor.png"
+			"uri":"T_Peasant_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Peasant_ORM",
-			"uri":"T_Peasant_ORM.png"
+			"uri":"T_Peasant_ORM.jpg"
 		},
 		{
 			"mimeType":"image/png",

@@ -400,13 +400,64 @@ pub fn hero() -> &'static db::HeroDef {
 pub fn hero_name() -> String {
     format!("{} {}", hero().name, hero().last)
 }
-/// Підставляє ім'я обраної героїні в текст, написаний для Ярини.
+/// Підставляє ім'я й рід обраного героя в текст, написаний для Ярини: `{прийшла~прийшов}`.
 pub fn call(t: &str) -> String {
-    if !t.contains("Ярин") && !t.contains("Капітанка Гарт") {
+    let h = hero();
+    let t = gender(t, h.man);
+    if !["Ярин", "апітанк", "ероїн"].iter().any(|k| t.contains(k)) {
+        return t;
+    }
+    let mut t = t.replace("Капітанка Гарт", &format!("{} {}", if h.man { "Капітан" } else { "Капітанка" }, h.last)).replace("Ярина Гарт", &format!("{} {}", h.name, h.last));
+    if !h.man {
+        return t.replace("Ярин", &h.stem);
+    }
+    // Жарина теж капітанка, її не чіпаємо
+    for (a, b) in [
+        ("Капітанко Жарино", "\u{1}"),
+        ("капітанко", "капітане"),
+        ("Капітанко", "Капітане"),
+        ("\u{1}", "Капітанко Жарино"),
+        ("для героїні", "для героя"),
+        ("додає героїні", "додає героєві"),
+        ("героїнею", "героєм"),
+        ("героїню", "героя"),
+        ("героїня", "герой"),
+        ("героїні", "героя"),
+        ("Героїнею", "Героєм"),
+        ("Героїню", "Героя"),
+        ("Героїня", "Герой"),
+        ("Героїні", "Героя"),
+        ("Яриною", &h.cases[4]),
+        ("Ярині", &h.cases[2]),
+        ("Ярини", &h.cases[1]),
+        ("Ярину", &h.cases[3]),
+        ("Ярино", &h.cases[5]),
+        ("Ярина", &h.cases[0]),
+    ] {
+        if t.contains(a) {
+            t = t.replace(a, b);
+        }
+    }
+    t
+}
+/// Лишає з кожного `{вона~він}` потрібну половину.
+pub fn gender(t: &str, man: bool) -> String {
+    if !t.contains('~') {
         return t.into();
     }
-    let h = hero();
-    t.replace("Капітанка Гарт", &format!("Капітанка {}", h.last)).replace("Ярина Гарт", &format!("{} {}", h.name, h.last)).replace("Ярин", &h.stem)
+    let (mut out, mut rest) = (String::with_capacity(t.len()), t);
+    while let Some(i) = rest.find('{') {
+        let Some(j) = rest[i..].find('}').map(|j| i + j) else { break };
+        let Some((a, b)) = rest[i + 1..j].split_once('~') else {
+            out += &rest[..=j];
+            rest = &rest[j + 1..];
+            continue;
+        };
+        out += &rest[..i];
+        out += if man { b } else { a };
+        rest = &rest[j + 1..];
+    }
+    out + rest
 }
 pub fn has_save() -> bool {
     std::path::Path::new(&path(SAVE)).exists()

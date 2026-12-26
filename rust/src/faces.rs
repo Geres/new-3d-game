@@ -134,6 +134,10 @@ async fn make_item(mut host: Gd<Node>, id: &str) {
             }
             art::tint(&mut m, w.tint, w.metal, false);
         }
+        if let Some(mut sk) = art::find::<Skeleton3D>(&o.clone().upcast()) {
+            // плащ на картинці затулив би саму річ
+            w.trim.iter().filter(|t| !t.starts_with("cape")).for_each(|t| crate::trim::put(&mut sk, t));
+        }
         n.add_child(&o);
         let yaw = match it.slot.s() { "feet" => 40.0, "hands" => 0.0, _ => 24.0 };
         n.set_rotation_degrees(v3(0.0, yaw, 0.0));

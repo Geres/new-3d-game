@@ -1734,7 +1734,7 @@ pub async fn skills() {
         if let Some(t) = sel {
             let d = &db().m.skills[&t];
             let r = g::rank_of(&t);
-            nm.set_text(&d.name);
+            nm.set_text(&g::call(&d.name));
             nm.set_modulate(db().m.branches[d.b].col.lightened(0.2));
             r0.set_text(&if r > 0 { format!("Зараз ({r} з {}): {}", d.vals.len(), d.tell(r)) } else { format!("Ще не вивчено. Рангів: {}", d.vals.len()) });
             r1.set_text(&if r < d.vals.len() { format!("Наступний ранг: {}", d.tell(r + 1)) } else { "Найвищий ранг".into() });
@@ -2813,7 +2813,7 @@ pub async fn pets() -> bool {
     let done = button("Закрити", 160.0, move || c.send(PetEv::Done));
     f.add_child(&done);
     if g().pet.is_none() {
-        info.add_child(&wrap("Поки що ти сама. Десь край дороги стоїть перекинутий кошик із чотирма малятами: його позначено на компасі знаком питання. Обереш одного, і він ростиме разом із тобою.", 580.0, 22, TEXT));
+        info.add_child(&wrap("Поки що ти {сама~сам}. Десь край дороги стоїть перекинутий кошик із чотирма малятами: його позначено на компасі знаком питання. Обереш одного, і він ростиме разом із тобою.", 580.0, 22, TEXT));
         focus(&f);
         ch.recv().await;
         w.close();

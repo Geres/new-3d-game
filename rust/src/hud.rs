@@ -106,7 +106,7 @@ impl Hud {
             self.army.add_child(&card_r(&a.0, a.1, a.rank(), if s.army.len() < 8 { 68.0 } else { 58.0 }, false));
         }
         let q = g::quest();
-        self.q1.set_text(q.0);
+        self.q1.set_text(&g::call(q.0));
         let more: Vec<String> = g::side_list().into_iter().map(|(d, t)| format!("{}: {t}", d.name)).collect();
         self.q2.set_text(&g::call(&if more.is_empty() { q.1 } else { format!("{}\n\n{}", q.1, more.join("\n")) }));
         clear_kids(&self.xp);

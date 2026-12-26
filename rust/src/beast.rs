@@ -470,7 +470,7 @@ fn dirt(cloth: bool) -> Gd<Texture2D> {
     let mut i = f.get_seamless_image(256, 256).unwrap();
     i.convert(image::Format::RGB8);
     let mut d = i.get_data();
-    let low = if cloth { 0.42 } else { 0.78 };
+    let low = if cloth { 0.74 } else { 0.78 };
     for p in d.as_mut_slice().chunks_mut(3) {
         let k = ((p[0] as f32 / 255.0 - 0.25) / 0.4).clamp(0.0, 1.0);
         for (x, w) in p.iter_mut().zip([1.0f32, 0.96, 0.9]) {

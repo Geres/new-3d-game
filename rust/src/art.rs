@@ -134,7 +134,11 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
         }
     }
     let head = if body.starts_with("Female") { "Regular_Female_OnlyHead" } else { "Regular_Male_OnlyHead" };
-    for e in std::iter::once(head).chain(d.hair.iter().map(|h| h.s())) {
+    if let Some(k) = d.face {
+        own_head(&mut sk, k.s(), d.hair.is_empty());
+    }
+    let plain: Vec<&str> = if d.face.is_some() { vec![] } else { std::iter::once(head).chain(d.hair.iter().map(|h| h.s())).collect() };
+    for e in plain {
         let es = inst(&format!("res://assets/chars/{e}.gltf"));
         for mut m in meshes(&es) {
             adopt(&mut sk, &mut m);
@@ -177,23 +181,138 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
 }
 thread_local!(static GRIP: RefCell<HashMap<InstanceId, Look>> = RefCell::default());
 
-/// Одяг із шарів на одному скелеті.
-pub fn dressed(layers: &[Wear], hair: &[&str], hair_col: Color, right: Option<Held>, trim: &[String]) -> Gd<Node3D> {
-    let d = Look { body: Some("Female_Ranger".into()), hair: hair.iter().map(|h| Id::new(h)).collect(), hair_col: Some(hair_col), right, ..Look::default() };
+/// Своя голова героя: обличчя, очі й волосся пасмами; `covered` — під каптуром лише коротке.
+fn own_head(sk: &mut Gd<Skeleton3D>, k: &str, covered: bool) {
+    let src = inst(&format!("res://assets/heroes/{k}.glb"));
+    for mut m in meshes(&src) {
+        let nm = m.get_name().to_string();
+        // під забралом борода не вміщається, під каптуром видно лише коротке волосся
+        if if covered { nm.contains("Hero_Hair") } else { nm.contains("Hero_Under") } {
+            continue;
+        }
+        adopt(sk, &mut m);
+        for i in 0..m.get_mesh().unwrap().get_surface_count() {
+            let n = m.get_active_material(i).map(|x| x.get_name().to_string()).unwrap_or_default();
+            m.set_surface_override_material(i, &face_mat(k, &n));
+        }
+    }
+    src.free();
+}
+fn face_mat(k: &str, n: &str) -> Gd<Material> {
+    let key = format!("face {k} {n}");
+    if let Some(m) = A.with(|a| a.borrow().mats.get(&key).cloned()) {
+        return m;
+    }
+    let t = |x: &str| res::<Texture2D>(&format!("res://assets/heroes/{x}"));
+    let out: Gd<Material> = match n {
+        "Skin" => {
+            let mut s = shader("skin");
+            s.set_shader_parameter("tex", &t(&format!("{k}_skin.jpg")).to_variant());
+            s.set_shader_parameter("nrm", &t(&format!("{k}_skin_n.png")).to_variant());
+            s.set_shader_parameter("orm", &t(&format!("{k}_skin_r.jpg")).to_variant());
+            s.upcast()
+        }
+        "Garb" => {
+            let mut m = StandardMaterial3D::new_gd();
+            m.set_texture(TextureParam::ALBEDO, &t(&format!("{k}_c.jpg")));
+            m.set_feature(base_material_3d::Feature::NORMAL_MAPPING, true);
+            m.set_texture(TextureParam::NORMAL, &t(&format!("{k}_n.jpg")));
+            let o = t(&format!("{k}_o.jpg"));
+            m.set_feature(base_material_3d::Feature::AMBIENT_OCCLUSION, true);
+            m.set_texture(TextureParam::AMBIENT_OCCLUSION, &o);
+            m.set_texture(TextureParam::ROUGHNESS, &o);
+            m.set_roughness_texture_channel(base_material_3d::TextureChannel::GREEN);
+            m.set_texture(TextureParam::METALLIC, &o);
+            m.set_metallic_texture_channel(base_material_3d::TextureChannel::BLUE);
+            m.set_metallic(1.0);
+            let g = format!("res://assets/heroes/{k}_g.jpg");
+            if ResourceLoader::singleton().exists(&g) {
+                m.set_feature(base_material_3d::Feature::EMISSION, true);
+                m.set_texture(TextureParam::EMISSION, &res::<Texture2D>(&g));
+                m.set_emission_operator(base_material_3d::EmissionOperator::MULTIPLY);
+                m.set_emission(rgb(0.25, 0.6, 1.0));
+                m.set_emission_energy_multiplier(2.2);
+            }
+            m.upcast()
+        }
+        "Arm" => {
+            let mut s = shader("skin");
+            for (p, x) in [("tex", "arm.jpg"), ("nrm", "arm_n.jpg"), ("orm", "arm_r.jpg")] {
+                s.set_shader_parameter(p, &t(&format!("{k}_{x}")).to_variant());
+            }
+            s.upcast()
+        }
+        "Hair" => {
+            let h = &crate::db::db().m.heroes[k];
+            let mut s = shader("hair");
+            s.set_shader_parameter("tex", &t("strands.png").to_variant());
+            s.set_shader_parameter("a", &h.hair_col.to_variant());
+            s.set_shader_parameter("b", &h.hair_tip.to_variant());
+            s.upcast()
+        }
+        "Eye" => {
+            let mut m = StandardMaterial3D::new_gd();
+            m.set_texture(TextureParam::ALBEDO, &t(&format!("{k}_eye.png")));
+            m.set_roughness(0.06);
+            m.set_specular(0.7);
+            m.upcast()
+        }
+        "Lash" => {
+            let mut m = StandardMaterial3D::new_gd();
+            m.set_albedo(rgb(0.035, 0.022, 0.018));
+            m.set_roughness(0.8);
+            m.upcast()
+        }
+        _ => {
+            let mut m = StandardMaterial3D::new_gd();
+            m.set_albedo(rgb(0.78, 0.58, 0.28));
+            m.set_metallic(0.9);
+            m.set_roughness(0.34);
+            m.upcast()
+        }
+    };
+    A.with(|a| a.borrow_mut().mats.insert(key, out.clone()));
+    out
+}
+
+/// Герой: одяг шарами на одному скелеті. Крій «@» — його власне вбрання зі своїми картами.
+pub fn dressed(body: Id, face: Id, garb: Id, layers: &[Wear], covered: bool, right: Option<Held>, trim: &[String]) -> Gd<Node3D> {
+    let d = Look { body: Some(body), face: Some(face), hair: if covered { vec![] } else { vec![garb] }, right, ..Look::default() };
     let root = build_human(&d, false);
     let mut sk = root.get_node_as::<Skeleton3D>("Skeleton3D");
     for l in layers {
-        let src = inst(&format!("res://assets/chars/{}.gltf", l.outfit));
+        let own = l.outfit == "@";
+        let src = inst(&format!("res://assets/chars/{}.gltf", if own { garb } else { l.outfit }));
         for mut m in meshes(&src) {
             let nm = m.get_name().to_string();
-            if l.parts.iter().any(|p| nm.contains(p.s())) {
-                adopt(&mut sk, &mut m);
+            if own && !nm.starts_with(garb.s()) || !l.parts.iter().any(|p| nm.contains(p.s())) {
+                continue;
+            }
+            adopt(&mut sk, &mut m);
+            for i in 0..m.get_mesh().unwrap().get_surface_count() {
+                let n = m.get_active_material(i).map(|x| x.get_name().to_string()).unwrap_or_default();
+                if n.contains("Regular") {
+                    m.set_surface_override_material(i, &face_mat(face.s(), "Arm"));
+                } else if own {
+                    m.set_surface_override_material(i, &face_mat(face.s(), "Garb"));
+                }
+            }
+            if !own {
                 tint(&mut m, l.tint, true, l.metal);
+                crate::beast::weather(&mut m);
             }
         }
         src.free();
     }
-    meshes(&sk).iter_mut().for_each(crate::beast::weather);
+    // під глухим шоломом ні чуба, ні бороди
+    if layers.iter().any(|l| l.parts.iter().any(|p| p == "Knight_Head")) {
+        for m in meshes(&sk) {
+            if ["Hero_Under", "Hero_Beard", "Hero_Rings"].contains(&m.get_name().to_string().as_str()) {
+                sk.remove_child(&m);
+                m.free();
+            }
+        }
+    }
     trim.iter().for_each(|t| crate::trim::put(&mut sk, t));
     root
 }

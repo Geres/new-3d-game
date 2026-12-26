@@ -73,35 +73,36 @@ pub fn sit(rider: &mut Gd<Node3D>, at: [f32; 2], how: &str) {
 fn eq(k: &str) -> Option<Id> {
     g().eq.get(k).copied()
 }
-fn shirt(p: &[&str], c: Color) -> Wear {
-    Wear { outfit: "Female_Peasant".into(), parts: p.iter().map(|x| Id::new(x)).collect(), tint: c, metal: false }
+/// Власне вбрання героя: крій спільний, тканина й шиття лише його.
+fn own(p: &[&str]) -> Wear {
+    Wear { outfit: "@".into(), parts: p.iter().map(|x| Id::new(x)).collect(), tint: Color::WHITE, metal: false, trim: vec![] }
 }
 fn build(right: Option<Held>) -> Gd<Node3D> {
     let me = crate::g::hero();
-    let linen = me.tint;
-    let mut l = vec![];
-    for (k, plain) in [("body", Some(shirt(&["_Body", "_Legs"], linen))), ("hands", Some(shirt(&["_Arms"], linen))), ("feet", Some(shirt(&["_Feet"], Color::WHITE))), ("head", None)] {
-        // чого немає на ній, те замінює проста сорочка
-        l.extend(match eq(k) {
-            Some(i) => item(&i).wear.clone().map(|mut q| {
-                // перше вбрання в кожної своє, пізніше лише набирає її барви
-                let own = i == "b_leather" || i == "f_boots";
-                if own {
-                    q.outfit = me.garb;
-                    q.tint = me.dye;
-                } else {
-                    let c = Color::WHITE.lerp(me.dye, 0.3);
-                    q.tint = rgb(q.tint.r * c.r * 1.1, q.tint.g * c.g * 1.1, q.tint.b * c.b * 1.1);
+    let (mut l, mut trim): (Vec<Wear>, Vec<String>) = (vec![], vec![]);
+    for (k, first, plain) in [("body", "b_leather", &["_Body", "_Legs", "Pauldrons"][..]), ("hands", "", &["_Arms"]), ("feet", "f_boots", &["_Feet"]), ("head", "", &[])] {
+        // перше вбрання в кожного своє; чого немає, те замінює воно ж
+        match eq(k).filter(|i| *i != first) {
+            Some(i) => {
+                if let Some(w) = &item(&i).wear {
+                    trim.extend(w.trim.iter().cloned());
+                    l.push(w.clone());
                 }
-                q
-            }),
-            None => plain,
-        });
+            }
+            None if !plain.is_empty() => l.push(own(plain)),
+            None => {}
+        }
     }
-    let hair: &[&str] = if eq("head").is_some() { &[] } else { &[me.hair.s()] };
-    // обідок під каптуром не потрібен
-    let trim: Vec<String> = me.trim.iter().filter(|t| eq("head").is_none() || !t.starts_with("circlet")).cloned().collect();
-    let mut n = art::dressed(&l, hair, me.hair_col, right, &trim);
+    let covered = l.iter().any(|w| w.parts.iter().any(|p| p.contains("Hood") || p.contains("Head")) && !w.parts.iter().any(|p| p.contains("Crown")));
+    // свої прикраси поступаються місцем тим, що прийшли з річчю
+    let kind = |t: &String| match t.split('|').next().unwrap() {
+        "furcape" | "cape" | "rags" => "cape".to_owned(),
+        x => x.to_owned(),
+    };
+    let crown = eq("head").is_some();
+    let taken: Vec<String> = trim.iter().map(kind).collect();
+    trim.extend(me.trim.iter().filter(|t| !taken.contains(&kind(t)) && !(crown && t.starts_with("circlet"))).cloned());
+    let mut n = art::dressed((if me.man { "Male_Peasant" } else { "Female_Ranger" }).into(), g().hero, me.garb, &l, covered, right, &trim);
     n.set_scale(Vector3::ONE * me.size.unwrap_or(1.0));
     n
 }

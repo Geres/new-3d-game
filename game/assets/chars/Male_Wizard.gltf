@@ -1897,32 +1897,32 @@
 		{
 			"mimeType":"image/png",
 			"name":"T_Noble_Normal",
-			"uri":"T_Noble_Normal.png"
+			"uri":"T_Noble_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Noble_BaseColor",
-			"uri":"T_Noble_BaseColor.png"
+			"uri":"T_Noble_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Noble_ORM",
-			"uri":"T_Noble_ORM.png"
+			"uri":"T_Noble_ORM.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Peasant_Normal",
-			"uri":"T_Peasant_Normal.png"
+			"uri":"T_Peasant_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Peasant_BaseColor",
-			"uri":"T_Peasant_BaseColor.png"
+			"uri":"T_Peasant_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Peasant_ORM",
-			"uri":"T_Peasant_ORM.png"
+			"uri":"T_Peasant_ORM.jpg"
 		},
 		{
 			"mimeType":"image/png",
@@ -1942,17 +1942,17 @@
 		{
 			"mimeType":"image/png",
 			"name":"T_Wizard_Normal",
-			"uri":"T_Wizard_Normal.png"
+			"uri":"T_Wizard_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Wizard_BaseColor",
-			"uri":"T_Wizard_BaseColor.png"
+			"uri":"T_Wizard_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Wizard_ORM",
-			"uri":"T_Wizard_ORM.png"
+			"uri":"T_Wizard_ORM.jpg"
 		}
 	],
 	"skins":[

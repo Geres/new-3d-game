@@ -1450,17 +1450,17 @@
 		{
 			"mimeType":"image/png",
 			"name":"T_Knight_Normal",
-			"uri":"T_Knight_Normal.png"
+			"uri":"T_Knight_Normal.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Knight_BaseColor",
-			"uri":"T_Knight_BaseColor.png"
+			"uri":"T_Knight_BaseColor.jpg"
 		},
 		{
 			"mimeType":"image/png",
 			"name":"T_Knight_ORM",
-			"uri":"T_Knight_ORM.png"
+			"uri":"T_Knight_ORM.jpg"
 		}
 	],
 	"skins":[
