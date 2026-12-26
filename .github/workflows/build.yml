@@ -21,6 +21,7 @@ jobs:
             ~/.cargo/registry
             rust/target
           key: win-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: win-
       - name: Скомпілювати
         shell: bash
         env:
@@ -34,13 +35,10 @@ jobs:
           path: rust/target/release/popil.dll
           if-no-files-found: error
 
-  build:
-    name: Збірка й проходження
-    needs: dll
+  so:
+    name: Код гри для Steam Deck
     runs-on: ubuntu-22.04
     timeout-minutes: 40
-    outputs:
-      ver: ${{ steps.export.outputs.ver }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -49,16 +47,34 @@ jobs:
             ~/.cargo/registry
             rust/target
           key: linux-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: linux-
+      - name: Скомпілювати
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          cd rust && cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: so
+          path: rust/target/release/libpopil.so
+          if-no-files-found: error
+
+  build:
+    name: Збірка
+    needs: [dll, so]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    outputs:
+      ver: ${{ steps.export.outputs.ver }}
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: dll
           path: game/bin
-      - name: Скомпілювати код гри для Steam Deck
-        run: |
-          rustup update stable --no-self-update && rustup default stable
-          (cd rust && cargo build --release --locked)
-          cp rust/target/release/libpopil.so game/bin/
-          ls -la game/bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: so
+          path: game/bin
       - name: Завантажити Godot і шаблони експорту
         run: |
           B=https://github.com/godotengine/godot/releases/download/${GODOT}
@@ -86,15 +102,6 @@ jobs:
           cp game/build/PopilIPrysiaha.x86_64 game/build/libpopil.so out/release/
           ls -la out/release out/linux out/linux/packs
           echo "ver=$(grep -m1 -oP '^version = "\K[^"]+' rust/Cargo.toml)" >> $GITHUB_OUTPUT
-      - name: Пройти готову гру автоматом (Linux)
-        run: |
-          cd out/linux
-          for c in first quest quest3 quest4 quest5 camp mates deeds troops grow hunts side magic saves reach pad grid; do
-            timeout 400 ./PopilIPrysiaha.x86_64 --headless -- --check=$c > /tmp/$c.log 2>&1 || true
-            tail -30 /tmp/$c.log | cut -c1-200
-            grep -q "CHECK DONE" /tmp/$c.log
-            ! grep -qi "panic" /tmp/$c.log
-          done
       - name: Лаунчер завантажує гру частинами
         run: |
           export HOME=/tmp/deck PP_REL=file://$PWD/out/release
@@ -107,6 +114,38 @@ jobs:
         with:
           name: release
           path: out/release/*
+          compression-level: 0
+      - name: Запакувати гру для перевірок
+        run: tar -cf linux.tar -C out linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: linux.tar
+          compression-level: 0
+          retention-days: 1
+
+  linux:
+    name: Пройти готову гру (Linux)
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        checks: ['troops tips', 'grow camp mates', 'first quest quest3 quest4 quest5 deeds saves', 'hunts side magic pad reach', 'grid aim pet altars']
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+      - run: |
+          tar -xf linux.tar && cd linux
+          for c in ${{ matrix.checks }}; do
+            s=$SECONDS
+            timeout 400 ./PopilIPrysiaha.x86_64 --headless -- --check=$c > /tmp/$c.log 2>&1 || true
+            tail -30 /tmp/$c.log | cut -c1-200
+            echo "час $c: $((SECONDS - s)) с"
+            grep -q "CHECK DONE" /tmp/$c.log
+            ! grep -qi "panic" /tmp/$c.log
+          done
 
   windows:
     name: Пройти готову гру автоматом (Windows)
@@ -140,7 +179,7 @@ jobs:
 
   publish:
     name: Опублікувати
-    needs: [build, windows]
+    needs: [build, linux, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
