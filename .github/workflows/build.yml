@@ -81,7 +81,7 @@ jobs:
           ./godot-bin --headless --path game --export-release "Linux" build/PopilIPrysiaha.x86_64
           [ $(stat -c%s game/build/PopilIPrysiaha.x86_64) -gt 70000000 ]
           dist/build.sh game/build ~/.local/share/godot/export_templates/${GODOT/-/.} ${{ github.run_number }} out
-          cp steamdeck/* out/release/; cp game/icon.png out/release/icon.png
+          cp steamdeck/*.sh steamdeck/*.desktop out/release/; cp game/icon.png out/release/icon.png
           # повний файл потрібен лише старому лаунчеру: він завантажить його один раз і далі оновлюватиметься частинами
           cp game/build/PopilIPrysiaha.x86_64 game/build/libpopil.so out/release/
           ls -la out/release out/linux out/linux/packs

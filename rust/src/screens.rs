@@ -357,7 +357,8 @@ pub async fn army() {
         let st = |k| g::stat(k);
         c.add_child(&label(&format!("Атака {}    Захист {}    Магія {}    Мана {}", st("atk"), st("def"), st("magic"), st("mana_max")), 21, TEXT));
         c.add_child(&label(&format!("Лідерство {} на кожен загін", st("lead")), 21, GOLD));
-        c.add_child(&label(&format!("Досвід {} із {}    Золото {}", s.xp, g::xp_need(), s.gold), 20, DIM));
+        c.add_child(&xp_bar(400.0));
+        c.add_child(&label(&format!("Золото {}", s.gold), 20, DIM));
         let sp: Vec<String> = db().m.spells.iter().filter(|(k, _)| s.spells.contains_key(*k)).map(|(k, d)| format!("{} {}", d.name, "I".repeat(s.spells[k] as usize))).collect();
         c.add_child(&wrap(&sp.join(", "), 440.0, 18, DIM));
         c.add_child(&label(&format!("Трави {} (+{} мани в наступному бою)    Сторінки {}/3", s.herbs, (s.herbs * 3).min(12), s.pages), 19, DIM));
@@ -2065,7 +2066,7 @@ pub async fn result(win: bool, id: Id, lost: &[Squad], back: &[(Id, i32)], hurt:
 pub async fn level_up() {
     snd::play("magic", 1.0);
     let t = format!("Новий рівень: {}", g().level);
-    say(&t, &format!("Лідерство +12. Очок для війська й магії: {}, для героїні: {}, для класу: {}. Розподіли їх у дереві вмінь.", g().points, g().hpoints, g().kpoints)).await;
+    say(&t, &format!("Лідерство +12, а очок умінь тепер більше: +9 для війська й магії, +6 для героїні, +3 для класу. Вільних очок для війська й магії: {}, для героїні: {}, для класу: {}. Розподіли їх у дереві вмінь.", g().points, g().hpoints, g().kpoints)).await;
     skills().await;
 }
 

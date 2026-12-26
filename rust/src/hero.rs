@@ -83,12 +83,27 @@ fn build(right: Option<Held>) -> Gd<Node3D> {
     for (k, plain) in [("body", Some(shirt(&["_Body", "_Legs"], linen))), ("hands", Some(shirt(&["_Arms"], linen))), ("feet", Some(shirt(&["_Feet"], Color::WHITE))), ("head", None)] {
         // чого немає на ній, те замінює проста сорочка
         l.extend(match eq(k) {
-            Some(i) => item(&i).wear.clone(),
+            Some(i) => item(&i).wear.clone().map(|mut q| {
+                // перше вбрання в кожної своє, пізніше лише набирає її барви
+                let own = i == "b_leather" || i == "f_boots";
+                if own {
+                    q.outfit = me.garb;
+                    q.tint = me.dye;
+                } else {
+                    let c = Color::WHITE.lerp(me.dye, 0.3);
+                    q.tint = rgb(q.tint.r * c.r * 1.1, q.tint.g * c.g * 1.1, q.tint.b * c.b * 1.1);
+                }
+                q
+            }),
             None => plain,
         });
     }
     let hair: &[&str] = if eq("head").is_some() { &[] } else { &[me.hair.s()] };
-    art::dressed(&l, hair, me.hair_col, right)
+    // обідок під каптуром не потрібен
+    let trim: Vec<String> = me.trim.iter().filter(|t| eq("head").is_none() || !t.starts_with("circlet")).cloned().collect();
+    let mut n = art::dressed(&l, hair, me.hair_col, right, &trim);
+    n.set_scale(Vector3::ONE * me.size.unwrap_or(1.0));
+    n
 }
 fn stain(n: &Gd<Node3D>, w: &Weapon) {
     if w.tint != Color::WHITE {
@@ -100,10 +115,10 @@ pub fn make_hero() -> Gd<Node3D> {
     let n = build(None);
     if let Some(w) = eq("weapon").and_then(|i| item(&i).weapon.as_ref()) {
         let (at, rot) = match w.model.s() {
-            "@spear" | "@staff" => (v3(-0.1, 0.05, -0.2), -28.0),
-            m if m.starts_with("!Axe") || m.starts_with("!Hammer") => (v3(-0.12, 0.1, -0.2), -35.0),
-            m if m.contains("Axe") => (v3(0.0, 0.05, -0.2), 58.0),
-            _ => (v3(0.16, 0.22, -0.2), 148.0),
+            "@spear" | "@staff" => (v3(-0.1, 0.05, -0.27), -28.0),
+            m if m.starts_with("!Axe") || m.starts_with("!Hammer") => (v3(-0.12, 0.1, -0.27), -35.0),
+            m if m.contains("Axe") => (v3(0.0, 0.05, -0.27), 58.0),
+            _ => (v3(0.16, 0.22, -0.27), 148.0),
         };
         let mut b = BoneAttachment3D::new_alloc();
         n.get_node_as::<Node>("Skeleton3D").add_child(&b);
@@ -125,7 +140,10 @@ pub fn battle_hero() -> Gd<Node3D> {
     };
     let n = build(Some(held(w.model, w.scale)));
     for b in n.get_node_as::<Node>("Skeleton3D").get_children().iter_shared() {
-        if let Ok(b) = b.try_cast::<BoneAttachment3D>() {
+        // плащ, наплічники й обідок зброєю не фарбуємо
+        if let Ok(b) = b.try_cast::<BoneAttachment3D>()
+            && b.get_bone_name().to_string().starts_with("hand")
+        {
             stain(&b.upcast(), w);
         }
     }

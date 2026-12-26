@@ -19,6 +19,8 @@ cp "$TPL/windows_release_x86_64.exe" "$T/engine-windows/PopilIPrysiaha.exe"
 cp "$TPL/linux_release.x86_64" "$T/engine-linux/PopilIPrysiaha.x86_64"; chmod +x "$T/engine-linux/PopilIPrysiaha.x86_64"
 cp game/bin/popil.dll "$T/code-windows/"
 cp game/bin/libpopil.so "$T/code-linux/"
+# обкладинки для бібліотеки Steam Deck: лаунчер сам кладе їх на місце
+mkdir -p "$T/art-linux/art"; cp steamdeck/art/*.png "$T/art-linux/art/"; cp game/icon.png "$T/art-linux/art/icon.png"
 # список розділів: гра оновлює лише ті, у яких змінився відбиток
 python3 - "$T" "$OUT/release" "$BUILD" "$VER" <<'PY'
 import hashlib, json, os, sys, zipfile

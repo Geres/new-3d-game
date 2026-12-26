@@ -4,6 +4,8 @@ use godot::prelude::*;
 mod util;
 mod art;
 mod faces;
+mod grip;
+mod trim;
 mod hero;
 mod inp;
 mod snd;

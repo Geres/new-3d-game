@@ -19,6 +19,7 @@ pub struct Hud {
     q2: Gd<Label>,
     stats: Gd<Label>,
     lead: Gd<Label>,
+    xp: Gd<Control>,
     clock: Gd<Label>,
     prompt: (Gd<HBoxContainer>, Gd<Label>),
     horse: (Gd<HBoxContainer>, Gd<Label>),
@@ -60,6 +61,9 @@ impl Hud {
         let mut stats = strong("", 22, GOLD);
         let mut lead = label("", 19, TEXT);
         let mut clock = label("", 18, DIM);
+        let xp = vb(0);
+        pass(&xp);
+        st.add_child(&xp);
         for l in [&mut stats, &mut lead, &mut clock] {
             outline(l, 6);
             st.add_child(&*l);
@@ -92,7 +96,7 @@ impl Hud {
         prompt.0.set_offset(Side::TOP, 130.0);
         prompt.0.set_offset(Side::BOTTOM, 170.0);
 
-        Hud { root, army, q1, q2, stats, lead, clock, prompt, horse, toasts: toast_box(), compass, rev: 0 }
+        Hud { root, army, q1, q2, stats, lead, xp: xp.upcast(), clock, prompt, horse, toasts: toast_box(), compass, rev: 0 }
     }
     fn refresh(&mut self) {
         clear_kids(&self.army);
@@ -105,8 +109,10 @@ impl Hud {
         self.q1.set_text(q.0);
         let more: Vec<String> = g::side_list().into_iter().map(|(d, t)| format!("{}: {t}", d.name)).collect();
         self.q2.set_text(&g::call(&if more.is_empty() { q.1 } else { format!("{}\n\n{}", q.1, more.join("\n")) }));
+        clear_kids(&self.xp);
+        self.xp.add_child(&xp_bar(296.0));
         self.stats.set_text(&format!("{} золота", s.gold));
-        self.lead.set_text(&format!("Рівень {}     Лідерство {} на загін{}", s.level, g::stat("lead"), if s.points + s.hpoints + s.kpoints > 0 { "     Є очки вмінь!" } else { "" }));
+        self.lead.set_text(&format!("Лідерство {} на загін{}", g::stat("lead"), if s.points + s.hpoints + s.kpoints > 0 { "     Є очки вмінь!" } else { "" }));
     }
     pub fn say(&mut self, t: &str) {
         self.prompt.0.set_visible(!t.is_empty());

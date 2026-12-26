@@ -4,14 +4,16 @@ config_version=5
 [application]
 config/name="Попіл і Присяга"
 config/description="Тактична RPG від третьої особи"
-config/version="2.0.0"
+config/version="2.1.0"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="PopilIPrysiaha"
 run/main_scene="res://main.tscn"
 config/icon="res://icon.png"
 config/features=PackedStringArray("4.7", "Forward Plus")
 boot_splash/bg_color=Color(0.05, 0.04, 0.05, 1)
-boot_splash/show_image=false
+boot_splash/show_image=true
+boot_splash/image="res://splash.png"
+boot_splash/stretch_mode=4
 
 [display]
 window/size/viewport_width=1280

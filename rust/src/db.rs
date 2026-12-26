@@ -146,6 +146,8 @@ pub struct Look {
     pub fur: f32,
     /// Під вершником: модель, розмір, місце сідла (висота, вперед).
     pub mount: Option<Mount>,
+    /// Оздоби: плащ, хутро, кристали тощо (див. trim.rs).
+    pub trim: Vec<String>,
 }
 #[derive(Deserialize, Clone, Debug)]
 pub struct Mount {
@@ -447,6 +449,14 @@ pub struct HeroDef {
     pub hair_col: Color,
     #[serde(deserialize_with = "color")]
     pub tint: Color,
+    /// Одяг, у якому вона починає, і барва, що лягає на все її вбрання.
+    pub garb: Id,
+    #[serde(deserialize_with = "color")]
+    pub dye: Color,
+    #[serde(default)]
+    pub size: Option<f32>,
+    /// Те, за чим її впізнають: плащ, пір'я, хутро, руни.
+    pub trim: Vec<String>,
     pub army: Vec<(Id, i32)>,
     /// Загін, який завжди йде з нею понад три обрані.
     #[serde(default)]

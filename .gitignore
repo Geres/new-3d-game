@@ -8,3 +8,4 @@ game/bin/
 
 out/
 import.log
+__pycache__/

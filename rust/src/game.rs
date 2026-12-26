@@ -468,12 +468,16 @@ fn menu() {
     let mut m = Control::new_alloc();
     under(&m);
     fill(&m);
-    m.add_child(&backdrop());
+    m.add_child(&backdrop("res://assets/title.jpg"));
     let mut v = vb(12);
     m.add_child(&v);
-    let mut t = title("Попіл\nі Присяга", 88, GOLD);
-    t.add_theme_constant_override("line_spacing", -26);
-    outline(&mut t, 14);
+    let mut t = TextureRect::new_alloc();
+    t.set_texture(&res::<Texture2D>("res://assets/logo.png"));
+    t.set_expand_mode(ExpandMode::IGNORE_SIZE);
+    t.set_stretch_mode(StretchMode::KEEP_ASPECT_CENTERED);
+    min_size(&t, 410.0, 205.0);
+    shrink(&t, false);
+    pass(&t);
     v.add_child(&t);
     let mut s = label("Сьома застава згоріла. Присяга лишилась.", 24, TEXT);
     outline(&mut s, 8);
@@ -537,7 +541,13 @@ async fn fresh() {
         begin().await;
     }
 }
-fn backdrop() -> Gd<Control> {
+/// Картина для завантаження: володар землі й обрана героїня.
+fn omen() -> String {
+    let s = g();
+    let p = format!("res://assets/loads/{}_{}.jpg", s.land, s.hero);
+    if ResourceLoader::singleton().exists(&p) { p } else { "res://assets/title.jpg".into() }
+}
+fn backdrop(art: &str) -> Gd<Control> {
     let mut c = Control::new_alloc();
     fill(&c);
     pass(&c);
@@ -550,9 +560,9 @@ fn backdrop() -> Gd<Control> {
         fill(&r);
         pass(&r);
     };
-    layer(res("res://assets/title.jpg"), StretchMode::KEEP_ASPECT_COVERED);
+    layer(res(art), StretchMode::KEEP_ASPECT_COVERED);
     let mut gt = GradientTexture2D::new_gd();
-    gt.set_gradient(&art::gradient(&[(0.05, rgba(0.03, 0.02, 0.03, 0.88)), (0.65, rgba(0.03, 0.02, 0.03, 0.0))]));
+    gt.set_gradient(&art::gradient(&[(0.0, rgba(0.03, 0.02, 0.03, 0.72)), (0.5, rgba(0.03, 0.02, 0.03, 0.0))]));
     layer(gt.upcast(), StretchMode::SCALE);
     c
 }
@@ -585,7 +595,7 @@ pub async fn load_land(first: bool) {
     let mut c = Control::new_alloc();
     ui_root().add_child(&c);
     fill(&c);
-    c.add_child(&backdrop());
+    c.add_child(&backdrop(&omen()));
     let ld = Loader::new(c, if first { "Готую портрети" } else { "Дорога між землями" });
     rt::frames(2).await;
     HUD.with(|h| *h.borrow_mut() = None);

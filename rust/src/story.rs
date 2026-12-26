@@ -298,11 +298,11 @@ fn step(path: &str) {
     {
         let mut s = gm();
         *s.paths.entry(path.into()).or_insert(0) += 1;
-        s.points += 1;
+        s.points += 3;
     }
     g::sync();
     let q = g::PATHS.iter().find(|q| q.0 == path).unwrap();
-    toast(format!("Шлях «{}»: {} +{}, і ще одне очко вмінь", db().m.paths[path].name, db().i.stat_names[q.1].to_lowercase(), q.2));
+    toast(format!("Шлях «{}»: {} +{}, і ще три очки вмінь", db().m.paths[path].name, db().i.stat_names[q.1].to_lowercase(), q.2));
 }
 
 // ---------- побічні завдання ----------

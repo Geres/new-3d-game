@@ -72,6 +72,13 @@ pub async fn run() {
         }
     }
     gs::new_game();
+    if has("loads") {
+        // знімок картини завантаження
+        rt::spawn(async {
+            rt::frames(4).await;
+            snap("load").await;
+        });
+    }
     begin().await;
     game::lock(true);
     if has("walk") {
@@ -79,6 +86,19 @@ pub async fn run() {
     }
     if has("ui") {
         uis().await;
+    }
+    if has("tree") {
+        {
+            let mut s = gm();
+            (s.points, s.hpoints, s.kpoints, s.xp, s.level) = (30, 12, 9, 60, 3);
+        }
+        for _ in 0..4 {
+            gs::learn("s_atk".into());
+            gs::learn("s_shot".into());
+        }
+        gs::learn("y1".into());
+        window(screens::skills(), "t0").await;
+        window(screens::army(), "t1").await;
     }
     if has("gear") {
         gear().await;
@@ -141,6 +161,12 @@ pub async fn run() {
     }
     if has("horse") {
         horse().await;
+    }
+    if has("poster") {
+        poster().await;
+    }
+    if has("arms") {
+        arms().await;
     }
     if has("gait") {
         gait().await;
@@ -885,11 +911,11 @@ fn saves() {
     assert!(gs::load_text(old10));
     let s = g().clone();
     godot_print!("old save lead {} points {} army {:?} reserve {:?} gold {}", s.lead, s.points, s.army, s.reserve, s.gold);
-    assert!(s.points == 8 && s.hpoints == 5 && gs::stat("lead") == 114 && s.gold > 500);
+    assert!(s.points == 24 && s.hpoints == 15 && s.kpoints == 9 && gs::stat("lead") == 114 && s.gold > 500);
     let old14 = r#"{"ver":"1.4.0","gold":100,"xp":0,"level":4,"lead":131,"atk":3,"def":1,"magic":2,"mana_max":20,"army":[["reapers",8],["wolves",3]],"reserve":[],"stock":{},"spells":{"fire":2,"heal":1,"stone":1},"paths":{"order":0,"power":0,"anarchy":0,"mastery":0},"talents":["o1","p1","m1"],"snow":0,"shops":{}}"#;
     assert!(gs::load_text(old14));
     let s = g().clone();
-    assert!(s.points == 11 && s.hpoints == 7 && s.atk == 1 && s.mana_max == 14 && s.shops.contains_key("bog") && s.stock.contains_key("frogs"), "перехід із 1.4: {s:?}");
+    assert!(s.points == 33 && s.hpoints == 21 && s.atk == 1 && s.mana_max == 14 && s.shops.contains_key("bog") && s.stock.contains_key("frogs"), "перехід із 1.4: {s:?}");
     assert!(!gs::load_text("{\"army\":5}") && !gs::load_text("зіпсовано"));
     assert!(gs::save() && gs::has_save());
     gs::new_game();
@@ -1883,6 +1909,166 @@ async fn horse() {
         f.free();
     }
     vp.queue_free();
+}
+
+/// Хто як тримає зброю: зріст, кисть зблизька, спина, мить удару. /tmp/ar_<n><k>.png
+async fn arms() {
+    let mut vp = SubViewport::new_alloc();
+    vp.set_size(Vector2i::new(400, 460));
+    vp.set_use_own_world_3d(true);
+    vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
+    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    w().root.clone().set_visible(false);
+    game::host().add_child(&vp);
+    let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
+    e.set_bg_color(rgb(0.3, 0.33, 0.36));
+    let mut c = Camera3D::new_alloc();
+    c.set_fov(26.0);
+    vp.add_child(&c);
+    let list: Vec<(String, usize)> = std::env::var("UNITS").unwrap_or_default().split('+').map(|q| q.split_once(':').map_or((q.to_string(), 0), |(a, b)| (a.to_string(), b.parse().unwrap_or(0)))).collect();
+    for (n, (id, k)) in list.iter().enumerate() {
+        let hero = db().m.heroes.contains_key(id.as_str());
+        let (idle, hit) = if hero {
+            gs::start_as(id, "warrior");
+            let u = db::unit("hero");
+            (u.idle, u.hit)
+        } else {
+            let u = db::unit(id);
+            (u.idle, u.shoot.unwrap_or(u.hit))
+        };
+        let mut f = if hero && *k == 1 { crate::hero::make_hero() } else { crate::art::figure(if hero { "hero" } else { id }, *k) };
+        let h = f.get_scale().y;
+        vp.add_child(&f);
+        for (p, yaw) in [30.0f32, 30.0, -150.0, 60.0].into_iter().enumerate() {
+            f.set_rotation_degrees(v3(0.0, yaw, 0.0));
+            if p == 0 || p == 3 {
+                crate::art::play(&f, if p == 3 { &hit } else { &idle }, 0.0, 1.0);
+                if let Some(mut a) = crate::art::player_of(&f) {
+                    let t = a.get_current_animation_length() * if p == 3 { 0.4 } else { 0.1 };
+                    a.seek_ex(t).update(true).done();
+                    a.pause();
+                }
+            }
+            rt::frames(1).await;
+            let sk = crate::art::find::<Skeleton3D>(&f.clone().upcast());
+            let hand = sk.map(|s| s.get_global_transform() * s.get_bone_global_pose(s.find_bone(if db().u.units.get(id.as_str()).is_some_and(|u| u.looks[*k % u.looks.len()].right.is_none()) { "hand_l" } else { "hand_r" })).origin);
+            match (p, hand) {
+                (1, Some(o)) => c.look_at_from_position(o + v3(-0.5, 0.35, 1.5) * h, o),
+                (3, _) => c.look_at_from_position(v3(0.0, 1.2, 6.2) * h, v3(0.0, 1.05, 0.0) * h),
+                _ => c.look_at_from_position(v3(0.0, 1.3, 5.0) * h, v3(0.0, 1.0, 0.0) * h),
+            }
+            rt::frames(3).await;
+            if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
+                i.save_jpg(&format!("/tmp/ar_{n:02}{p}.jpg"));
+            }
+        }
+        f.free();
+    }
+    vp.queue_free();
+    tree().quit();
+}
+
+/// Заготовки для заставки: героїні зі спини, велетні й мечі на прозорому тлі. Далі їх зводить tools/art.
+async fn poster() {
+    let mut vp = SubViewport::new_alloc();
+    vp.set_size(Vector2i::new(1500, 1800));
+    vp.set_use_own_world_3d(true);
+    vp.set_transparent_background(true);
+    vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
+    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    w().root.clone().set_visible(false);
+    game::host().add_child(&vp);
+    let mut we = WorldEnvironment::new_alloc();
+    let mut e = Environment::new_gd();
+    e.set_background(environment::BgMode::COLOR);
+    e.set_bg_color(Color::BLACK);
+    e.set_ambient_source(environment::AmbientSource::COLOR);
+    e.set_ambient_light_color(rgb(0.75, 0.62, 0.66));
+    e.set_ambient_light_energy(0.32);
+    e.set_tonemapper(environment::ToneMapper::FILMIC);
+    we.set_environment(&e);
+    vp.add_child(&we);
+    // сонце світить назустріч глядачеві, збоку заповнює холодне небо
+    for (r, c, n) in [(v3(-22.0, 150.0, 0.0), rgb(1.0, 0.62, 0.3), 3.4), (v3(-28.0, -130.0, 0.0), rgb(1.0, 0.5, 0.28), 1.6), (v3(-38.0, 28.0, 0.0), rgb(0.62, 0.7, 0.95), 0.75)] {
+        let mut l = DirectionalLight3D::new_alloc();
+        l.set_rotation_degrees(r);
+        l.set_color(c);
+        l.set_param(light_3d::Param::ENERGY, n);
+        vp.add_child(&l);
+    }
+    let mut c = Camera3D::new_alloc();
+    c.set_fov(22.0);
+    vp.add_child(&c);
+    let only = std::env::var("PART").unwrap_or_default();
+    let shot = |vp: &Gd<SubViewport>, n: &str| {
+        if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
+            i.save_png(&format!("/tmp/part_{n}.png"));
+        }
+    };
+    let pose = |f: &Gd<Node3D>, a: &str, k: f64| {
+        crate::art::play(f, a, 0.0, 1.0);
+        if let Some(mut p) = crate::art::player_of(f) {
+            let t = p.get_current_animation_length() * k;
+            p.seek_ex(t).update(true).done();
+            p.pause();
+        }
+    };
+    if only.is_empty() || only.contains("hero") {
+        for (id, yaw) in [("yaryna", 188.0f32), ("ustyna", 205.0), ("zlata", 172.0), ("rohneda", 160.0)] {
+            gs::start_as(id, "warrior");
+            let u = db::unit("hero");
+            let mut f = crate::art::figure("hero", 0);
+            vp.add_child(&f);
+            pose(&f, &u.idle, 0.2);
+            crate::trim::drape(&f, Some(0.75), Some(0.0));
+            f.set_rotation_degrees(v3(0.0, yaw, 0.0));
+            c.look_at_from_position(v3(-0.1, 0.8, 6.0), v3(-0.1, 1.08, 0.0));
+            rt::frames(9).await;
+            shot(&vp, id);
+            f.free();
+        }
+    }
+    if only.is_empty() || only.contains("boss") {
+        for id in ["ash_lord", "burnt_oath", "fog_lady", "frost_prince", "mire_lord", "first_captain", "king_door", "king_fire", "wyrm", "king_snow", "ghoul_king"] {
+            let u = db::unit(id);
+            let mut f = crate::art::figure(id, 0);
+            vp.add_child(&f);
+            let sk = crate::art::find::<Skeleton3D>(&f.clone().upcast()).filter(|s| s.find_bone("Head") >= 0 && s.find_bone("hand_r") >= 0);
+            pose(&f, if sk.is_some() { "Idle" } else { &u.idle }, 0.1);
+            f.set_rotation_degrees(v3(0.0, -12.0, 0.0));
+            rt::frames(2).await;
+            if let Some(s) = sk {
+                let h = f.get_scale().y;
+                let o = s.get_global_transform() * s.get_bone_global_pose(s.find_bone("Head")).origin;
+                c.look_at_from_position(o + v3(0.0, -0.5, 3.9) * h, o + v3(-0.12, -0.24, 0.0) * h);
+            } else {
+                let mut bx: Option<Aabb> = None;
+                for m in crate::art::meshes(&f) {
+                    let q = m.get_global_transform() * m.get_aabb();
+                    bx = Some(bx.map_or(q, |b| b.merge(q)));
+                }
+                let q = bx.unwrap_or_default();
+                let o = q.position + q.size * 0.5;
+                godot_print!("{id} {q:?}");
+                c.look_at_from_position(o + v3(0.0, -q.size.y * 0.3, q.size.y.max(q.size.x) * 3.1), o);
+            }
+            rt::frames(5).await;
+            shot(&vp, id);
+            f.free();
+        }
+    }
+    if only.is_empty() || only.contains("arms") {
+        for (n, m) in ["!Sword_Golden", "Sword_Bronze", "!Axe", "Shield_Wooden", "@spear"].iter().enumerate() {
+            let f = crate::art::weapon(m);
+            vp.add_child(&f);
+            c.look_at_from_position(v3(0.0, 0.4, 4.4), v3(0.0, 0.4, 0.0));
+            rt::frames(4).await;
+            shot(&vp, &format!("arm{n}"));
+            f.free();
+        }
+    }
+    vp.queue_free();
+    tree().quit();
 }
 
 /// Хода коня кадр за кадром: /tmp/gt_<хода><кадр>.png.

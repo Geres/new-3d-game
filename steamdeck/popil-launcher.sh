@@ -72,6 +72,26 @@ if [ "$HAVE_ZENITY" = "1" ]; then
 else
   update
 fi
+# нові обкладинки в бібліотеці Steam: список ігор лише читаємо, змінюємо тільки картинки
+covers() {
+python3 - "$DIR" <<'PY'
+import filecmp, glob, os, re, shutil, struct, sys
+d = sys.argv[1]; art = os.path.join(d, "art")
+def put(a, b):
+    if os.path.exists(a) and not (os.path.exists(b) and filecmp.cmp(a, b, False)):
+        os.makedirs(os.path.dirname(b), exist_ok=True); shutil.copyfile(a, b)
+put(os.path.join(art, "icon.png"), os.path.join(d, "icon.png"))
+for p in {os.path.realpath(p) for r in ("~/.local/share/Steam", "~/.steam/steam") for p in glob.glob(os.path.expanduser(r + "/userdata/*/config/shortcuts.vdf"))}:
+    b = open(p, "rb").read()
+    for e in re.split(rb"\x08\x08?\x00\d+\x00|^\x00shortcuts\x00\x00\d+\x00", b):
+        m = re.search(rb"\x02appid\x00(.{4})", e, re.S | re.I)
+        if not m or b"popil-launcher" not in e: continue
+        i = struct.unpack("<I", m.group(1))[0]
+        for src, suf in (("cover", "p"), ("wide", ""), ("hero", "_hero"), ("logo", "_logo")):
+            put(os.path.join(art, src + ".png"), os.path.join(os.path.dirname(p), "grid", "%d%s.png" % (i, suf)))
+PY
+}
+covers 2>/dev/null
 whole() { [ -x "$GAME" ] && [ -s "$DIR/libpopil.so" ] && [ -s "$DIR/PopilIPrysiaha.pck" ] && [ -s "$DIR/packs/interface.pck" ]; }
 # версія 1.7 і старші приходили одним файлом: без мережі граємо в неї
 [ -x "$GAME" ] && [ -s "$DIR/libpopil.so" ] && [ ! -s "$DIR/PopilIPrysiaha.pck" ] && [ "$(stat -c%s "$GAME")" -gt 120000000 ] && ONE=1

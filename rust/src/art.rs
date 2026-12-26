@@ -21,6 +21,8 @@ struct Cache {
     tints: HashMap<(InstanceId, u32, u32, bool), Gd<Material>>,
     ash: HashMap<InstanceId, Gd<Material>>,
     fog: HashMap<InstanceId, Gd<Material>>,
+    ice: HashMap<InstanceId, Gd<Material>>,
+    dead: HashMap<InstanceId, Gd<Material>>,
     overs: HashMap<bool, Gd<ShaderMaterial>>,
     parts: HashMap<String, Vec<(Gd<Mesh>, Transform3D)>>,
     mats: HashMap<String, Gd<Material>>,
@@ -165,12 +167,18 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
         meshes(&sk).iter_mut().for_each(crate::beast::weather);
     }
     effects(&root, d);
+    d.trim.iter().for_each(|t| crate::trim::put(&mut sk, t));
     root.set_scale(Vector3::ONE * d.size());
+    if let Some(k) = crate::grip::kind(d) {
+        root.set_meta("grip", &k.to_variant());
+        GRIP.with(|g| g.borrow_mut().insert(root.instance_id(), Look { body: d.body, right: d.right.clone(), left: d.left.clone(), ..Look::default() }));
+    }
     root
 }
+thread_local!(static GRIP: RefCell<HashMap<InstanceId, Look>> = RefCell::default());
 
 /// Одяг із шарів на одному скелеті.
-pub fn dressed(layers: &[Wear], hair: &[&str], hair_col: Color, right: Option<Held>) -> Gd<Node3D> {
+pub fn dressed(layers: &[Wear], hair: &[&str], hair_col: Color, right: Option<Held>, trim: &[String]) -> Gd<Node3D> {
     let d = Look { body: Some("Female_Ranger".into()), hair: hair.iter().map(|h| Id::new(h)).collect(), hair_col: Some(hair_col), right, ..Look::default() };
     let root = build_human(&d, false);
     let mut sk = root.get_node_as::<Skeleton3D>("Skeleton3D");
@@ -186,6 +194,7 @@ pub fn dressed(layers: &[Wear], hair: &[&str], hair_col: Color, right: Option<He
         src.free();
     }
     meshes(&sk).iter_mut().for_each(crate::beast::weather);
+    trim.iter().for_each(|t| crate::trim::put(&mut sk, t));
     root
 }
 
@@ -197,6 +206,9 @@ pub fn weapon(m: &str) -> Gd<Node3D> {
         "@staff" => staff(),
         "@scythe" => scythe(),
         "@halberd" => halberd(),
+        "@crossbow" => crossbow(),
+        "@torch" => torch(),
+        "@sling" => sling(),
         m if m.starts_with('!') => forged(&m[1..]),
         _ => prop(m),
     }
@@ -214,6 +226,21 @@ fn forged(m: &str) -> Gd<Node3D> {
     };
     let k = len / b.size.y.max(0.001);
     o.set_scale(Vector3::ONE * k);
+    // метал блищить, держак ні
+    for mut q in meshes(&o) {
+        for i in 0..q.get_mesh().unwrap().get_surface_count() {
+            if let Some(b) = q.get_active_material(i).and_then(|x| x.try_cast::<BaseMaterial3D>().ok()) {
+                let mut b: Gd<BaseMaterial3D> = b.duplicate_resource().cast();
+                let c = b.get_albedo();
+                let gold = c.r > c.b * 1.6 && c.r > 0.35 && m.contains("Golden");
+                if gold || c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b) < 0.12 && c.g > 0.12 {
+                    b.set_metallic(0.55);
+                    b.set_roughness(0.34);
+                }
+                q.set_surface_override_material(i, &b);
+            }
+        }
+    }
     let mut n = node3();
     if m.starts_with("Bow") {
         o.set_rotation(v3(0.0, -PI / 2.0, 0.0));
@@ -227,13 +254,25 @@ fn forged(m: &str) -> Gd<Node3D> {
 }
 fn halberd() -> Gd<Node3D> {
     let mut n = spear();
-    let steel = mat(rgb(0.72, 0.74, 0.78), 0.35, 0.8, 0.0);
-    let mut a = mi_at(&prism(v3(0.34, 0.3, 0.025), &steel), v3(0.0, 1.16, 0.17));
-    a.set_rotation(v3(-PI / 2.0, 0.0, PI / 2.0));
-    n.add_child(&a);
-    let mut h = mi_at(&prism(v3(0.1, 0.18, 0.025), &steel), v3(0.0, 1.16, -0.1));
-    h.set_rotation(v3(PI / 2.0, 0.0, PI / 2.0));
-    n.add_child(&h);
+    let mut st = SurfaceTool::new_gd();
+    st.begin(PrimitiveType::TRIANGLES);
+    st.set_smooth_group(u32::MAX);
+    // сокира спереду, гак позаду: плаский обрис із тонким краєм
+    for (o, c) in [(vec![(0.0, 0.8), (0.1, 0.84), (0.25, 0.7), (0.3, 0.86), (0.29, 1.02), (0.22, 1.16), (0.1, 1.0), (0.0, 1.04)], (0.08, 0.92)), (vec![(0.0, 0.86), (0.0, 0.98), (-0.09, 0.95), (-0.2, 0.82), (-0.09, 0.88)], (-0.04, 0.92))] {
+        for i in 0..o.len() {
+            let (a, b) = (o[i], o[(i + 1) % o.len()]);
+            for s in [1.0f32, -1.0] {
+                let (p, q, r) = (v3(0.013 * s, c.1, c.0), v3(0.002 * s, a.1, a.0), v3(0.002 * s, b.1, b.0));
+                let l = if s > 0.0 { [p, q, r] } else { [p, r, q] };
+                l.into_iter().for_each(|v| st.add_vertex(v));
+            }
+        }
+    }
+    st.generate_normals();
+    let mut m = steel();
+    m.set_cull_mode(CullMode::DISABLED);
+    st.set_material(&m);
+    n.add_child(&mi(&st.commit().unwrap()));
     n
 }
 /// Межі моделі в її власних координатах.
@@ -271,12 +310,36 @@ pub fn hold(sk: &mut Gd<Skeleton3D>, bone: &str, h: &Held) {
     o.set_scale(Vector3::ONE * h.scale);
 }
 
+/// Чіпляє вузол до кістки.
+pub fn hold_node(sk: &mut Gd<Skeleton3D>, bone: &str, n: &Gd<Node3D>) {
+    // одна прив'язка на кістку, скільки б оздоб на ній не було
+    let nm = format!("On_{bone}");
+    let mut b = match sk.get_node_or_null(&nm) {
+        Some(b) => b,
+        None => {
+            let mut b = BoneAttachment3D::new_alloc();
+            b.set_name(&nm);
+            sk.add_child(&b);
+            b.set_bone_name(bone);
+            b.upcast()
+        }
+    };
+    b.add_child(n);
+}
 fn effects(root: &Gd<Node3D>, d: &Look) {
     if d.ash {
         meshes(root).iter_mut().for_each(ashen);
     }
     if d.fog {
         meshes(root).iter_mut().for_each(foggy);
+    }
+    if d.body.is_some() && d.frost {
+        meshes(root).iter_mut().for_each(|m| swap_shader(m, "ice", |c| &mut c.ice));
+        return;
+    }
+    if d.body.is_some() && d.dark {
+        meshes(root).iter_mut().for_each(|m| swap_shader(m, "dead", |c| &mut c.dead));
+        return;
     }
     if d.frost || d.dark {
         meshes(root).iter_mut().for_each(|m| m.set_material_overlay(&over(d.frost)));
@@ -285,7 +348,7 @@ fn effects(root: &Gd<Node3D>, d: &Look) {
 
 pub fn tint(m: &mut Gd<MeshInstance3D>, c: Color, cloth: bool, metal: bool) {
     for i in 0..m.get_mesh().unwrap().get_surface_count() {
-        let Some(mt) = m.get_active_material(i) else { continue };
+        let Some(mt) = m.get_active_material(i).filter(|x| x.is_class("BaseMaterial3D")) else { continue };
         let nm = mt.get_name().to_string();
         if cloth && !["MI_Ranger", "MI_Peasant", "MI_Knight", "MI_Wizard", "MI_Noble"].contains(&nm.as_str()) {
             continue;
@@ -325,9 +388,19 @@ fn swap_shader(m: &mut Gd<MeshInstance3D>, name: &str, pickc: fn(&mut Cache) -> 
                     if let Ok(b) = mt.clone().try_cast::<BaseMaterial3D>() {
                         s.set_shader_parameter("tex", &b.get_texture(TextureParam::ALBEDO).to_variant());
                         s.set_shader_parameter("cut", &(b.get_transparency() != Transparency::DISABLED).to_variant());
-                        if name == "ash" {
-                            s.set_shader_parameter("base", &b.get_albedo().to_variant());
-                            s.set_shader_parameter("nrm", &b.get_texture(TextureParam::NORMAL).to_variant());
+                        let nm = b.get_name().to_string();
+                        s.set_shader_parameter("base", &b.get_albedo().to_variant());
+                        if let Some(t) = b.get_texture(TextureParam::NORMAL) {
+                            s.set_shader_parameter("nrm", &t.to_variant());
+                        }
+                        s.set_shader_parameter("eye", &(if nm.contains("Eyes") { 1.0 } else { 0.0 }).to_variant());
+                        if name == "dead" {
+                            let c = b.get_albedo();
+                            let cloth = ["MI_Ranger", "MI_Peasant", "MI_Knight", "MI_Wizard", "MI_Noble"].contains(&nm.as_str());
+                            s.set_shader_parameter("cloth", &cloth.to_variant());
+                            // барва тліну йде від одягу: болото зелене, упирі сірі
+                            s.set_shader_parameter("rot", &(if cloth { rgb(c.r * 0.72, c.g * 0.72, c.b * 0.72) } else { rgb(0.36, 0.42, 0.33) }).to_variant());
+                            s.set_shader_parameter("base", &Color::WHITE.to_variant());
                         }
                     }
                     s.upcast()
@@ -352,6 +425,7 @@ fn over(frost: bool) -> Gd<ShaderMaterial> {
             .entry(frost)
             .or_insert_with(|| {
                 let mut s = shader("frost");
+                s.set_shader_parameter("rough", &(if frost { 0.35 } else { 0.9 }).to_variant());
                 let c = if frost { rgba(0.42, 0.72, 0.95, 0.62) } else { rgba(0.03, 0.02, 0.05, 0.72) };
                 s.set_shader_parameter("col", &c.to_variant());
                 s.set_shader_parameter("rim", &(if frost { 1.0 } else { 0.0 }).to_variant());
@@ -469,8 +543,16 @@ pub fn play(n: &Gd<Node3D>, nm: &str, blend: f32, speed: f32) {
         let r: Gd<Node3D> = r.cast();
         play(&r, if nm == "Attack" { "RideHit" } else { "RideArms" }, 0.1, 1.0);
     }
+    crate::trim::drape(n, Some(if nm.contains("Sprint") { 1.0 } else if nm.contains("Jog") { 0.7 } else if nm.contains("Walk") { 0.25 } else if nm == "RideFast" { 0.8 } else { 0.0 }), Some(if nm.starts_with("Ride") { 1.0 } else { 0.0 }));
     let Some(mut ap) = player_of(n) else { return };
     let mut name = nm.to_owned();
+    if n.has_meta("grip")
+        && let Some(d) = GRIP.with(|g| g.borrow().get(&n.instance_id()).cloned())
+        && let Some(sk) = crate::grip::bones(n)
+        && let Some(x) = crate::grip::name(&n.get_meta("grip").to_string(), &sk, &d, nm)
+    {
+        name = x;
+    }
     if !ap.has_animation(&name) {
         // «~Death» шукає будь-яку схожу назву: у кожного набору моделей вона своя
         let loose = nm.strip_prefix('~');
@@ -618,7 +700,8 @@ fn bow() -> Gd<Node3D> {
     let pts: Vec<Vector3> = (0..13)
         .map(|i| {
             let t = lerp(-1.0, 1.0, i as f32 / 12.0);
-            v3(0.0, t * 0.62, 0.16 - 0.2 * t * t + 0.05 * t.abs().powi(6))
+            // руків'я лука точно в долоні, тятива позаду
+            v3(0.0, t * 0.66, -0.2 * t * t + 0.05 * t.abs().powi(6))
         })
         .collect();
     for i in 0..12 {
@@ -635,41 +718,201 @@ fn bow() -> Gd<Node3D> {
     st.generate_normals();
     st.set_material(&paint(rgb(0.42, 0.25, 0.12)));
     n.add_child(&mi(&st.commit().unwrap()));
-    cyl(&mut n, 0.004, 0.004, 1.24, 0.0, &paint(rgb(0.9, 0.88, 0.8))).set_position(v3(0.0, 0.0, 0.01));
+    cyl(&mut n, 0.004, 0.004, 1.31, 0.0, &paint(rgb(0.9, 0.88, 0.8))).set_position(v3(0.0, 0.0, -0.15));
+    cyl(&mut n, 0.026, 0.026, 0.13, 0.0, &paint(rgb(0.2, 0.11, 0.07)));
     n
 }
+/// Посох: вузлувате дерево, що тримає кристал.
 fn staff() -> Gd<Node3D> {
     let mut n = node3();
-    cyl(&mut n, 0.02, 0.026, 1.7, 0.1, &paint(rgb(0.28, 0.18, 0.12)));
-    n.add_child(&mi_at(&ball(0.075, &mat(rgb(0.35, 0.8, 1.0), 0.2, 0.0, 2.5)), v3(0.0, 1.02, 0.0)));
+    let wood = paint(rgb(0.26, 0.17, 0.11));
+    cyl(&mut n, 0.017, 0.026, 1.72, -0.2, &wood);
+    for y in [-0.12, 0.12, 0.42] {
+        cyl(&mut n, 0.026, 0.024, 0.05, y, &paint(rgb(0.4, 0.26, 0.13)));
+    }
+    let gem = mat(rgb(0.25, 0.62, 0.85), 0.12, 0.1, 0.55);
+    let mut g = mi_at(&ball(0.05, &gem), v3(0.0, 0.8, 0.0));
+    g.set_scale(v3(0.8, 1.5, 0.8));
+    n.add_child(&g);
+    for k in 0..4 {
+        // гілочки обіймають кристал
+        let a = TAU * k as f32 / 4.0;
+        for (y, r, h, lean) in [(0.7, 0.036, 0.15, 0.36), (0.84, 0.058, 0.13, -0.3)] {
+            let mut c = CylinderMesh::new_gd();
+            c.set_top_radius(0.008);
+            c.set_bottom_radius(0.012);
+            c.set_height(h);
+            c.set_radial_segments(8);
+            c.set_material(&wood);
+            let mut m = mi_at(&c, v3(a.cos() * r, y, a.sin() * r));
+            m.set_basis(Basis::from_axis_angle(v3(a.sin(), 0.0, -a.cos()), lean));
+            n.add_child(&m);
+        }
+    }
+    cyl(&mut n, 0.028, 0.02, 0.07, -1.06, &mat(rgb(0.4, 0.38, 0.36), 0.45, 0.8, 0.0));
     n
 }
+fn steel() -> Gd<StandardMaterial3D> {
+    mat(rgb(0.66, 0.68, 0.72), 0.36, 0.55, 0.0)
+}
+/// Спис: древко, обмотка, листоподібне вістря з ребром.
 fn spear() -> Gd<Node3D> {
     let mut n = node3();
-    cyl(&mut n, 0.018, 0.018, 2.0, 0.3, &paint(rgb(0.35, 0.22, 0.12)));
-    cyl(&mut n, 0.045, 0.0, 0.28, 1.44, &mat(rgb(0.7, 0.72, 0.75), 0.35, 0.8, 0.0));
-    cyl(&mut n, 0.03, 0.03, 0.08, 1.28, &mat(rgb(0.45, 0.3, 0.12), 0.5, 0.6, 0.0));
+    cyl(&mut n, 0.016, 0.019, 2.05, -0.02, &paint(rgb(0.35, 0.22, 0.12)));
+    for (y, h) in [(0.0, 0.24), (0.86, 0.12)] {
+        cyl(&mut n, 0.021, 0.021, h, y, &paint(rgb(0.2, 0.12, 0.08)));
+    }
+    cyl(&mut n, 0.017, 0.026, 0.16, 1.06, &steel());
+    n.add_child(&mi(&blade(&[(1.1, 0.012), (1.2, 0.05), (1.32, 0.036), (1.46, 0.0)], 0.013, &steel())));
+    cyl(&mut n, 0.022, 0.012, 0.09, -1.08, &steel());
     n
 }
-fn scythe() -> Gd<Node3D> {
-    let mut n = node3();
-    cyl(&mut n, 0.018, 0.022, 1.75, 0.25, &paint(rgb(0.42, 0.3, 0.18)));
+/// Двосічне лезо: висоти й пів ширини; `t` — пів товщини посередині.
+fn blade(p: &[(f32, f32)], t: f32, m: &Gd<StandardMaterial3D>) -> Gd<ArrayMesh> {
     let mut st = SurfaceTool::new_gd();
     st.begin(PrimitiveType::TRIANGLES);
-    let edge = |i: i32| {
-        let t = i as f32 / 8.0;
-        let p = v3(0.0, 1.1 - 0.22 * t * t, 0.72 * t);
-        [p, p - v3(0.0, 0.085 * (1.0 - t * 0.9), 0.0)]
-    };
-    for i in 1..9 {
-        let (l, c) = (edge(i - 1), edge(i));
-        for v in [l[0], c[0], l[1], c[0], c[1], l[1], l[0], l[1], c[0], c[0], l[1], c[1]] {
-            st.add_vertex(v);
+    st.set_smooth_group(u32::MAX);
+    let last = p.len() as f32 - 1.0;
+    for i in 1..p.len() {
+        let (a, b) = (p[i - 1], p[i]);
+        let th = |k: f32| t * (1.0 - k / last * 0.8);
+        let (ta, tb) = (th(i as f32 - 1.0), th(i as f32));
+        for (sx, sz) in [(1.0f32, 1.0f32), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+            let q = [v3(0.0, a.0, ta * sz), v3(a.1 * sx, a.0, 0.0), v3(b.1 * sx, b.0, 0.0), v3(0.0, b.0, tb * sz)];
+            let order = if sx * sz > 0.0 { [0, 2, 1, 0, 3, 2] } else { [0, 1, 2, 0, 2, 3] };
+            for k in order {
+                st.add_vertex(q[k]);
+            }
         }
     }
     st.generate_normals();
-    st.set_material(&mat(rgb(0.7, 0.72, 0.74), 0.35, 0.8, 0.0));
+    st.set_material(m);
+    st.commit().unwrap()
+}
+/// Коса: довге древко з ручкою та серп, що дивиться вперед.
+fn scythe() -> Gd<Node3D> {
+    let mut n = node3();
+    cyl(&mut n, 0.018, 0.023, 1.85, -0.12, &paint(rgb(0.42, 0.3, 0.18)));
+    let mut h = mi_at(&{
+        let mut c = CylinderMesh::new_gd();
+        c.set_top_radius(0.014);
+        c.set_bottom_radius(0.014);
+        c.set_height(0.16);
+        c.set_material(&paint(rgb(0.3, 0.2, 0.12)));
+        c
+    }, v3(0.0, -0.36, 0.08));
+    h.set_rotation(v3(PI / 2.0, 0.0, 0.0));
+    n.add_child(&h);
+    cyl(&mut n, 0.027, 0.027, 0.1, 0.76, &steel());
+    let mut st = SurfaceTool::new_gd();
+    st.begin(PrimitiveType::TRIANGLES);
+    st.set_smooth_group(u32::MAX);
+    let edge = |i: i32| {
+        let t = i as f32 / 18.0;
+        let p = v3(0.0, 0.8 + 0.1 * (t * PI * 0.8).sin() - 0.3 * t * t, 0.8 * t);
+        // обух товстий, лезо тонке
+        [p + v3(0.007, 0.0, 0.0), p - v3(0.007, 0.0, 0.0), p - v3(0.0, 0.1 * (1.0 - t).powf(0.6), 0.0)]
+    };
+    for i in 1..19 {
+        let (l, c) = (edge(i - 1), edge(i));
+        for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+            for v in [l[a], l[b], c[a], c[a], l[b], c[b]] {
+                st.add_vertex(v);
+            }
+        }
+    }
+    st.generate_normals();
+    let mut m = steel();
+    m.set_cull_mode(CullMode::DISABLED);
+    st.set_material(&m);
     n.add_child(&mi(&st.commit().unwrap()));
+    n
+}
+/// Самостріл: ложе вздовж осі зброї, сталеві плечі впоперек.
+fn crossbow() -> Gd<Node3D> {
+    let mut n = node3();
+    let wood = paint(rgb(0.33, 0.2, 0.11));
+    let bx = |s: Vector3, p: Vector3, m: &Gd<StandardMaterial3D>| {
+        let mut b = BoxMesh::new_gd();
+        b.set_size(s);
+        b.set_material(m);
+        mi_at(&b, p)
+    };
+    n.add_child(&bx(v3(0.045, 0.86, 0.05), v3(0.0, 0.16, 0.05), &wood));
+    n.add_child(&bx(v3(0.05, 0.2, 0.1), v3(0.0, -0.3, 0.03), &wood));
+    n.add_child(&bx(v3(0.03, 0.05, 0.12), v3(0.0, 0.0, -0.01), &wood));
+    n.add_child(&bx(v3(0.052, 0.12, 0.012), v3(0.0, 0.1, 0.078), &steel()));
+    // плечі дугою назад
+    let arc = |t: f32| v3(0.36 * t, 0.52 - 0.15 * t * t, 0.055);
+    for i in 0..12 {
+        let (a, b) = (arc(i as f32 / 6.0 - 1.0), arc((i + 1) as f32 / 6.0 - 1.0));
+        n.add_child(&rod(a, b, 0.016 - 0.006 * ((i as f32 - 5.5) / 6.0).abs(), &steel()));
+    }
+    let nock = v3(0.0, 0.2, 0.085);
+    let cord = paint(rgb(0.88, 0.85, 0.76));
+    n.add_child(&rod(arc(-1.0), nock, 0.004, &cord));
+    n.add_child(&rod(nock, arc(1.0), 0.004, &cord));
+    n.add_child(&rod(nock, v3(0.0, 0.62, 0.085), 0.007, &paint(rgb(0.5, 0.36, 0.2))));
+    // стремено
+    for (a, b) in [(v3(-0.05, 0.6, 0.05), v3(-0.05, 0.68, 0.05)), (v3(0.05, 0.6, 0.05), v3(0.05, 0.68, 0.05)), (v3(-0.05, 0.68, 0.05), v3(0.05, 0.68, 0.05))] {
+        n.add_child(&rod(a, b, 0.007, &steel()));
+    }
+    n
+}
+/// Паличка між двома точками.
+pub fn rod(a: Vector3, b: Vector3, r: f32, m: &Gd<StandardMaterial3D>) -> Gd<MeshInstance3D> {
+    let mut c = CylinderMesh::new_gd();
+    c.set_top_radius(r);
+    c.set_bottom_radius(r);
+    c.set_height((b - a).length());
+    c.set_radial_segments(10);
+    c.set_rings(1);
+    c.set_material(m);
+    let mut o = mi_at(&c, (a + b) * 0.5);
+    let d = (b - a).normalized_or_zero();
+    let ax = Vector3::UP.cross(d);
+    if ax.length() > 1e-4 {
+        o.set_basis(Basis::from_axis_angle(ax.normalized_or_zero(), Vector3::UP.dot(d).clamp(-1.0, 1.0).acos()));
+    }
+    o
+}
+/// Смолоскип: руків'я, залізний кошик і живе полум'я.
+fn torch() -> Gd<Node3D> {
+    let mut n = node3();
+    cyl(&mut n, 0.022, 0.017, 0.62, 0.12, &paint(rgb(0.3, 0.19, 0.11)));
+    cyl(&mut n, 0.028, 0.026, 0.16, 0.0, &paint(rgb(0.16, 0.1, 0.07)));
+    let iron = mat(rgb(0.2, 0.19, 0.19), 0.5, 0.8, 0.0);
+    for k in 0..6 {
+        let a = TAU * k as f32 / 6.0;
+        n.add_child(&rod(v3(a.cos() * 0.024, 0.38, a.sin() * 0.024), v3(a.cos() * 0.06, 0.54, a.sin() * 0.06), 0.006, &iron));
+    }
+    cyl(&mut n, 0.05, 0.035, 0.12, 0.47, &mat(rgb(0.12, 0.05, 0.02), 0.9, 0.0, 0.0));
+    for (s, h, c) in [(0.075, 0.34, rgb(1.0, 0.32, 0.05)), (0.05, 0.25, rgb(1.0, 0.62, 0.15)), (0.027, 0.15, rgb(1.0, 0.92, 0.6))] {
+        let mut m = shader("flame");
+        m.set_shader_parameter("col", &c.to_variant());
+        let mut b = SphereMesh::new_gd();
+        b.set_radius(s);
+        b.set_height(h);
+        b.set_radial_segments(20);
+        b.set_rings(14);
+        b.set_material(&m);
+        let mut o = mi_at(&b, v3(0.0, 0.5 + h * 0.42, 0.0));
+        no_shadow(&mut o);
+        n.add_child(&o);
+    }
+    n
+}
+/// Праща: дві мотузки й шкіряна чашечка з каменем, звисає з кулака.
+fn sling() -> Gd<Node3D> {
+    let mut n = node3();
+    let cord = paint(rgb(0.6, 0.5, 0.34));
+    for s in [-1.0f32, 1.0] {
+        n.add_child(&rod(v3(0.012 * s, 0.0, 0.0), v3(0.035 * s, 0.4, 0.0), 0.005, &cord));
+    }
+    let mut p = mi_at(&ball(0.048, &paint(rgb(0.33, 0.2, 0.11))), v3(0.0, 0.42, 0.0));
+    p.set_scale(v3(1.0, 0.7, 0.55));
+    n.add_child(&p);
+    n.add_child(&mi_at(&ball(0.03, &mat(rgb(0.45, 0.44, 0.42), 0.9, 0.0, 0.0)), v3(0.0, 0.42, 0.018)));
     n
 }
 pub fn hay() -> Gd<Node3D> {

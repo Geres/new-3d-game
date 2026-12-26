@@ -88,6 +88,8 @@ pub struct State {
     pub hpoints: i32,
     /// Очки дерева класу.
     pub kpoints: i32,
+    /// Очки вже видано втричі, як заведено з 2.1.
+    pub triple: bool,
     /// Руни на речах.
     pub runes: Map<Vec<Id>>,
     pub stage: i32,
@@ -176,8 +178,9 @@ impl Default for State {
             bog: 0,
             felled: Map::new(),
             seen: vec![],
-            hpoints: 1,
-            kpoints: 1,
+            hpoints: 3,
+            kpoints: 3,
+            triple: true,
             runes: Map::new(),
             stage: 0,
             won: vec![],
@@ -186,7 +189,7 @@ impl Default for State {
             pos: [2.0, 84.0],
             yaw: 0.0,
             horse: [6.0, 86.0],
-            points: 2,
+            points: 6,
             time: 0.0,
             found: vec![],
             stones: vec![],
@@ -439,6 +442,7 @@ pub fn load_text(t: &str) -> bool {
     let known: Vec<String> = v.get("talents").and_then(|t| t.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
     let old16 = v.get("tally").is_none();
     let old18 = v.get("kpoints").is_none();
+    let old20 = v.get("triple").is_none();
     let (old10, old12) = (v.get("talents").is_none() && old14, v.get("snow").is_none());
     let s: State = match serde_json::from_value(v) {
         Ok(s) => s,
@@ -502,6 +506,15 @@ pub fn load_text(t: &str) -> bool {
     if old14 {
         migrate_1_4(&known);
     }
+    if old20 && !old14 {
+        // з 2.1 очок утричі більше: видаємо різницю за всі пройдені рівні
+        let mut s = gm();
+        let l = s.level - 1;
+        s.points += 4 + l * (ARMY_POINTS - 3);
+        s.hpoints += 2 + l * (HERO_POINTS - 2);
+        s.kpoints += s.level * (CLASS_POINTS - 1);
+        s.triple = true;
+    }
     if !db().m.heroes.contains_key(&*g().hero) || !db().m.classes.contains_key(&*g().class) {
         let mut s = gm();
         (s.hero, s.class) = ("yaryna".into(), "general".into());
@@ -533,8 +546,10 @@ fn migrate_1_4(known: &[String]) {
     }
     // показники самої Ярини тепер дає її картка героїні
     s.lead -= 8;
-    s.points = 2 + (s.level - 1) * ARMY_POINTS;
-    s.hpoints = 1 + (s.level - 1) * HERO_POINTS;
+    s.points = 6 + (s.level - 1) * ARMY_POINTS;
+    s.hpoints = 3 + (s.level - 1) * HERO_POINTS;
+    s.kpoints = s.level * CLASS_POINTS;
+    s.triple = true;
     if let Some(l) = shops.get("bog") {
         let l = l.iter().copied().filter(|i| !s.items.contains(i)).collect();
         s.shops.entry("bog".into()).or_insert(l);
@@ -576,8 +591,9 @@ pub fn set_count(set: &str) -> i32 {
 /// Що дає кожне рішення на шляху: шлях, показник, прибавка.
 pub const PATHS: [(&str, &str, i32); 4] = [("order", "lead", 4), ("power", "atk", 1), ("anarchy", "spoils", 8), ("mastery", "mana_max", 3)];
 /// Очки за рівень: військові та героїні.
-pub const ARMY_POINTS: i32 = 3;
-pub const HERO_POINTS: i32 = 2;
+pub const ARMY_POINTS: i32 = 9;
+pub const HERO_POINTS: i32 = 6;
+pub const CLASS_POINTS: i32 = 3;
 /// Найвищий рівень речі; кузня застави піднімає його.
 pub fn item_max() -> i32 {
     5 + keep("smith")
@@ -1161,7 +1177,7 @@ pub fn add_xp(n: i32) {
         s.lead += 12;
         s.points += ARMY_POINTS;
         s.hpoints += HERO_POINTS;
-        s.kpoints += 1;
+        s.kpoints += CLASS_POINTS;
     }
     sync();
     changed();

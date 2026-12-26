@@ -9,6 +9,8 @@
 
 Код гри лежить у `rust/src/`, таблиці загонів, боїв, речей і земель у `rust/data/`, сцена, моделі й шейдери у `game/`. Збирає гру GitHub Actions.
 
+Заставки й обкладинки малює `art/poster.py`; заготовки для нього знімає сама гра (`--check=poster`).
+
 Зібрати вручну: `cargo build --release` у `rust/`, покласти `popil.dll` або `libpopil.so` у `game/bin/`, відкрити `game/` у Godot 4.7.
 
  Джерела моделей, звуків і шрифтів: [CREDITS.md](CREDITS.md).

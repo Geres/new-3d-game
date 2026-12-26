@@ -364,3 +364,38 @@ pub fn focus<T: Inherits<Node> + GodotClass>(n: &Gd<T>) -> bool {
     }
     n.get_children().iter_shared().any(|c| focus(&c))
 }
+
+/// Смуга досвіду: рівень, скільки набрано й скільки треба до наступного.
+pub fn xp_bar(w: f32) -> Gd<HBoxContainer> {
+    use crate::g;
+    let (l, x, need) = (g::g().level, g::g().xp, g::xp_need());
+    let mut r = hb(10);
+    pass(&r);
+    let mut c = gap(54.0, 54.0);
+    let mut me = c.clone();
+    let k = (x as f32 / need as f32).clamp(0.0, 1.0);
+    now_on(&c, "draw", move || {
+        let o = v2(27.0, 27.0);
+        me.draw_circle(o, 25.0, rgba(0.06, 0.05, 0.05, 0.85));
+        me.draw_arc_ex(o, 23.0, 0.0, TAU, 48, rgb(0.35, 0.28, 0.2)).width(4.0).antialiased(true).done();
+        me.draw_arc_ex(o, 23.0, -TAU * 0.25, TAU * (k - 0.25), 48, GOLD).width(4.0).antialiased(true).done();
+    });
+    let mut n = strong(&l.to_string(), 26, TEXT);
+    n.set_horizontal_alignment(HorizontalAlignment::CENTER);
+    n.set_vertical_alignment(VerticalAlignment::CENTER);
+    c.add_child(&n);
+    n.set_anchors_and_offsets_preset(LayoutPreset::FULL_RECT);
+    r.add_child(&c);
+    let mut v = vb(3);
+    v.set_v_size_flags(SizeFlags::SHRINK_CENTER);
+    pass(&v);
+    let mut t = strong(&format!("Рівень {l}     Досвід {x} / {need}"), 19, TEXT);
+    outline(&mut t, 6);
+    v.add_child(&t);
+    v.add_child(&bar(x as f32, need as f32, rgb(0.86, 0.6, 0.2), w - 64.0, 13.0));
+    let mut d = label(&format!("До рівня {}: ще {}", l + 1, need - x), 16, DIM);
+    outline(&mut d, 5);
+    v.add_child(&d);
+    r.add_child(&v);
+    r
+}
