@@ -467,7 +467,7 @@ pub fn play(n: &Gd<Node3D>, nm: &str, blend: f32, speed: f32) {
         && let Some(r) = n.find_child_ex("Rider").owned(false).done()
     {
         let r: Gd<Node3D> = r.cast();
-        play(&r, if ["Canter", "Attack"].contains(&nm) { "RideHit" } else { "RideArms" }, 0.1, 1.0);
+        play(&r, if nm == "Attack" { "RideHit" } else { "RideArms" }, 0.1, 1.0);
     }
     let Some(mut ap) = player_of(n) else { return };
     let mut name = nm.to_owned();
@@ -484,6 +484,21 @@ pub fn play(n: &Gd<Node3D>, nm: &str, blend: f32, speed: f32) {
         ap.set_autoplay(&name);
     }
     ap.play_ex().name(&name).custom_blend(blend as f64).custom_speed(speed).done();
+}
+/// Швидкість усіх рухів моделі.
+pub fn rate(n: &Gd<Node3D>, k: f32) {
+    if let Some(mut ap) = player_of(n) {
+        ap.set_speed_scale(k);
+    }
+}
+/// Зміна ходи: нова починається з тієї самої частини кроку, де була стара.
+pub fn shift(n: &Gd<Node3D>, nm: &str, blend: f32, speed: f32) {
+    let at = player_of(n).filter(|a| a.is_playing()).map(|a| a.get_current_animation_position() / a.get_current_animation_length().max(0.01));
+    play(n, nm, blend, speed);
+    if let (Some(k), Some(mut a)) = (at, player_of(n)) {
+        let l = a.get_current_animation_length();
+        a.seek(k * l);
+    }
 }
 /// Зсуває рух у випадкове місце, щоб воїни не ворушилися однаково.
 pub fn shuffle(n: &Gd<Node3D>, sec: f32) {

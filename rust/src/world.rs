@@ -634,7 +634,7 @@ impl World {
         self.sun.set_param(Param::SHADOW_MAX_DISTANCE, [40.0, 70.0, 100.0][q]);
         let mut v = root();
         v.set_msaa_3d([viewport::Msaa::DISABLED, viewport::Msaa::MSAA_2X, viewport::Msaa::MSAA_4X][q]);
-        v.set_scaling_3d_scale([0.8, 1.0, 1.0][q]);
+        v.set_scaling_3d_scale(sharpness());
         for n in self.grass.get_children().iter_shared() {
             n.cast::<GeometryInstance3D>().set_visibility_range_end([30.0, 46.0, 70.0][q]);
         }
@@ -1381,6 +1381,10 @@ pub fn ramp(p: &[(f32, Color)]) -> Gd<GradientTexture1D> {
     let mut t = GradientTexture1D::new_gd();
     t.set_gradient(&art::gradient(p));
     t
+}
+/// Найбільша чіткість світу для вибраної графіки.
+pub fn sharpness() -> f32 {
+    if g::cfg().quality <= 0 { 0.8 } else { 1.0 }
 }
 pub fn particles(pm: &Gd<ParticleProcessMaterial>, m: &Gd<StandardMaterial3D>, size: Vector2, n: i32, life: f32, fps: i32) -> Gd<GpuParticles3D> {
     let mut q = QuadMesh::new_gd();

@@ -2087,8 +2087,8 @@ pub async fn settings() {
             0 => names[cfg().quality.clamp(0, 2) as usize].into(),
             1 => yes(cfg().full).into(),
             2 => match cfg().fps {
-                0 => format!("Як в екрана ({} Гц)", game::hertz()),
-                n => format!("{n} Гц"),
+                0 => format!("Як екран: {}, зараз {}", game::hertz(), game::real_fps()),
+                n => format!("{n}, зараз {}", game::real_fps()),
             },
             3 => yes(cfg().invert).into(),
             4 => yes(cfg().tips).into(),
@@ -2134,8 +2134,21 @@ pub async fn settings() {
         });
         *me.borrow_mut() = Some(b.clone());
         gr.add_child(&b);
+        if k == 2 {
+            // справжня кількість кадрів оновлюється на очах
+            let mut b = b.clone();
+            crate::rt::spawn(async move {
+                loop {
+                    crate::rt::sleep(0.5).await;
+                    if !b.is_instance_valid() {
+                        return;
+                    }
+                    b.set_text(&read(k));
+                }
+            });
+        }
     }
-    let mut n = wrap("Для 40 Гц на Steam Deck постав 40 і в меню «…» на самій консолі: так рух буде рівний, а батареї вистачить довше.", 650.0, 18, DIM);
+    let mut n = wrap("Поруч із частотою видно, скільки кадрів виходить зараз. На Steam Deck межа в меню «…» самої консолі головніша: якщо там стоїть 30, гра не дасть 60.", 650.0, 18, DIM);
     center(&mut n);
     v.add_child(&n);
     let c = ch.clone();

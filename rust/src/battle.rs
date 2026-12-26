@@ -2543,6 +2543,7 @@ async fn walk(s: usize, p: Vec<i32>) {
         let u = x.stacks[s].u;
         x.anim(s, &u.walk, 1.0);
         match u.walk.s() {
+            "Canter" => 6.6,
             _ if u.beast => 5.4,
             w if w.contains("Zombie") => 2.0,
             "Walk" => 2.4,

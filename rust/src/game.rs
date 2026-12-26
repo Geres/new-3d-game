@@ -18,6 +18,8 @@ use std::cell::{Cell, RefCell};
 use std::future::Future;
 
 thread_local! {
+    static PACE: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+    static REAL: Cell<i32> = const { Cell::new(0) };
     static HOST: RefCell<Option<Gd<Node3D>>> = const { RefCell::new(None) };
     static UI: RefCell<Option<Gd<Control>>> = const { RefCell::new(None) };
     static HUD: RefCell<Option<Hud>> = const { RefCell::new(None) };
@@ -62,11 +64,57 @@ pub fn hertz() -> i32 {
         _ => 60,
     }
 }
-/// Межа кадрів. Якщо екран і так працює на цій частоті, рівний крок тримає сам екран.
+/// Бажана частота кадрів: вибрана в налаштуваннях або частота екрана.
+fn aim() -> i32 {
+    match g::cfg().fps {
+        0 => hertz(),
+        n => n,
+    }
+}
+/// Межа кадрів. Коли вона збігається з частотою екрана, лишаємо один кадр запасу: рівний крок тримає сам екран.
 pub fn apply_fps() {
-    let want = g::cfg().fps;
-    let same = want == 0 || (hertz() - want).abs() <= 1;
-    Engine::singleton().set_max_fps(if same { 0 } else { want });
+    let want = aim();
+    Engine::singleton().set_max_fps(if (hertz() - want).abs() <= 1 { want + 1 } else { want });
+    PACE.set((Time::singleton().get_ticks_msec(), Engine::singleton().get_process_frames()));
+}
+/// Скільки кадрів за секунду справді виходить.
+pub fn real_fps() -> i32 {
+    REAL.get()
+}
+/// Раз на секунду рахує кадри. Якщо відеоядро не встигає за вибраною частотою, трохи зменшує чіткість світу, а коли має запас, повертає.
+fn pace() {
+    let (t, n) = PACE.get();
+    let (now, frames) = (Time::singleton().get_ticks_msec(), Engine::singleton().get_process_frames());
+    if now < t + 1000 {
+        return;
+    }
+    REAL.set(((frames - n) as f64 * 1000.0 / (now - t) as f64).round() as i32);
+    PACE.set((now, frames));
+    if auto().is_some() || !player::ready() {
+        return;
+    }
+    let mut v = root();
+    let mut r = RenderingServer::singleton();
+    let id = v.get_viewport_rid();
+    r.viewport_set_measure_render_time(id, true);
+    let busy = r.viewport_get_measured_render_time_gpu(id) as f32 * aim() as f32 / 1000.0;
+    let best = world::sharpness();
+    let have = v.get_scaling_3d_scale();
+    let next = next_scale(have, best, busy);
+    if next != have {
+        v.set_scaling_3d_mode(if next < 0.99 { viewport::Scaling3DMode::FSR } else { viewport::Scaling3DMode::BILINEAR });
+        v.set_scaling_3d_scale(next);
+    }
+}
+/// `busy`: яку частку відведеного на кадр часу займає малювання.
+pub fn next_scale(have: f32, best: f32, busy: f32) -> f32 {
+    match busy {
+        b if b <= 0.0 => have,
+        b if b > 0.92 => (have - 0.1).max(0.55).min(best),
+        // після збільшення картинки малювання зросте разом із площею: повертаємо, лише якщо точно вистачить
+        b if have < best && b * ((have + 0.1) / have).powi(2) < 0.8 => (have + 0.1).min(best),
+        _ => have,
+    }
 }
 
 /// Єдиний вузол сцени: передає грі кадри та натискання.
@@ -123,6 +171,7 @@ impl INode3D for PopilMain {
     }
     fn process(&mut self, dt: f64) {
         rt::tick(dt);
+        pace();
         if rt::failed() && auto().is_some() {
             godot_error!("перевірку зупинила помилка");
             tree().quit_ex().exit_code(1).done();

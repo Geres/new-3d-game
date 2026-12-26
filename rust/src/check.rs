@@ -142,6 +142,9 @@ pub async fn run() {
     if has("horse") {
         horse().await;
     }
+    if has("gait") {
+        gait().await;
+    }
     if has("field") {
         shots("bridge", &[("raiders", 6), ("treants", 2), ("shrooms", 2), ("yetis", 2), ("werewolves", 6), ("chimeras", 2), ("cavalry", 6), ("wolves", 6), ("stone_giants", 2)], "fld").await;
     }
@@ -1630,10 +1633,16 @@ async fn deeds() {
     }
     window(annals::guide(), "an_guide").await;
     window(screens::settings(), "an_set").await;
-    for (f, want) in [(30, 30), (40, 40), (0, 0)] {
+    assert!(game::next_scale(1.0, 1.0, 1.2) < 1.0 && game::next_scale(0.7, 1.0, 0.4) > 0.7 && game::next_scale(0.8, 1.0, 0.75) == 0.8 && game::next_scale(1.0, 1.0, 0.0) == 1.0);
+    for (f, want) in [(30, 30), (40, 40), (60, 61), (0, 61)] {
         gs::cfg_mut().fps = f;
         game::apply_fps();
         assert_eq!(Engine::singleton().get_max_fps(), want);
+        let (t, n) = (Time::singleton().get_ticks_msec(), Engine::singleton().get_process_frames());
+        rt::sleep(3.0).await;
+        let real = (Engine::singleton().get_process_frames() - n) as f64 * 1000.0 / (Time::singleton().get_ticks_msec() - t) as f64;
+        godot_print!("fps {f}: {real:.1}");
+        assert!(real < want as f64 + 4.0);
     }
     // знахарки лікують через усе поле й стріляють
     army(&[("healers", 6), ("swords", 5)]);
@@ -1777,6 +1786,42 @@ async fn horse() {
             }
         }
         f.free();
+    }
+    vp.queue_free();
+}
+
+/// Хода коня кадр за кадром: /tmp/gt_<хода><кадр>.png.
+async fn gait() {
+    let mut vp = SubViewport::new_alloc();
+    vp.set_size(Vector2i::new(480, 400));
+    vp.set_use_own_world_3d(true);
+    vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
+    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    game::host().add_child(&vp);
+    let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
+    e.set_bg_color(rgb(0.3, 0.33, 0.36));
+    let mut c = Camera3D::new_alloc();
+    c.set_fov(26.0);
+    vp.add_child(&c);
+    c.look_at_from_position(v3(0.0, 1.4, 7.6), v3(0.0, 1.3, 0.0));
+    let mut h = crate::hero::make_horse();
+    vp.add_child(&h);
+    let mut r = crate::hero::make_hero();
+    crate::hero::mount(&h, &mut r, "Ride");
+    h.set_rotation_degrees(v3(0.0, 78.0, 0.0));
+    for (n, k) in ["Walk", "Trot", "Canter", "Gallop", "Attack"].into_iter().enumerate() {
+        crate::art::play(&h, k, 0.0, 1.0);
+        let mut ap = crate::art::player_of(&h).unwrap();
+        let l = ap.get_current_animation_length();
+        ap.set_speed_scale(0.0);
+        for f in 0..8 {
+            ap.seek_ex(l * f as f64 / 8.0).update(true).done();
+            rt::frames(3).await;
+            if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
+                i.save_png(&format!("/tmp/gt_{n}{f}.png"));
+            }
+        }
+        ap.set_speed_scale(1.0);
     }
     vp.queue_free();
 }

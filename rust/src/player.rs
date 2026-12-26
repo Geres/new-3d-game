@@ -156,7 +156,8 @@ impl Player {
     }
     fn hplay(&mut self, n: &'static str, sp: f32) {
         if self.hanim != n {
-            art::play(&self.horse, n, 0.25, sp);
+            art::rate(&self.horse, 1.0);
+            art::shift(&self.horse, n, 0.25, sp);
             self.hanim = n;
         }
     }
@@ -255,10 +256,23 @@ impl Player {
             self.horse.set_rotation(r);
             self.play(if s > 9.0 { "RideFast" } else { "Ride" }, 1.0);
             match s {
-                s if s > 9.0 => self.hplay("Gallop", 1.0),
-                s if s > 5.2 => self.hplay("Canter", 1.0),
-                s if s > 0.5 => self.hplay("Trot", 0.8),
-                _ => self.hplay("Idle", 1.0),
+                s if s < 0.35 => self.hplay("Idle", 1.0),
+                s => {
+                    // зміна ходи з запасом, щоб кінь не смикався між двома
+                    let k = |a: &'static str, up: f32| if self.hanim == a { up - 0.5 } else { up };
+                    let (n, v) = if s > k("Gallop", 9.6) {
+                        ("Gallop", 12.4)
+                    } else if s > k("Canter", 5.2).min(k("Gallop", 5.7)) {
+                        ("Canter", 6.6)
+                    } else if s > k("Trot", 2.5).min(k("Canter", 3.0)) {
+                        ("Trot", 3.7)
+                    } else {
+                        ("Walk", 1.75)
+                    };
+                    self.hplay(n, 1.0);
+                    // ноги встигають рівно за землею: копита не ковзають
+                    art::rate(&self.horse, (s / v).clamp(0.45, 1.5));
+                }
             }
         } else {
             match s {
