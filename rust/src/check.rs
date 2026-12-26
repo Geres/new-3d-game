@@ -71,8 +71,8 @@ pub async fn run() {
             return;
         }
     }
-    if has("catlook") {
-        catlook().await;
+    if has("studio") {
+        studio().await;
         tree().quit();
         return;
     }
@@ -2256,36 +2256,85 @@ async fn loot() {
     }
     godot_print!("LOOT: гаразд");
 }
-/// Кіт у студії: рухи з чотирьох боків, поруч вовченя для порівняння.
-async fn catlook() {
-    let mut vp = SubViewport::new_alloc();
-    vp.set_size(Vector2i::new(1280, 800));
-    vp.set_use_own_world_3d(true);
-    vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
-    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
-    game::host().add_child(&vp);
-    let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
-    e.set_bg_color(rgb(0.42, 0.45, 0.42));
-    let mut c = Camera3D::new_alloc();
-    c.set_fov(24.0);
-    vp.add_child(&c);
-    for k in 0..12 {
-        let mut f = crate::art::figure("pet_cat", 0);
-        vp.add_child(&f);
-        f.set_position(v3(-2.4 + 1.6 * (k % 4) as f32, 2.4 - 1.05 * (k / 4) as f32, 0.0));
-        f.set_scale(Vector3::ONE * 1.7);
-        f.set_rotation_degrees(v3(0.0, 90.0, 0.0));
-        crate::art::play(&f, if k < 8 { "Gallop" } else { "Walk" }, 0.0, 1.0);
-        if let Some(mut a) = crate::art::player_of(&f) {
-            let n = a.get_current_animation_length() * if k < 8 { k as f64 / 8.0 } else { (k - 8) as f64 / 4.0 };
-            a.seek_ex(n).update(true).done();
-            a.pause();
-        }
+/// Студія для роботи над моделями: кадри описано у /tmp/studio.json, тож міняти їх можна без збірки.
+async fn studio() {
+    #[derive(serde::Deserialize, Default)]
+    #[serde(default)]
+    struct Thing {
+        look: Option<db::Look>,
+        hero: Option<String>,
+        eq: Vec<String>,
+        scene: Option<String>,
+        unit: Option<String>,
+        pos: [f32; 3],
+        yaw: f32,
+        scale: Option<f32>,
+        anim: Option<String>,
+        t: f64,
     }
-    for (n, p, t) in [("cat_all", v3(0.0, 1.9, 9.5), v3(0.0, 1.75, 0.0))] {
-        c.look_at_from_position(p, t);
-        rt::frames(3).await;
-        vp.get_texture().unwrap().get_image().unwrap().save_jpg(&format!("/tmp/s_{n}.jpg"));
+    #[derive(serde::Deserialize)]
+    struct Shot {
+        out: String,
+        w: i32,
+        h: i32,
+        cam: [f32; 3],
+        at: [f32; 3],
+        fov: f32,
+        #[serde(default)]
+        bg: Option<[f32; 3]>,
+        things: Vec<Thing>,
+    }
+    let l: Vec<Shot> = serde_json::from_str(&std::fs::read_to_string("/tmp/studio.json").unwrap()).unwrap();
+    for q in l {
+        let mut vp = SubViewport::new_alloc();
+        vp.set_size(Vector2i::new(q.w, q.h));
+        vp.set_use_own_world_3d(true);
+        vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
+        vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+        game::host().add_child(&vp);
+        let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
+        let b = q.bg.unwrap_or([0.32, 0.34, 0.37]);
+        e.set_bg_color(rgb(b[0], b[1], b[2]));
+        let mut c = Camera3D::new_alloc();
+        c.set_fov(q.fov);
+        vp.add_child(&c);
+        for t in q.things {
+            let mut n = if let Some(k) = &t.look {
+                crate::art::shape(k)
+            } else if let Some(h) = &t.hero {
+                gs::start_as(h, "warrior");
+                for i in &t.eq {
+                    let i = Id::new(i);
+                    if gs::slot_of(&i).is_none() {
+                        gs::gain(i);
+                        gs::equip(i);
+                    }
+                }
+                crate::hero::make_hero()
+            } else if let Some(u) = &t.unit {
+                crate::art::figure(u, 0)
+            } else {
+                crate::art::inst(t.scene.as_ref().unwrap())
+            };
+            vp.add_child(&n);
+            n.set_position(v3(t.pos[0], t.pos[1], t.pos[2]));
+            n.set_rotation_degrees(v3(0.0, t.yaw, 0.0));
+            if let Some(k) = t.scale {
+                n.set_scale(Vector3::ONE * k);
+            }
+            if let Some(a) = &t.anim {
+                crate::art::play(&n, a, 0.0, 1.0);
+                if let Some(mut p) = crate::art::player_of(&n) {
+                    p.seek_ex(t.t).update(true).done();
+                    p.pause();
+                }
+            }
+        }
+        c.look_at_from_position(v3(q.cam[0], q.cam[1], q.cam[2]), v3(q.at[0], q.at[1], q.at[2]));
+        rt::frames(4).await;
+        vp.get_texture().unwrap().get_image().unwrap().save_png(&format!("/tmp/st_{}.png", q.out));
+        kill(Some(vp));
+        rt::frames(1).await;
     }
 }
 /// Нова гра з меню, до завантаження землі: портрети видно, вікно не міняє розміру.

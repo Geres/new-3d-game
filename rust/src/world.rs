@@ -188,8 +188,7 @@ pub fn loot(kind: &str) -> bool {
 }
 /// Прапорець лідерства: держак із золотим вістрям і полотнище, що завмерло на вітрі.
 fn flag() -> Gd<MeshInstance3D> {
-    thread_local!(static F: std::cell::RefCell<Option<Gd<ArrayMesh>>> = const { std::cell::RefCell::new(None) });
-    let m = F.with(|f| f.borrow_mut().get_or_insert_with(sew).clone());
+    let m = BANNER.with(|f| f.borrow_mut().get_or_insert_with(sew).clone());
     mi_at(&m, Vector3::ZERO)
 }
 fn sew() -> Gd<ArrayMesh> {
@@ -1525,4 +1524,8 @@ pub fn particles(pm: &Gd<ParticleProcessMaterial>, m: &Gd<StandardMaterial3D>, s
     g.set_draw_pass_mesh(0, &q);
     no_shadow(&mut g);
     g
+}
+thread_local!(static BANNER: std::cell::RefCell<Option<Gd<ArrayMesh>>> = const { std::cell::RefCell::new(None) });
+pub fn drop_all() {
+    BANNER.with(|f| f.borrow_mut().take());
 }

@@ -203,6 +203,7 @@ impl INode3D for PopilMain {
         crate::beast::drop_all();
         crate::tack::drop_all();
         crate::hero::drop_all();
+        crate::world::drop_all();
         crate::terrain::drop_all();
         crate::ui::drop_all();
         HOST.with(|h| *h.borrow_mut() = None);
