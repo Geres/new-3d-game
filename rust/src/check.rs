@@ -323,11 +323,86 @@ pub async fn run() {
             pm().pitch = if n.contains("_up") { 0.16 } else { -0.22 };
             crate::sky::frame(0.0);
             rt::frames(10).await;
-            godot_print!("{n}: світлячки, метелики, листя, дерева, квіти {:?}", w().critters.count());
+            godot_print!("{n}: світлячки, метелики, листя, дерева, квіти {:?}, горобців і ворон {:?}", w().critters.count(), w().critters.birds());
             at(x, z, yaw, &n).await;
         }
     }
+    // з чого складається кадр: COST=snow,home; найдорожчі моделі в полі зору
+    if has("cost") {
+        {
+            let mut s = gm();
+            (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
+        }
+        let l = std::env::var("COST").unwrap_or("snow".into());
+        for q in l.split(',') {
+            let (land, place) = q.split_once(':').unwrap_or((q, "0/72/0.2"));
+            if g().land != land {
+                go_land(Id::new(land).s()).await;
+            }
+            let k: Vec<f32> = place.split('/').map(|x| x.parse().unwrap()).collect();
+            crate::sky::force(Some(0.0));
+            at(k[0], k[1], k[2], &format!("cost_{land}_{}_{}", k[0], k[1])).await;
+            cost();
+        }
+        crate::sky::force(None);
+    }
     // негода в кожній землі: буря з грозою, вимикач, світанок, бій під дощем
+    // знаки завдань: де взяти, де здати, куди вернутися
+    if has("signs") {
+        use crate::world::Aim;
+        let l: Vec<&'static db::Side> = db().side.iter().filter(|d| d.land == "home" && d.folk() && !d.trail).collect();
+        let sign = |d: &db::Side| w().goals().iter().filter(|q| dist2(q.pos.x, q.pos.z, d.x, d.z) < 1.0).map(|q| q.aim).find(|a| matches!(a, Aim::Take | Aim::Give | Aim::Later));
+        for d in &l {
+            assert_eq!(sign(d), Some(Aim::Take), "{}", d.name);
+            gm().side.insert(d.id, 1);
+            assert_eq!(sign(d), Some(Aim::Later), "{}", d.name);
+            for k in 0..d.spots.len() {
+                gm().found.push(Id::new(&format!("{}_{k}", d.id)));
+            }
+            if let Some(b) = d.battle {
+                gm().won.push(b);
+            }
+            assert_eq!(sign(d), Some(Aim::Give), "{}", d.name);
+            gm().side.insert(d.id, 2);
+            // далі тут може чекати наступне завдання того самого ланцюжка
+            assert!(sign(d).is_none_or(|a| a == Aim::Take), "{}", d.name);
+        }
+        // знімки: одне нове, одне готове, одне в роботі
+        let (a, b, c) = (l[0], l[1], l[2]);
+        for (d, k) in [(a, 0), (b, 1), (c, 1)] {
+            gm().side.insert(d.id, k);
+        }
+        gm().found.retain(|f| !f.starts_with(c.id.s()));
+        gm().won.retain(|x| Some(*x) != c.battle);
+        for (d, n) in [(a, "take"), (b, "give")] {
+            wm().beacons();
+            at(d.x + 1.5, d.z + 7.0, 0.0, &format!("sign_{n}")).await;
+        }
+        if !headless() {
+            draw(true);
+            crate::rt::spawn(async { screens::map().await });
+            rt::frames(20).await;
+            snap("sign_map").await;
+            screens::drop_all();
+        }
+        godot_print!("SIGNS завдань перевірено: {}", l.len());
+    }
+    // торба: пошук за назвою, властивістю й набором, порядок
+    if has("bag") {
+        let all: Vec<Id> = db().i.items.keys().copied().collect();
+        for (q, least) in [("меч", 3), ("МЕЧ", 3), ("атака", 20), ("набір", 5), ("легендарне", 3), ("перстень захист", 2), ("здоровя", 5), ("", all.len())] {
+            let n = all.iter().filter(|i| screens::found_by(i, q)).count();
+            godot_print!("BAG «{q}»: {n}");
+            assert!(n >= least, "пошук");
+        }
+        assert_eq!(all.iter().filter(|i| screens::found_by(i, "жжжж")).count(), 0);
+        gm().items = all.clone();
+        for k in 0..5 {
+            let mut l = all.clone();
+            screens::arrange(&mut l, k);
+            godot_print!("BAG порядок {k}: {:?}", l.iter().take(4).map(|i| gs::call(&db::item(i).name)).collect::<Vec<_>>());
+        }
+    }
     // звуки: усі файли на місці, у кожній землі свій голос; автографіка сходить униз і вертається без гойдання
     if has("sounds") {
         for n in crate::snd::ALL {
@@ -1844,6 +1919,11 @@ async fn pad() {
     say("talents", screens::busy());
     btn(JoyButton::DPAD_DOWN).await;
     btn(JoyButton::A).await;
+    say("asks first", g().skills.is_empty());
+    btn(JoyButton::B).await;
+    say("can refuse", g().skills.is_empty() && screens::busy());
+    btn(JoyButton::A).await;
+    btn(JoyButton::A).await;
     say("learned", g().skills.len() == 1 && g().points == 0);
     btn(JoyButton::RIGHT_SHOULDER).await;
     say("branch", screens::busy());
@@ -1858,6 +1938,13 @@ async fn pad() {
     gm().items.retain(|i| *i != "b_test");
     btn(JoyButton::DPAD_DOWN).await;
     say("gear", screens::busy());
+    btn(JoyButton::LEFT_STICK).await;
+    btn(JoyButton::RIGHT_STICK).await;
+    btn(JoyButton::A).await;
+    btn(JoyButton::B).await;
+    say("search closed", screens::busy());
+    btn(JoyButton::RIGHT_STICK).await;
+    btn(JoyButton::B).await;
     btn(JoyButton::BACK).await;
     btn(JoyButton::A).await;
     say("slot keeps saddle", g().eq.contains_key("h_saddle"));
@@ -3738,6 +3825,14 @@ async fn looks() {
         gs::cfg_mut().meter = true;
         rt::sleep(1.5).await;
         snap("l_meter").await; window(screens::settings(), "l_settings").await; }
+    if on("find") {
+        inp::set_pad(true);
+        window(async { screens::find_in_bag("захист").await; }, "l_find").await;
+    }
+    if on("learn") {
+        let t = db().m.skills.keys().copied().find(|t| gs::can_learn(t)).unwrap();
+        window(async move { screens::sure_learn(t).await; }, "l_learn").await;
+    }
     if on("outpost") { window(async { screens::outpost().await; }, "l_outpost").await; }
     if on("mates") { window(async { screens::mates().await; }, "l_mates").await; }
     if on("pets") { window(async { screens::pets().await; }, "l_pets").await; }
@@ -3841,4 +3936,78 @@ async fn snaps() {
         crate::art::drop_cache();
     }
     vp.queue_free();
+}
+/// Друкує, скільки викликів і трикутників дає кожна модель у полі зору (без рівнів деталізації).
+fn cost() {
+    let cam = root().get_camera_3d().unwrap();
+    let planes = cam.get_frustum();
+    let eye = cam.get_global_position();
+    let mut m: std::collections::HashMap<String, [i64; 5]> = Default::default();
+    let mut todo: Vec<Gd<Node>> = root().get_children().iter_shared().collect();
+    while let Some(n) = todo.pop() {
+        todo.extend(n.get_children().iter_shared());
+        let Ok(i) = n.clone().try_cast::<GeometryInstance3D>() else { continue };
+        if !i.is_visible_in_tree() {
+            continue;
+        }
+        let (mesh, k) = if let Ok(q) = n.clone().try_cast::<MultiMeshInstance3D>() {
+            let Some(mm) = q.get_multimesh() else { continue };
+            (mm.get_mesh(), mm.get_instance_count() as i64)
+        } else if let Ok(q) = n.clone().try_cast::<MeshInstance3D>() {
+            (q.get_mesh(), 1)
+        } else {
+            continue;
+        };
+        let Some(mesh) = mesh else { continue };
+        let b = i.get_global_transform() * i.get_aabb();
+        let c = b.center();
+        let d = c.distance_to(eye);
+        let r = b.size.length() * 0.5;
+        let end = i.get_visibility_range_end();
+        if planes.iter_shared().any(|p| p.distance_to(c) > r) || (end > 0.0 && d > end) || d < i.get_visibility_range_begin() {
+            continue;
+        }
+        let over = i.get_material_overlay().is_some();
+        let sh = i.get_cast_shadows_setting() != geometry_instance_3d::ShadowCastingSetting::OFF;
+        for s in 0..mesh.get_surface_count() {
+            let mt = mesh.surface_get_material(s);
+            let nm = mt.as_ref().map_or("-".into(), |q| if let Ok(q) = q.clone().try_cast::<ShaderMaterial>() { q.get_shader().map_or("?".into(), |x| x.get_path().to_string().rsplit('/').next().unwrap().to_string()) } else { q.get_name().to_string() });
+            let a = mesh.surface_get_arrays(s);
+            let idx = a.at(12).try_to::<PackedInt32Array>().map_or(0, |x| x.len()) as i64;
+            let v = a.at(0).try_to::<PackedVector3Array>().map_or(0, |x| x.len()) as i64;
+            let t = if idx > 0 { idx / 3 } else { v / 3 };
+            // безіменні деталі підписуємо їхнім місцем у дереві: чиї вони
+            if nm.is_empty() && mesh.get_class() == "BoxMesh" && std::env::var("BOXES").is_ok() {
+                let q = mesh.clone().cast::<BoxMesh>();
+                godot_print!("BOX {:?} {:?} {:?}", q.get_size(), c, i.get_parent().map(|p| p.get_children().len()));
+            }
+            let nm = if nm.is_empty() {
+                let mut up = n.clone();
+                let mut path = mesh.get_class().to_string();
+                for _ in 0..4 {
+                    let Some(q) = up.get_parent() else { break };
+                    path = format!("{}:{}/{path}", q.get_name(), q.get_child_count());
+                    up = q;
+                }
+                path.chars().filter(|c| !c.is_ascii_digit() || *c == '3').collect::<String>()
+            } else {
+                nm
+            };
+            let e = m.entry(format!("{}|{}{}", n.get_class(), nm, if over { "|СНІГ" } else { "" })).or_default();
+            e[0] += 1;
+            e[1] += t * k;
+            e[2] += over as i64;
+            e[3] += sh as i64;
+            e[4] += k;
+        }
+    }
+    let mut l: Vec<_> = m.into_iter().collect();
+    l.sort_by_key(|q| -(q.1[1] * (1 + q.1[2].min(1))));
+    l.sort_by_key(|q| -(q.1[0] * 1000 + q.1[1] / 4));
+    for (k, v) in l.iter().take(40) {
+        godot_print!("COST {k}: викликів {} трикутників {} шар снігу {} тінь {} штук {}", v[0], v[1], v[2], v[3], v[4]);
+    }
+    let sum = |i: usize| l.iter().map(|q| q.1[i]).sum::<i64>();
+    godot_print!("COST рівні деталізації будівель: {} мс", crate::art::LODS.get());
+    godot_print!("COST разом: викликів {} + снігу {}, трикутників {}", sum(0), sum(2), sum(1));
 }

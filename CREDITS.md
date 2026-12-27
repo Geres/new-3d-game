@@ -46,3 +46,5 @@
 - [serde, serde_json](https://serde.rs) та [indexmap](https://github.com/indexmap-rs/indexmap) (MIT / Apache-2.0): таблиці даних і збереження.
 
 Звуки світу й бою (`loop_*`, `step_*`, `hoof_*`, `v_*`, `s_*`, `heavy*`, `whoosh*`, `xbow*`, `bowshot*`, `clank*` у `game/assets/sfx/`): власна робота, пораховані програмою `art/sounds.py` без чужих записів, CC0 1.0.
+
+Знаки завдань `game/assets/icons/q_*.png` намальовано програмою `art/signs.py`: власна робота, CC0 1.0.

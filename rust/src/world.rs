@@ -142,6 +142,8 @@ pub struct World {
     pub hour: f32,
     pub night: crate::night::Night,
     pub critters: crate::critters::Critters,
+    /// Кому вже призначено межу видимості й скільки було вузлів.
+    tamed: (std::collections::HashSet<InstanceId>, i32),
     pub crypt: Option<crate::crypt::Crypt>,
     pub snow: Option<crate::snow::Snow>,
     pub bog: Option<crate::bog::Bog>,
@@ -169,6 +171,12 @@ pub enum Aim {
     Talk,
     Item,
     Foe,
+    /// Тут можна взяти нове завдання.
+    Take,
+    /// Тут здають виконане.
+    Give,
+    /// Сюди доведеться вернутися, коли завдання буде виконано: лише на карті.
+    Later,
 }
 impl Aim {
     pub fn icon(self) -> &'static str {
@@ -176,6 +184,8 @@ impl Aim {
             Aim::Talk => "award",
             Aim::Item => "star",
             Aim::Foe => "swords",
+            Aim::Take => "q_take",
+            Aim::Give | Aim::Later => "q_give",
         }
     }
 }
@@ -193,6 +203,8 @@ pub fn aim_col(a: Aim, main: bool) -> Color {
         (Aim::Foe, true) => rgb(1.0, 0.5, 0.16),
         (Aim::Foe, false) => rgb(1.0, 0.36, 0.62),
         (_, true) => crate::ui::GOLD,
+        (Aim::Give, false) => rgb(0.45, 0.95, 0.4),
+        (Aim::Later, false) => rgb(0.42, 0.6, 0.4),
         (_, false) => rgb(0.42, 0.82, 1.0),
     }
 }
@@ -309,6 +321,7 @@ impl World {
             hour: -1.0,
             night: Default::default(),
             critters: Default::default(),
+            tamed: Default::default(),
             crypt: None,
             snow: None,
             bog: None,
@@ -355,6 +368,23 @@ impl World {
 
     pub fn add<T: Inherits<Node> + GodotClass>(&mut self, n: &Gd<T>) {
         self.root.add_child(&n.clone().upcast::<Node>());
+    }
+    /// Дрібне здалеку не малюється: межа росте разом із розміром речі, будинки й скелі видно завжди.
+    pub fn tame(&mut self) {
+        let n = self.root.get_child_count();
+        if n == self.tamed.1 {
+            return;
+        }
+        self.tamed.1 = n;
+        let k = [0.7, 1.0, 1.25][g::cfg().look()] * if matches!(self.land, Land::Snow | Land::Bog) { 0.8 } else { 1.0 };
+        for c in self.root.get_children().iter_shared() {
+            if self.tamed.0.insert(c.instance_id()) {
+                tame(&c, k);
+            }
+        }
+        if self.tamed.0.len() > n as usize * 2 + 2000 {
+            self.tamed.0 = self.root.get_children().iter_shared().map(|c| c.instance_id()).collect();
+        }
     }
     pub fn rr(&mut self, a: f32, b: f32) -> f32 {
         self.rng.randf_range(a, b)
@@ -436,12 +466,26 @@ impl World {
         }
         // а також розмови, загадки й портали
         let puzzle = matches!((self.land, s.stage, s.city, s.snow, s.bog, s.sand), (Land::Sand, _, _, _, _, 3 | 5) | (Land::Bog, _, _, _, 3, _) | (Land::City, _, 3 | 6, ..) | (Land::Snow, _, _, 3 | 6, _, _)) || self.land == Land::Home && s.stage >= 4 || self.land == Land::Bog && s.bog >= 6;
+        // «Повернися до…»: головну справу теж здають
+        let back = g::quest().1.starts_with("Повернися");
         if !(self.land == Land::Sand && s.sand == 4) {
-            l.extend(self.marks().into_iter().map(|pos| Goal { pos, aim: if puzzle { Aim::Item } else { Aim::Talk }, main: true, site: None }));
+            l.extend(self.marks().into_iter().map(|pos| Goal { pos, aim: if puzzle { Aim::Item } else if back { Aim::Give } else { Aim::Talk }, main: true, site: None }));
         }
         // побічні: узяті завдання ведуть до речей і ворогів, нові лише кличуть до розмови
         for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == *self.land.id()) {
-            if g::side_state(&d.id) != 1 || g::side_ready(d) {
+            // де взяти, де здати: людина на місці або дошка полювань
+            let home = if d.hunt.is_some() { self.uses.iter().find(|u| matches!(u.act, Act::Board)).map(|u| u.pos) } else { d.by.is_none().then(|| v3(d.x, 0.0, d.z)) };
+            let ready = g::side_ready(d);
+            let sign = match g::side_state(&d.id) {
+                0 if d.hunt.is_none() && g::side_open(d) => Some(Aim::Take),
+                1 if ready => Some(Aim::Give),
+                1 => Some(Aim::Later),
+                _ => None,
+            };
+            if let (Some(aim), Some(pos)) = (sign, home) {
+                l.push(Goal { pos, aim, main: false, site: None });
+            }
+            if g::side_state(&d.id) != 1 || ready {
                 continue;
             }
             let mut put = |pos: Vector3, aim: Aim, site: Option<Id>| l.push(Goal { pos, aim, main: false, site });
@@ -466,7 +510,7 @@ impl World {
     }
     /// Стовпи світла над цілями: ставить нові й прибирає досягнуті.
     pub fn beacons(&mut self) {
-        let want: Vec<(i32, i32, Aim, bool)> = self.goals().into_iter().filter(|q| q.aim != Aim::Talk).map(|q| (q.pos.x.round() as i32, q.pos.z.round() as i32, q.aim, q.main)).collect();
+        let want: Vec<(i32, i32, Aim, bool)> = self.goals().into_iter().filter(|q| q.aim != Aim::Later).map(|q| (q.pos.x.round() as i32, q.pos.z.round() as i32, q.aim, q.main)).collect();
         let old: Vec<_> = self.beams.keys().filter(|k| !want.contains(k)).copied().collect();
         for k in old {
             kill(self.beams.remove(&k));
@@ -478,6 +522,8 @@ impl World {
             let c = aim_col(k.2, k.3);
             let mut n = node3();
             n.set_position(on(k.0 as f32, k.1 as f32));
+            // над людьми світиться лише знак, без стовпа
+            let person = matches!(k.2, Aim::Take | Aim::Give | Aim::Talk);
             let mut m = CylinderMesh::new_gd();
             m.set_top_radius(0.55);
             m.set_bottom_radius(0.55);
@@ -491,19 +537,20 @@ impl World {
             m.set_material(&q);
             let mut i = mi_at(&m, v3(0.0, 13.0, 0.0));
             no_shadow(&mut i);
-            n.add_child(&i);
+            if person { i.free() } else { n.add_child(&i) }
             // знак завжди однаковий на екрані й не ховається за деревами
             let mut t = Sprite3D::new_alloc();
-            t.set_texture(&res::<Texture2D>(&format!("res://assets/icons/{}.png", k.2.icon())));
-            t.set_modulate(c.lightened(0.45));
+            t.set_texture(&res::<Texture2D>(&format!("res://assets/icons/{}.png", if k.2 == Aim::Talk { "q_take_main" } else if person && k.3 { "q_give_main" } else { k.2.icon() })));
+            t.set_modulate(if person { c.lerp(Color::WHITE, 0.25) } else { c.lightened(0.45) });
             t.set_render_priority(3);
             t.set_billboard_mode(BillboardMode::ENABLED);
             t.set_draw_flag(sprite_base_3d::DrawFlags::DISABLE_DEPTH_TEST, true);
             t.set_draw_flag(sprite_base_3d::DrawFlags::FIXED_SIZE, true);
             t.set_draw_flag(sprite_base_3d::DrawFlags::SHADED, false);
-            t.set_pixel_size(0.00042);
+            t.set_pixel_size(if person { 0.00044 } else { 0.00042 });
             t.set_position(v3(0.0, if k.2 == Aim::Foe { 5.4 } else { 2.6 }, 0.0));
-            t.set_visibility_range_end(120.0);
+            // нове завдання кличе зблизька, а виконане видно здалеку
+            t.set_visibility_range_end(if k.2 == Aim::Take { 55.0 } else { 120.0 });
             n.add_child(&t);
             self.add(&n);
             self.beams.insert(k, n);
@@ -666,6 +713,7 @@ impl World {
             self.beam_in = 0.6;
             self.beacons();
         }
+        self.tame();
         self.age_in -= dt;
         if self.age_in <= 0.0 {
             self.age_in = 2.0;
@@ -832,6 +880,8 @@ impl World {
         v.set_anisotropic_filtering_level([viewport::AnisotropicFiltering::DISABLED, viewport::AnisotropicFiltering::ANISOTROPY_4X, viewport::AnisotropicFiltering::ANISOTROPY_16X][t]);
         v.set_msaa_3d([viewport::Msaa::DISABLED, viewport::Msaa::MSAA_2X, viewport::Msaa::MSAA_4X][q]);
         v.set_scaling_3d_scale(sharpness());
+        // наскільки помітною на екрані може бути підміна далекої моделі простішою
+        v.set_mesh_lod_threshold([3.0, 1.8, 1.0][q]);
         self.flora_quality(q);
     }
 
@@ -1661,4 +1711,20 @@ pub fn particles(pm: &Gd<ParticleProcessMaterial>, m: &Gd<StandardMaterial3D>, s
 thread_local!(static BANNER: std::cell::RefCell<Option<Gd<ArrayMesh>>> = const { std::cell::RefCell::new(None) });
 pub fn drop_all() {
     BANNER.with(|f| f.borrow_mut().take());
+}
+fn tame(n: &Gd<Node>, k: f32) {
+    if let Ok(mut m) = n.clone().try_cast::<MeshInstance3D>()
+        && m.get_visibility_range_end() == 0.0
+        && m.get_visibility_range_begin() == 0.0
+        && m.get_mesh().is_some()
+    {
+        let s = (m.get_global_transform().basis.get_scale() * m.get_aabb().size).length();
+        if s > 0.0 && s < 8.0 {
+            m.set_visibility_range_end((55.0 + 30.0 * s) * k);
+            m.set_visibility_range_end_margin(3.0);
+        }
+    }
+    for c in n.get_children().iter_shared() {
+        tame(&c, k);
+    }
 }

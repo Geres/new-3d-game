@@ -9,7 +9,8 @@ use crate::world::{Act, Loader, World, cell_free, cell_of, folk, held};
 use godot::classes::base_material_3d::{BillboardMode, Feature};
 use godot::classes::*;
 use godot::prelude::*;
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 const TONE: Color = Color::from_rgb(0.72, 0.78, 0.9);
 const KEEP: Color = Color::from_rgb(0.5, 0.58, 0.72);
@@ -38,7 +39,6 @@ const SRC: [(f32, f32, Ray); 2] = [(-10.0, -5.0, Ray::Red), (-10.0, 8.0, Ray::Bl
 const GOAL: [(f32, f32, Ray); 2] = [(10.0, 5.0, Ray::Red), (-5.0, -10.0, Ray::Violet)];
 
 pub struct Snow {
-    cap: Gd<ShaderMaterial>,
     lens: Vec<Gd<Node3D>>,
     goals: Vec<Gd<MeshInstance3D>>,
     beams: Option<Gd<Node3D>>,
@@ -53,7 +53,7 @@ impl World {
     pub async fn build_snow(&mut self, ld: &Loader) {
         let ice = node3();
         self.add(&ice);
-        self.snow = Some(Snow { cap: shader("snow_cap"), lens: vec![], goals: vec![], beams: None, ice, ice_col: None });
+        self.snow = Some(Snow { lens: vec![], goals: vec![], beams: None, ice, ice_col: None });
         ld.step(0.35, "Засипаю дороги снігом").await;
         self.light();
         self.forest();
@@ -68,8 +68,14 @@ impl World {
         self.camp(36.0, 62.0, 215.0, rgb(0.2, 0.42, 0.45), rgb(0.92, 0.88, 0.75));
     }
     fn snowy<T: Inherits<Node> + GodotClass>(&self, n: &Gd<T>) {
-        let cap = &self.snow.as_ref().unwrap().cap;
-        art::meshes(n).iter_mut().for_each(|m| m.set_material_overlay(cap));
+        for mut m in art::meshes(n) {
+            let Some(mesh) = m.get_mesh() else { continue };
+            for i in 0..mesh.get_surface_count() {
+                if let Some(f) = m.get_active_material(i).and_then(|q| snowed(&q)) {
+                    m.set_surface_override_material(i, &f);
+                }
+            }
+        }
     }
     /// Кладе сніг на все, що додано після `from`.
     pub fn snow_since(&self, from: i32) {
@@ -129,9 +135,14 @@ impl World {
             self.cap_all(out);
         }
     }
-    fn cap_all(&self, l: Vec<Gd<MultiMeshInstance3D>>) {
-        for mut m in l {
-            m.set_material_overlay(&self.snow.as_ref().unwrap().cap);
+    pub(crate) fn cap_all(&self, l: Vec<Gd<MultiMeshInstance3D>>) {
+        // усі клітинки ділять одну сітку, тож міняємо матеріал раз
+        let Some(mesh) = l.first().and_then(|m| m.get_multimesh()).and_then(|m| m.get_mesh()) else { return };
+        let mut mesh: Gd<Mesh> = mesh;
+        for i in 0..mesh.get_surface_count() {
+            if let Some(f) = mesh.surface_get_material(i).and_then(|q| snowed(&q)) {
+                mesh.surface_set_material(i, &f);
+            }
         }
     }
     /// Крижані скалки, що світяться зсередини.
@@ -148,6 +159,7 @@ impl World {
             i.set_rotation(v3(self.rr(-0.35, 0.35), self.rng.randf() * TAU, self.rr(-0.35, 0.35)));
             r.add_child(&i);
         }
+        art::fuse(&r, "");
         r
     }
     fn winter_village(&mut self) {
@@ -276,6 +288,7 @@ impl World {
             cyl(&mut n, 0.55, 0.45, h, h * 0.47, &stone);
             cyl(&mut n, 0.75, 0.75, 0.3, 0.15, &stone);
             self.solid(p.x, p.z, 0.7, 3.0);
+            art::fuse(&n, "");
             self.snowy(&n);
         }
         for (i, l) in LENS.iter().enumerate() {
@@ -402,4 +415,46 @@ fn beam(host: &mut Gd<Node3D>, a: Vector2, b: Vector2, c: Color) {
         i.set_rotation(v3(0.0, d.x.atan2(d.z), 0.0));
         host.add_child(&i);
     }
+}
+
+thread_local!(static FROST: RefCell<HashMap<InstanceId, (Gd<Material>, Gd<Material>)>> = RefCell::default());
+/// Та сама поверхня, але вже зі снігом зверху: окремий прозорий шар малював би все вдруге.
+/// Прозоре, світне й намальоване шейдером лишається без снігу.
+fn snowed(m: &Gd<Material>) -> Option<Gd<Material>> {
+    use base_material_3d::{TextureParam, Transparency};
+    if let Some(q) = FROST.with(|f| f.borrow().get(&m.instance_id()).map(|q| q.1.clone())) {
+        return Some(q);
+    }
+    let b = m.clone().try_cast::<BaseMaterial3D>().ok()?;
+    if b.get_transparency() != Transparency::DISABLED || b.get_feature(Feature::EMISSION) {
+        return None;
+    }
+    let mut s = shader("snowed");
+    for (k, p) in [("tex", TextureParam::ALBEDO), ("rough_tex", TextureParam::ROUGHNESS)] {
+        if let Some(t) = b.get_texture(p) {
+            s.set_shader_parameter(k, &t.to_variant());
+        }
+    }
+    if b.get_feature(Feature::NORMAL_MAPPING)
+        && let Some(t) = b.get_texture(TextureParam::NORMAL)
+    {
+        s.set_shader_parameter("nrm", &t.to_variant());
+        s.set_shader_parameter("bump", &b.get_normal_scale().to_variant());
+    }
+    s.set_shader_parameter("col", &b.get_albedo().to_variant());
+    s.set_shader_parameter("rough", &b.get_roughness().to_variant());
+    s.set_shader_parameter("metal", &b.get_metallic().to_variant());
+    s.set_shader_parameter("spec", &b.get_specular().to_variant());
+    s.set_shader_parameter("painted", &(if b.get_flag(base_material_3d::Flags::ALBEDO_FROM_VERTEX_COLOR) { if b.get_flag(base_material_3d::Flags::SRGB_VERTEX_COLOR) { 2.0f32 } else { 1.0 } } else { 0.0 }).to_variant());
+    let (k, o) = (b.get_uv1_scale(), b.get_uv1_offset());
+    s.set_shader_parameter("uv_s", &v2(k.x, k.y).to_variant());
+    s.set_shader_parameter("uv_o", &v2(o.x, o.y).to_variant());
+    let s: Gd<Material> = s.upcast();
+    // первісний матеріал тримаємо теж: його номер не має дістатися іншому
+    FROST.with(|f| f.borrow_mut().insert(m.instance_id(), (m.clone(), s.clone())));
+    Some(s)
+}
+/// Звільняє засніжені матеріали разом зі світом.
+pub fn thaw() {
+    FROST.with(|f| f.borrow_mut().clear());
 }

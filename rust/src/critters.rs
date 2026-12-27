@@ -91,6 +91,10 @@ struct Flock {
     at: Option<Vector3>,
     air: bool,
     rest: f32,
+    /// Ворони: більші, чорні, по три-чотири; інакше горобці.
+    crow: bool,
+    /// Коли подасть голос.
+    call: f32,
 }
 /// Зграя в небі: коло або клин.
 struct Sky {
@@ -219,6 +223,10 @@ pub fn breathe(dt: f32) {
 
 impl Critters {
     /// Для перевірок: скільки світлячків, метеликів, листя й квітучих місць поруч.
+    pub fn birds(&self) -> (usize, usize) {
+        let n = |c: bool| self.flocks.iter().filter(|f| f.crow == c && f.at.is_some()).map(|f| f.birds.len()).sum();
+        (n(false), n(true))
+    }
     pub fn count(&self) -> [usize; 5] {
         let n = |s: &Option<Swarm>| s.as_ref().map_or(0, |s| if s.up > 0.0 { s.pts.iter().flatten().count() } else { 0 });
         [n(&self.flies), n(&self.wings), n(&self.leaves), self.trees.len(), self.near_blooms.len()]
@@ -269,9 +277,10 @@ impl World {
         }
         let m = mode(3);
         let mesh = bird(&m);
-        for _ in 0..[1, 2, 3][q] {
-            let (mm, node) = many(self, &mesh, 7);
-            self.critters.flocks.push(Flock { mm, node, birds: vec![], at: None, air: false, rest: 0.0 });
+        // горобці й ворони в кожній землі: через одну зграйку
+        for i in 0..[2, 4, 5][q] {
+            let (mm, node) = many(self, &mesh, 8);
+            self.critters.flocks.push(Flock { mm, node, birds: vec![], at: None, air: false, rest: 0.0, crow: i % 2 == 1, call: rr(2.0, 9.0) });
         }
         // гайворони кружляють усюди, у пісках шуліки; журавлиний клин пролітає над рештою земель
         let sand = self.land == Land::Sand;
@@ -419,9 +428,6 @@ impl World {
     }
     fn sparrows(&self, c: &mut Critters, dt: f32, p: Vector3, day: bool, gloom: bool) {
         let scare = if c.speed > 6.0 { 9.0 } else { 5.0 };
-        // у проклятому місті на бруківці сидять гайворони
-        let kind = |b: &Bird, fly: f32| rgba(b.seed, fly, if gloom { 0.0 } else { 1.0 }, if gloom { 0.1 } else { 0.4 });
-        let size = if gloom { v3(0.4, 0.42, 0.34) } else { v3(0.2, 0.22, 0.155) };
         for f in &mut c.flocks {
             if f.node.is_visible() != day {
                 f.node.set_visible(day);
@@ -429,6 +435,20 @@ impl World {
             if !day {
                 f.at = None;
                 continue;
+            }
+            // у проклятому місті самі ворони
+            let crow = f.crow || gloom;
+            let kind = |b: &Bird, fly: f32| rgba(b.seed, fly, if crow { 0.0 } else { 1.0 }, if crow { 0.1 } else { 0.4 });
+            let size = if crow { v3(0.4, 0.42, 0.34) } else { v3(0.2, 0.22, 0.155) };
+            f.call -= dt;
+            if f.call < 0.0
+                && let Some(q) = f.at
+            {
+                f.call = if crow { rr(9.0, 24.0) } else { rr(5.0, 14.0) };
+                let k = 1.0 - dist2(q.x, q.z, p.x, p.z) / 46.0;
+                if k > 0.0 {
+                    crate::snd::play(if crow { "v_crow" } else { "v_sparrow" }, if crow { 0.4 } else { 0.28 } * k);
+                }
             }
             let gone = f.at.is_none_or(|q| dist2(q.x, q.z, p.x, p.z) > 46.0);
             if gone {
@@ -440,9 +460,13 @@ impl World {
                 let Some(at) = self.perch(p, 9.0, 26.0, None) else { continue };
                 f.at = Some(at);
                 f.air = false;
-                f.birds = (0..7)
+                let (n, r) = if crow { (3 + (rnd() * 2.9) as i32, 2.6) } else { (5 + (rnd() * 3.9) as i32, 1.7) };
+                for i in n..8 {
+                    f.mm.set_instance_transform(i, xform(Basis::IDENTITY.scaled(Vector3::ONE * 0.001), v3(0.0, -500.0, 0.0)));
+                }
+                f.birds = (0..n)
                     .map(|_| {
-                        let g = on(at.x + rr(-1.7, 1.7), at.z + rr(-1.7, 1.7));
+                        let g = on(at.x + rr(-r, r), at.z + rr(-r, r));
                         Bird { from: g, to: g, yaw: rnd() * TAU, t: 1.0, len: 1.0, wait: 0.0, seed: rnd() }
                     })
                     .collect();
@@ -458,7 +482,10 @@ impl World {
                 let to = self.perch(p, 17.0, 30.0, Some(away)).unwrap_or(at + v3(away.sin() * 40.0, 0.0, away.cos() * 40.0));
                 f.air = true;
                 f.at = Some(to);
-                crate::snd::pitched("cloth", 0.22, 1.9);
+                crate::snd::pitched("cloth", 0.22, if crow { 1.2 } else { 1.9 });
+                if crow {
+                    crate::snd::play("v_crow", 0.4);
+                }
                 for b in &mut f.birds {
                     b.from = b.to;
                     b.to = on(to.x + rr(-2.0, 2.0), to.z + rr(-2.0, 2.0));
