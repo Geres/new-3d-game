@@ -5,6 +5,7 @@ mod util;
 mod art;
 mod faces;
 mod grip;
+mod moves;
 mod trim;
 mod hero;
 mod inp;

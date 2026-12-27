@@ -869,13 +869,16 @@ impl Battle {
         }
     }
     pub fn anim(&self, s: usize, n: &str, sp: f32) {
+        // удари йдуть у лад зі швидкістю бою, спокій у кожного трохи свій
+        let k = if n.contains("Idle") || n == "Guard" { rr(0.93, 1.07) } else { self.fast.min(5.0) };
         for f in &self.stacks[s].figs {
-            art::play(f, n, 0.15, sp * rr(0.93, 1.07));
+            art::play(f, n, 0.15 / k, sp * k);
         }
     }
     fn idle(&self, s: usize) {
-        if self.stacks[s].n > 0 {
-            self.anim(s, &self.stacks[s].u.idle, 1.0);
+        let q = &self.stacks[s];
+        if q.n > 0 {
+            self.anim(s, if q.guard && q.figs.first().is_some_and(|f| art::armed(f).is_some()) { "Guard" } else { &q.u.idle }, 1.0);
         }
     }
     fn turn_to(&mut self, s: usize, p: Vector3) {
@@ -1221,7 +1224,7 @@ impl Battle {
                 continue;
             }
             f.reparent(&self.root);
-            art::play(&f, if s.u.beast { "~Death" } else { "Death01" }, 0.1, rr(0.9, 1.15));
+            crate::moves::die(&f, self.fast);
             rt::spawn(async move {
                 rt::sleep(2.6).await;
                 if f.is_instance_valid() {
@@ -1232,9 +1235,9 @@ impl Battle {
                 kill(Some(f));
             });
         }
-        let react = if s.u.beast { s.u.react.map_or("Idle_HitReact1", |r| r.s()) } else { "Hit_Chest" };
+        let part = x as f32 / (t + x).max(1) as f32;
         for f in &s.figs {
-            art::play(f, react, 0.05, 1.0);
+            crate::moves::hurt(f, s.u.react.map_or("Idle_HitReact1", |r| r.s()), part, self.fast);
         }
         let (side, dead) = (s.side, s.n <= 0);
         if side == 1 && k > 0 && !self.def.drill {
@@ -1917,6 +1920,7 @@ fn fill_figs(s: &mut Stack) {
         // гвардія з обраною гілкою трохи більша
         f.set_scale(k * if s.way > 0 { 1.05 } else { 0.95 });
         art::play(&f, &s.u.idle, 0.0, 1.0);
+        crate::moves::warm(&f, s.u);
         s.figs.push(f);
     }
 }
@@ -1980,8 +1984,10 @@ async fn run() {
                 let mut x = bm();
                 x.cur = Some(c);
                 let x_round = x.round;
+                if std::mem::take(&mut x.stacks[c].guard) {
+                    x.idle(c);
+                }
                 let s = &mut x.stacks[c];
-                s.guard = false;
                 s.spears = false;
                 s.ap = s.u.spd + s.wind.0 + if s.side == 0 && c != 0 { g::sk("s_march") + if x_round == 1 { g::sk("s_storm") } else { 0 } } else { 0 };
                 s.ran = 0;
@@ -2010,6 +2016,9 @@ async fn run() {
                     bm().busy = false;
                 }
             }
+            if b().stacks[c].guard {
+                b().idle(c);
+            }
             bm().check_end();
         }
         let mut x = bm();
@@ -2021,6 +2030,7 @@ async fn run() {
         let mut x = bm();
         x.player_turn = false;
         x.draw();
+        x.stacks.iter().filter(|s| s.n > 0).flat_map(|s| &s.figs).for_each(|f| crate::moves::cheer(f, x.fast));
     }
     wait(1.1).await;
     let mut x = bm();
@@ -2899,7 +2909,7 @@ async fn use_abil(s: usize, t: usize) {
                 std::iter::once(t).chain(x.around(tc, ts)).collect()
             };
             snd::play("bow", 0.8);
-            wait(0.5).await;
+            wait(crate::moves::release(b().stacks[s].figs.first(), 1.3)).await;
             volley(s, &hit, true);
             wait(0.75).await;
             snd::play("arrow", 0.8);
@@ -3153,7 +3163,7 @@ fn volley(s: usize, hit: &[usize], high: bool) {
     let me = &x.stacks[s];
     let look = shot_of(me.u, me.side);
     let t = me.node.get_transform();
-    let from: Vec<Vector3> = me.figs.iter().map(|f| t * f.get_position() + v3(0.0, 1.4, 0.0)).collect();
+    let from: Vec<Vector3> = me.figs.iter().map(crate::moves::muzzle).collect();
     for q in hit {
         let to = x.stacks[*q].pos();
         let fly = 0.32 + t.origin.distance_to(to) * 0.022;
@@ -3166,14 +3176,16 @@ fn volley(s: usize, hit: &[usize], high: bool) {
 /// Удар навздогін: дві третини звичайної шкоди. Повертає `false`, якщо загін поліг.
 async fn chase(q: usize, s: usize) -> bool {
     let to = b().stacks[s].pos();
-    {
+    let at = {
         let mut x = bm();
         x.stacks[q].snap = true;
         x.turn_to(q, to);
         x.pop(q, "Навздогін!", rgb(1.0, 0.7, 0.4));
-        x.anim(q, &x.stacks[q].u.hit, 1.5);
-    }
-    wait(0.38).await;
+        let (nm, t) = crate::moves::blow(x.stacks[q].figs.first(), &x.stacks[q].u.hit, false, 1.5);
+        x.anim(q, &nm, 1.5);
+        t
+    };
+    wait(at).await;
     snd::play("blade", 0.7);
     let r = b().damage(q, s, false, true);
     {
@@ -3285,14 +3297,16 @@ async fn strike(a: usize, d: usize, back: bool) {
         (x.c(x.stacks[a].cell).pos, pd)
     };
     wait(0.16).await;
-    {
+    let at = {
         let x = b();
-        x.anim(a, &x.stacks[a].u.hit, 1.15);
+        let (nm, t) = crate::moves::blow(x.stacks[a].figs.first(), &x.stacks[a].u.hit, back, 1.15);
+        x.anim(a, &nm, 1.15);
         if x.fast <= 5.0 {
-            slide(&x.stacks[a].node, "position", home + (to - home).normalized_or_zero() * 0.75, 0.22 / x.fast);
+            slide(&x.stacks[a].node, "position", home + (to - home).normalized_or_zero() * 0.75, t * 0.6 / x.fast);
         }
-    }
-    wait(0.42).await;
+        t
+    };
+    wait(at).await;
     snd::play("blade", 0.7);
     let r = b().damage(a, d, false, back);
     {
@@ -3326,7 +3340,7 @@ async fn shoot(a: usize, d: usize, k: f32) {
     }
 }
 async fn shot(a: usize, d: usize, k: f32) {
-    let (magic, dur) = {
+    let (magic, dur, at) = {
         let mut x = bm();
         let (pa, pd) = (x.stacks[a].pos(), x.stacks[d].pos());
         x.turn_to(a, pd);
@@ -3336,10 +3350,10 @@ async fn shot(a: usize, d: usize, k: f32) {
         }
         let u = x.stacks[a].u;
         x.anim(a, &u.shoot.unwrap(), 1.3);
-        (u.magic, 0.32 + pa.distance_to(pd) * 0.022)
+        (u.magic, 0.32 + pa.distance_to(pd) * 0.022, crate::moves::release(x.stacks[a].figs.first(), 1.3))
     };
     snd::play(if magic { "magic" } else { "bow" }, 0.6);
-    wait(0.5).await;
+    wait(at).await;
     volley(a, &[d], false);
     wait(dur).await;
     snd::play("arrow", 0.7);
