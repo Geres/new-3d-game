@@ -20,11 +20,18 @@ pub fn fast() -> f32 {
     FAST.get()
 }
 
+/// Поки сцена влягається, не малює нічого: програмне малювання рахує кадр секундами.
+fn draw(on: bool) {
+    if !headless() {
+        RenderingServer::singleton().set_render_loop_enabled(on);
+    }
+}
 async fn snap(n: &str) {
     if headless() {
         return;
     }
-    rt::frames(4).await;
+    draw(true);
+    rt::frames(3).await;
     if let Some(i) = root().get_texture().and_then(|t| t.get_image()) {
         i.save_jpg_ex(&format!("/tmp/s_{n}.jpg")).quality(0.9).done();
         let r = RenderingServer::singleton();
@@ -296,13 +303,16 @@ pub async fn run() {
                 if w.def.cycle {
                     w.daylight();
                 }
-                for _ in 0..40 {
+                for _ in 0..70 {
                     w.tick(0.05, on(x, z));
                 }
             }
             gm().clock = t;
             let d = w().dark();
             pm().lamp(d);
+            godot_print!("{n}: світлячки, метелики, листя, дерева, квіти {:?}", w().critters.count());
+            // «…_up» підводить погляд до неба
+            pm().pitch = if n.contains("_up") { 0.2 } else { -0.22 };
             at(x, z, yaw, &n).await;
         }
     }
@@ -1846,6 +1856,7 @@ async fn pad() {
 
 // ---------- знімки ----------
 async fn at(x: f32, z: f32, yaw: f32, n: &str) {
+    draw(false);
     {
         let mut p = pm();
         p.yaw = yaw;
@@ -3499,7 +3510,8 @@ async fn snaps() {
     vp.set_use_own_world_3d(true);
     vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
     vp.set_transparent_background(true);
-    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    vp.set_update_mode(sub_viewport::UpdateMode::DISABLED);
+    root().set_disable_3d(true);
     crate::game::host().add_child(&vp);
     let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
     e.set_background(environment::BgMode::CLEAR_COLOR);
@@ -3553,7 +3565,9 @@ async fn snaps() {
         o.set_rotation_degrees(v3(0.0, 0.0, roll));
         c.set_orthogonal(s, 0.05, 40.0);
         c.look_at_from_position(v3(0.0, s * 0.12, 12.0), Vector3::ZERO);
+        vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
         rt::frames(3).await;
+        vp.set_update_mode(sub_viewport::UpdateMode::DISABLED);
         if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
             i.save_png(&format!("/tmp/snaps/{id}.png"));
         }
