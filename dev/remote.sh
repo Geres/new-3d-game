@@ -11,8 +11,11 @@ import json,sys; print(json.dumps(dict(ref='main',inputs=dict(ref='tmp/'+sys.arg
 Y
 F=$(ls -t /tmp/*$$.json | head -1); gh api -X POST repos/$P/actions/workflows/work.yml/dispatches --input $F || exit 1; rm -f $F
 id=; for i in $(seq 30); do sleep 3; id=$(gh api "repos/$P/actions/workflows/work.yml/runs?per_page=20" --jq ".workflow_runs[]|select(.name==\"$G\" or .display_title==\"$G\")|.id" | head -1); [ -n "$id" ] && break; done
-echo "запуск $id"; while :; do s=$(gh api repos/$P/actions/runs/$id --jq '.status'); [ "$s" = completed ] && break; sleep 12; done
+echo "запуск $id"; :> /tmp/a.$$
+got(){ for a in $(gh api "repos/$P/actions/runs/$id/artifacts?per_page=100" --jq '.artifacts[]|select(.name|startswith("out-"))|.id' 2>/dev/null); do grep -qx $a /tmp/a.$$ && continue; gh api repos/$P/actions/artifacts/$a/zip > /tmp/z.$$ && unzip -qo /tmp/z.$$ -d out && echo $a >> /tmp/a.$$ && echo "готово: $(unzip -Z1 /tmp/z.$$ | tr '\n' ' ' | cut -c1-300)"; done; }
+# Наслідки кожного завдання з'являються в out/ одразу, щойно його сервер закінчив, інших чекати не треба.
+while :; do s=$(gh api repos/$P/actions/runs/$id --jq '.status'); got; [ "$s" = completed ] && break; sleep 12; done; got
 gh api repos/$P/actions/runs/$id/jobs --jq '.jobs[]|"\(.conclusion)  \(.name)"'
-if ! gh api repos/$P/actions/runs/$id/artifacts --jq '.artifacts[]|select(.name|startswith("out-"))|.id' > /tmp/a.$$ || [ ! -s /tmp/a.$$ ]; then b=$(gh api repos/$P/actions/runs/$id/jobs --jq '.jobs[]|select(.conclusion=="failure")|.id' | head -1); gh api repos/$P/actions/jobs/$b/logs | grep -aE "error|panic" -A3 | cut -c29-260 | head -40; fi
-for a in $(cat /tmp/a.$$); do gh api repos/$P/actions/artifacts/$a/zip > /tmp/z.$$; unzip -qo /tmp/z.$$ -d out; done; rm -f /tmp/a.$$ /tmp/z.$$; git push -q https://github.com/$P.git :refs/heads/tmp/$G
+if [ ! -s /tmp/a.$$ ]; then b=$(gh api repos/$P/actions/runs/$id/jobs --jq '.jobs[]|select(.conclusion=="failure")|.id' | head -1); gh api repos/$P/actions/jobs/$b/logs | grep -aE "error|panic" -A3 | cut -c29-260 | head -40; fi
+rm -f /tmp/a.$$ /tmp/z.$$; git push -q https://github.com/$P.git :refs/heads/tmp/$G
 for j in "$@"; do n=$(echo "$j" | tr -c 'A-Za-z0-9_\n' '-'); echo "== $j"; tail -12 "out/$n.txt" 2>/dev/null | cut -c1-220; done
