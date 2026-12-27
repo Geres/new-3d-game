@@ -211,6 +211,17 @@ def v_moan(): return shape(voice(r.uniform(1., 1.3), [105, 128, 110, 78], [([420
 def v_croak(): return mix(croak(48, .3, .8), np.concatenate([np.zeros(L(.33)), croak(42, .3, .75)]))
 
 
+def v_crow():
+    """Кар-кар: хрипке горло, 1-3 рази."""
+    l = []
+    for _ in range(int(r.integers(1, 4))):
+        l += [shape(voice(r.uniform(.24, .34), [430, 560, 520, 400], [([1250, 1650, 1350], 170, 1), ([2500, 2900], 300, .7), ([800, 1000], 150, .5)], .35, .9, .45), .08, .35), np.zeros(L(r.uniform(.1, .2)))]
+    return far(np.concatenate(l), .25)
+
+
+def v_sparrow(): return far(np.concatenate([bird(3), np.zeros(L(.05)), bird(3)]), .1)
+
+
 def v_stone():
     n = L(.95); o = noise(n, 60, 420, .3) * (1 + 1.2 * noise(n, 8, 40)) * .5
     for _ in range(45): m = L(.05); put(o, r.uniform(0, .75) * R, ring(noise(m, 200, 4000) * env(m, .0006, .006), r.uniform(350, 1700), 160) * 7 * r.random())
@@ -254,7 +265,7 @@ def s_zap():
 def s_leaves(): n = L(.9); return shape(noise(n, 1200, 7000, .3) * (.4 + sway(n, 6, 30)) + mix(np.zeros(n), v_stone()[:n]) * .35, .15, .5)
 
 
-MANY = {k: 4 for k in ('step_snow', 'step_stone', 'step_sand', 'step_wood', 'step_water', 'hoof_stone')} | {k: 2 for k in ('v_growl', 'v_roar', 'v_beast', 'v_screech', 'v_moan', 'v_stone', 'heavy', 'whoosh', 'xbow', 'bowshot', 'clank')}
+MANY = {k: 3 for k in ('v_crow', 'v_sparrow')} | {k: 4 for k in ('step_snow', 'step_stone', 'step_sand', 'step_wood', 'step_water', 'hoof_stone')} | {k: 2 for k in ('v_growl', 'v_roar', 'v_beast', 'v_screech', 'v_moan', 'v_stone', 'heavy', 'whoosh', 'xbow', 'bowshot', 'clank')}
 ONE = ['v_hiss', 'v_croak', 'v_buzz', 'v_ghost', 's_heal', 's_holy', 's_ice', 's_dark', 's_burn', 's_zap', 's_leaves']
 LOOP = ['loop_rain', 'loop_wind', 'loop_storm', 'loop_fire', 'loop_river', 'loop_birds', 'loop_crickets', 'loop_frogs', 'loop_ghost']
 

@@ -327,6 +327,25 @@ pub async fn run() {
             at(x, z, yaw, &n).await;
         }
     }
+    // з чого складається кадр: COST=snow,home; найдорожчі моделі в полі зору
+    if has("cost") {
+        {
+            let mut s = gm();
+            (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
+        }
+        let l = std::env::var("COST").unwrap_or("snow".into());
+        for q in l.split(',') {
+            let (land, place) = q.split_once(':').unwrap_or((q, "0/72/0.2"));
+            if g().land != land {
+                go_land(Id::new(land).s()).await;
+            }
+            let k: Vec<f32> = place.split('/').map(|x| x.parse().unwrap()).collect();
+            crate::sky::force(Some(0.0));
+            at(k[0], k[1], k[2], &format!("cost_{land}_{}_{}", k[0], k[1])).await;
+            cost();
+        }
+        crate::sky::force(None);
+    }
     // негода в кожній землі: буря з грозою, вимикач, світанок, бій під дощем
     // звуки: усі файли на місці, у кожній землі свій голос; автографіка сходить униз і вертається без гойдання
     if has("sounds") {
@@ -3841,4 +3860,59 @@ async fn snaps() {
         crate::art::drop_cache();
     }
     vp.queue_free();
+}
+/// Друкує, скільки викликів і трикутників дає кожна модель у полі зору (без рівнів деталізації).
+fn cost() {
+    let cam = root().get_camera_3d().unwrap();
+    let planes = cam.get_frustum();
+    let eye = cam.get_global_position();
+    let mut m: std::collections::HashMap<String, [i64; 5]> = Default::default();
+    let mut todo: Vec<Gd<Node>> = root().get_children().iter_shared().collect();
+    while let Some(n) = todo.pop() {
+        todo.extend(n.get_children().iter_shared());
+        let Ok(i) = n.clone().try_cast::<GeometryInstance3D>() else { continue };
+        if !i.is_visible_in_tree() {
+            continue;
+        }
+        let (mesh, k) = if let Ok(q) = n.clone().try_cast::<MultiMeshInstance3D>() {
+            let Some(mm) = q.get_multimesh() else { continue };
+            (mm.get_mesh(), mm.get_instance_count() as i64)
+        } else if let Ok(q) = n.clone().try_cast::<MeshInstance3D>() {
+            (q.get_mesh(), 1)
+        } else {
+            continue;
+        };
+        let Some(mesh) = mesh else { continue };
+        let b = i.get_global_transform() * i.get_aabb();
+        let c = b.center();
+        let d = c.distance_to(eye);
+        let r = b.size.length() * 0.5;
+        let end = i.get_visibility_range_end();
+        if planes.iter_shared().any(|p| p.distance_to(c) > r) || (end > 0.0 && d > end) || d < i.get_visibility_range_begin() {
+            continue;
+        }
+        let over = i.get_material_overlay().is_some();
+        let sh = i.get_cast_shadows_setting() != geometry_instance_3d::ShadowCastingSetting::OFF;
+        for s in 0..mesh.get_surface_count() {
+            let mt = mesh.surface_get_material(s);
+            let nm = mt.as_ref().map_or("-".into(), |q| if let Ok(q) = q.clone().try_cast::<ShaderMaterial>() { q.get_shader().map_or("?".into(), |x| x.get_path().to_string().rsplit('/').next().unwrap().to_string()) } else { q.get_name().to_string() });
+            let a = mesh.surface_get_arrays(s);
+            let idx = a.at(12).try_to::<PackedInt32Array>().map_or(0, |x| x.len()) as i64;
+            let v = a.at(0).try_to::<PackedVector3Array>().map_or(0, |x| x.len()) as i64;
+            let t = if idx > 0 { idx / 3 } else { v / 3 };
+            let e = m.entry(format!("{}|{}{}", n.get_class(), nm, if over { "|СНІГ" } else { "" })).or_default();
+            e[0] += 1;
+            e[1] += t * k;
+            e[2] += over as i64;
+            e[3] += sh as i64;
+            e[4] += k;
+        }
+    }
+    let mut l: Vec<_> = m.into_iter().collect();
+    l.sort_by_key(|q| -(q.1[1] * (1 + q.1[2].min(1))));
+    for (k, v) in l.iter().take(28) {
+        godot_print!("COST {k}: викликів {} трикутників {} шар снігу {} тінь {} штук {}", v[0], v[1], v[2], v[3], v[4]);
+    }
+    let sum = |i: usize| l.iter().map(|q| q.1[i]).sum::<i64>();
+    godot_print!("COST разом: викликів {} + снігу {}, трикутників {}", sum(0), sum(2), sum(1));
 }
