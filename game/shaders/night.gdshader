@@ -60,18 +60,18 @@ void vertex(){
 void fragment(){
 	float clear = exp(-far_ * haze * 0.6);
 	float r = length(UV * 2.0 - 1.0);
-	vec3 amber = mix(vec3(1.0, 0.42, 0.11), vec3(1.0, 0.62, 0.26), COLOR.b);
+	vec3 amber = mix(vec3(1.0, 0.3, 0.05), vec3(1.0, 0.46, 0.12), COLOR.b);
 	if (kind < 0.5) {
 		// свічка десь у глибині кімнати, фіранки обабіч
 		vec2 q = UV - vec2(0.35 + 0.3 * COLOR.g, 0.62);
 		float glow = exp(-dot(q, q) * 3.2);
 		float veil = 1.0 - 0.45 * smoothstep(0.2, 0.48, abs(UV.x - 0.5)) * (0.75 + 0.25 * sin(UV.x * 70.0));
 		float flick = 0.96 + 0.04 * sin(TIME * 6.0 + COLOR.r * 50.0);
-		ALBEDO = amber * (0.5 + 1.35 * glow) * veil * flick * lit * mix(0.6, 1.0, clear);
+		ALBEDO = amber * (0.42 + 0.95 * glow) * veil * flick * lit * mix(0.6, 1.0, clear);
 		ALPHA = lit;
 	} else if (kind < 2.5 || kind > 4.5) {
 		float soft = pow(max(1.0 - r, 0.0), 2.4);
-		vec3 c = kind < 1.5 ? amber * 0.34 : kind < 2.5 ? vec3(1.0, 0.56, 0.22) * (0.42 + 1.1 * pow(max(1.0 - r * 3.2, 0.0), 1.5)) : vec3(1.0, 0.36, 0.1) * 0.36;
+		vec3 c = kind < 1.5 ? amber * 0.34 : kind < 2.5 ? vec3(1.0, 0.42, 0.11) * (0.36 + 0.9 * pow(max(1.0 - r * 3.2, 0.0), 1.5)) : vec3(1.0, 0.36, 0.1) * 0.36;
 		ALBEDO = c * soft * lit * clear;
 		ALPHA = 0.0;
 	} else if (kind < 3.5) {

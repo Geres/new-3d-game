@@ -318,7 +318,7 @@ impl World {
         self.soul(&Look { tint: Some(rgb(0.85, 0.75, 0.58)), ..folk("Male_Peasant", "Hair_SlickBack", rgb(0.24, 0.15, 0.08)) }, vec![j(-31.5, 13.4, 200.0, "PickUp_Table", "sack", 3.0), j(-28.6, 19.8, 100.0, "Interact", "sack", 4.0), j(-24.0, 23.0, 40.0, "Idle", "", 6.0)], 0.95);
         self.soul(&Look { tint: Some(rgb(0.72, 0.58, 0.68)), ..folk("Female_Peasant", "Hair_Long", rgb(0.2, 0.12, 0.08)) }, vec![j(-33.0, 23.5, 20.0, "Sweep", "broom", 16.0), j(-36.0, 21.0, 300.0, "Sweep", "broom", 14.0), j(-31.0, 27.5, 200.0, "Idle_Talking", "", 8.0)], 1.0);
         self.soul(&Look { tint: Some(rgb(0.6, 0.72, 0.85)), ..folk("Female_Peasant", "Hair_Bob", rgb(0.5, 0.3, 0.14)) }, vec![j(-24.5, 28.5, 210.0, "Idle_Talking", "", 10.0), j(-22.0, 20.0, 90.0, "Idle_FoldArms", "", 6.0), j(-27.5, 34.0, 10.0, "Farm_Watering", "", 9.0)], 1.0);
-        self.crowd(on(-28.0, 24.0), 17.0, 3, Color::WHITE);
+        self.crowd(on(-28.0, 24.0), 17.0, 1, Color::WHITE);
         // городник між грядками, мандрівець на шляху до Косарівки та нічний сторож зі смолоскипом
         self.soul(&Look { tint: Some(rgb(0.78, 0.7, 0.5)), ..folk("Female_Peasant", "Hair_Long", rgb(0.42, 0.24, 0.11)) }, vec![j(-49.0, 27.0, 250.0, "Farm_Watering", "", 10.0), j(-51.0, 23.0, 200.0, "Farm_PlantSeed", "", 9.0), j(-54.0, 27.5, 90.0, "Farm_Harvest", "", 12.0)], 1.0);
         self.soul(&Look { tint: Some(rgb(0.62, 0.55, 0.45)), ..folk("Male_Peasant", "Hair_Balding", rgb(0.4, 0.36, 0.3)) }, vec![j(-47.0, 18.6, 100.0, "PickUp_Table", "sack", 4.0), j(-74.0, 23.4, 280.0, "Idle_FoldArms", "", 5.0), j(-98.0, 29.4, 280.0, "Idle", "sack", 6.0)], 1.05);
