@@ -30,7 +30,7 @@ void fragment(){
 	float foam = shore_foam(wp.xz, bed, crest) * (1.0 - bog * 0.8);
 	// облямівка довкола паль і каменів
 	foam = max(foam, smoothstep(0.16, 0.02, deep) * 0.5 * (1.0 - bog));
-	foam = clamp(foam * 0.85 + ring.z * 0.55, 0.0, 0.92);
+	foam = clamp(foam * 0.85 + ring.z * 0.3, 0.0, 0.92);
 	float weed = duckweed(wp.xz, bed) * (1.0 - hero.w * smoothstep(1.1, 0.5, length(wp.xz - hero.xz)));
 	// відблиски сонця на дні мілини
 	float ca = pow(clamp(crest * 2.4, 0.0, 1.0), 1.5) * exp(-deep2 * 1.4) * (1.0 - bog) * calm;
