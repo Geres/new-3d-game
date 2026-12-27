@@ -17,8 +17,8 @@ const FW: Vector3 = Vector3::new(0.0, 0.0, 1.0);
 /// На який кут повернути зброю навколо держака, щоб лезо дивилося туди, куди кісточки пальців.
 pub fn edge(m: &str) -> f32 {
     match m {
-        "@halberd" | "@scythe" | "@crossbow" => PI,
-        "Axe_Bronze" => -PI / 2.0,
+        "@halberd" | "@scythe" => PI,
+        "Axe_Bronze" | "@crossbow" => -PI / 2.0,
         m if m.contains("Axe") || m.contains("Hammer") || m.contains("Sword") || m.contains("Dagger") => PI / 2.0,
         _ => 0.0,
     }
@@ -199,18 +199,18 @@ fn script(clip: &str, kind: &str, shield: bool, guarded: bool) -> (f32, bool, Ve
             ])
         }
         "Crossbow_Shot" => {
-            let hold = |p: [f32; 3], up: f32| h(p, [0.02, up, 1.0]).edge(0.0, 1.0, -up).elb(-1.0, -0.45, -0.3);
+            let hold = |p: [f32; 3], up: f32| h(p, [0.02, up, 1.0]).edge(1.0, 0.0, 0.0).elb(-1.0, -0.3, -0.3);
             let aim = K { r: Some(hold([-0.12, 0.13, 0.27], 0.0)), haft: Some(0.3), turn: -0.5, hip: -0.35, lean: 0.06, nod: 0.12, lf: [0.0, 0.0, 0.14, -0.1, 0.0], rf: [-0.03, 0.0, -0.14, -0.7, 0.0], drop: 0.04, ..Z };
             // набій: ложе донизу, ліва рука тягне тятиву від плечей до зачепа
-            let low = K { r: Some(h([-0.17, -0.22, 0.27], [0.3, -0.72, 0.62]).edge(0.1, 0.65, 0.75).elb(-1.0, -0.2, -0.5)), lean: 0.2, nod: 0.3, turn: -0.2, hip: -0.2, drop: 0.07, ..aim };
+            let low = K { r: Some(h([-0.17, -0.22, 0.27], [0.3, -0.72, 0.62]).edge(0.94, 0.16, -0.27).elb(-1.0, -0.2, -0.5)), lean: 0.2, nod: 0.3, turn: -0.2, hip: -0.2, drop: 0.07, ..aim };
             (2.0, false, vec![
                 Z,
                 K { t: 0.34, ..aim },
                 K { t: b, ..aim },
                 K { t: b + 0.05, e: E::Slow, r: Some(hold([-0.13, 0.16, 0.2], 0.14)), lean: -0.05, ..aim },
                 K { t: b + 0.26, ..aim },
-                K { t: 1.18, haft: Some(0.46), ..low },
-                K { t: 1.5, haft: Some(0.2), lean: 0.1, ..low },
+                K { t: 1.18, haft: Some(0.36), ..low },
+                K { t: 1.5, haft: Some(0.16), lean: 0.1, ..low },
                 K { t: 1.68, haft: Some(0.3), ..low },
                 K { t: 2.0, ..Z },
             ])
@@ -230,8 +230,8 @@ fn script(clip: &str, kind: &str, shield: bool, guarded: bool) -> (f32, bool, Ve
         "Axe_Throw" | "Spear_Throw" | "Torch_Throw" => {
             let spear = clip == "Spear_Throw";
             let l = Some(h([0.2, 0.06, 0.46], [-0.4, 1.0, 0.1]));
-            let back = if spear { h([-0.33, 0.3, -0.22], [0.12, 0.12, 1.0]).elb(-1.0, -0.2, -0.1) } else { h([-0.3, 0.34, -0.16], [0.1, 0.5, -0.8]).edge(0.0, 0.85, 0.5).elb(-1.0, 0.0, 0.2) };
-            let let_go = if spear { h([-0.16, 0.34, 0.42], [0.0, 0.0, 1.0]) } else { h([-0.14, 0.34, 0.42], [0.0, 0.7, 0.7]).edge(0.0, -0.5, 0.8) };
+            let back = if spear { h([-0.33, 0.3, -0.2], [0.12, 0.12, 1.0]).edge(1.0, 0.35, 0.0).elb(-1.0, -0.4, -0.2) } else { h([-0.3, 0.34, -0.16], [0.1, 0.5, -0.8]).edge(0.0, 0.85, 0.5).elb(-1.0, 0.0, 0.2) };
+            let let_go = if spear { h([-0.16, 0.34, 0.42], [0.0, 0.0, 1.0]).edge(1.0, 0.5, 0.0).elb(-1.0, -0.3, 0.0) } else { h([-0.14, 0.34, 0.42], [0.0, 0.7, 0.7]).edge(0.0, -0.5, 0.8) };
             let end = K { r: Some(h([0.06, -0.3, 0.42], [0.2, 0.0, 1.0])), l: Some(h([0.32, -0.22, -0.05], [0.0, 0.4, 1.0])), lean: 0.4, turn: 0.5, hip: 0.3, drop: 0.1, z: 0.16, lf: [0.0, 0.0, 0.34, 0.0, 0.0], rf: [-0.03, 0.05, -0.14, -0.4, 0.6], ..Z };
             (1.8, false, vec![
                 Z,
@@ -275,6 +275,7 @@ fn script(clip: &str, kind: &str, shield: bool, guarded: bool) -> (f32, bool, Ve
                 K { t: b, r: Some(h([0.0, -0.1, 0.46], [0.15, -0.12, 1.0]).edge(0.75, -0.65, -0.1).elb(-0.8, -0.6, 0.0)), haft: g, lean: 0.3, turn: 0.35, hip: 0.2, z: 0.16, drop: 0.12, lf, rf, ..Z },
                 K { t: b + 0.14, e: E::Slow, ..low },
                 K { t: b + 0.3, ..low },
+                K { t: 1.26, r: Some(h([-0.16, -0.16, 0.32], [0.1, 0.95, 0.3])), haft: g, lean: 0.06, turn: 0.1, z: 0.05, drop: 0.04, ..Z },
                 K { t: 1.6, ..Z },
             ])
         }
@@ -315,10 +316,10 @@ fn script(clip: &str, kind: &str, shield: bool, guarded: bool) -> (f32, bool, Ve
             (1.3, false, vec![Z, K { t: 0.3, ..back }, K { t: 0.38, lf: [0.0, 0.05, 0.28, 0.0, -0.1], ..back }, K { t: b, e: E::Fast, ..hit }, K { t: b + 0.12, ..hit }, K { t: b + 0.3, ..back }, K { t: 1.3, ..Z }])
         }
         "Shield_Thrust" => {
-            // щит прикриває, спис б'є з-над плеча
+            // щит прикриває, спис б'є з-під руки
             let (lf, rf) = ([0.0, 0.0, 0.36, 0.0, 0.0], [-0.04, 0.05, -0.18, -0.6, 0.45]);
-            let back = K { r: Some(h([-0.33, 0.22, -0.16], [0.14, -0.04, 1.0]).edge(0.0, 1.0, 0.0).elb(-1.0, -0.5, 0.0)), l: Some(h([0.14, 0.0, 0.36], [-0.1, 1.0, 0.0]).edge(-0.1, 0.0, 1.0)), turn: -0.65, hip: -0.35, lean: -0.05, z: -0.05, drop: 0.05, lf: [0.0, 0.0, 0.12, 0.0, 0.0], rf: [-0.04, 0.0, -0.18, -0.8, 0.0], ..Z };
-            let hit = K { r: Some(h([-0.14, 0.2, 0.5], [0.05, -0.12, 1.0]).edge(0.0, 1.0, 0.2).elb(-1.0, -0.3, 0.0)), l: Some(h([0.27, -0.05, 0.22], [0.0, 1.0, 0.0]).edge(0.4, 0.0, 1.0)), turn: 0.35, hip: 0.15, lean: 0.24, z: 0.2, drop: 0.1, lf, rf, ..Z };
+            let back = K { r: Some(h([-0.31, -0.12, -0.16], [0.14, 0.06, 1.0]).edge(0.0, -1.0, 0.0).elb(-0.6, 0.1, -1.0)), l: Some(h([0.14, 0.0, 0.36], [-0.1, 1.0, 0.0]).edge(-0.1, 0.0, 1.0)), turn: -0.65, hip: -0.35, lean: -0.05, z: -0.05, drop: 0.05, lf: [0.0, 0.0, 0.12, 0.0, 0.0], rf: [-0.04, 0.0, -0.18, -0.8, 0.0], ..Z };
+            let hit = K { r: Some(h([-0.15, -0.08, 0.46], [0.05, 0.1, 1.0]).edge(0.1, -1.0, 0.1).elb(-0.8, -0.3, -0.5)), l: Some(h([0.27, -0.05, 0.22], [0.0, 1.0, 0.0]).edge(0.4, 0.0, 1.0)), turn: 0.35, hip: 0.15, lean: 0.24, z: 0.2, drop: 0.1, lf, rf, ..Z };
             (1.25, false, vec![Z, K { t: 0.3, ..back }, K { t: 0.36, ..back }, K { t: b, e: E::Fast, ..hit }, K { t: b + 0.12, ..hit }, K { t: 1.25, ..Z }])
         }
         "Dagger_Stab" => {
@@ -326,7 +327,7 @@ fn script(clip: &str, kind: &str, shield: bool, guarded: bool) -> (f32, bool, Ve
             let (lf, rf) = ([0.0, 0.0, 0.1, 0.0, 0.0], [0.0, 0.0, 0.3, 0.1, 0.0]);
             let l = Some(h([0.2, 0.02, 0.3], [-0.6, 0.8, 0.2]));
             let near = |x: f32, y: f32| h([x, y, 0.05], [0.2, 0.25, 1.0]).elb(-0.9, -0.5, -0.8);
-            let far = |y: f32| h([-0.08, y, 0.52], [0.25, 0.35, 0.9]).edge(0.0, -0.7, 0.7).elb(-0.8, -0.8, 0.0);
+            let far = |y: f32| h([-0.08, y, 0.58], [0.25, 0.35, 0.9]).edge(0.0, -0.7, 0.7).elb(-0.8, -0.8, 0.0);
             let hit = K { r: Some(far(0.0)), l: Some(h([0.3, -0.1, -0.02], [0.0, 0.7, 0.7])), turn: 0.6, hip: 0.35, lean: 0.24, z: 0.24, drop: 0.13, lf: [0.0, 0.05, -0.08, 0.0, 0.5], rf, ..Z };
             (1.05, false, vec![
                 Z,
@@ -393,7 +394,7 @@ fn script(clip: &str, kind: &str, shield: bool, guarded: bool) -> (f32, bool, Ve
             let (lf, rf) = ([0.02, 0.0, 0.16, 0.0, 0.0], [-0.05, 0.0, -0.16, -0.6, 0.0]);
             let s = K { lean: 0.12, drop: 0.12, turn: -0.35, hip: -0.25, lf, rf, ..Z };
             let k = if shield {
-                K { l: Some(h([0.05, 0.08, 0.36], [-0.05, 1.0, 0.05]).edge(-0.05, 0.0, 1.0)), r: Some(if kind == "guard" { h([-0.3, 0.1, 0.02], [0.1, 0.0, 1.0]).edge(0.0, 1.0, 0.0).elb(-1.0, -0.5, 0.0) } else { h([-0.3, -0.16, 0.1], [0.12, 0.8, 0.5]) }), ..s }
+                K { l: Some(h([0.05, 0.08, 0.36], [-0.05, 1.0, 0.05]).edge(-0.05, 0.0, 1.0)), r: Some(if kind == "guard" { h([-0.3, -0.14, -0.02], [0.12, 0.12, 1.0]).edge(0.0, -1.0, 0.1).elb(-0.7, 0.0, -1.0) } else { h([-0.3, -0.16, 0.1], [0.12, 0.8, 0.5]) }), ..s }
             } else {
                 match kind {
                     "spear" => K { r: Some(h([-0.25, -0.2, -0.05], [0.12, 0.16, 1.0]).edge(0.0, -1.0, 0.0).elb(-0.8, 0.0, -1.0)), haft: Some(0.42), ..s },
@@ -508,6 +509,19 @@ fn solve(rig: &Rig, b0: &Body, like: &Body, len: f32, keys: &[K], tag: &str) -> 
     let rest = [still("r"), still("l")];
     let debug = std::env::var("MOVES").is_ok();
     let n = (len * 30.0).round().max(1.0) as i32;
+    // випади тримають древко прямо, у рубальних ударах зап'ясток гнеться не далі, ніж у живої людини
+    let limit = if tag.contains("Thrust") || tag.contains("Spear_Throw") || tag.contains("_Shot") { 96.0f32 } else { 68.0 }.to_radians();
+    let bend = |g: &[Transform3D], s: &str| {
+        let hd = g[rig.b(&format!("hand_{s}"))];
+        ((hd.origin - g[rig.b(&format!("lowerarm_{s}"))].origin).normalized_or_zero(), hd.basis.orthonormalized().col_b())
+    };
+    let soft = |b: &Body, s: &str, x: Fix| -> Fix {
+        let mut c = b.clone();
+        rig.grab(&mut c, s, x.0, x.1, x.2);
+        let (fore, y) = bend(&rig.globals(&c), s);
+        let (a, ax) = (fore.dot(y).clamp(-1.0, 1.0).acos(), y.cross(fore));
+        if a <= limit || ax.length() < 1e-3 { x } else { (x.0, Basis::from_axis_angle(ax.normalized_or_zero(), a - limit) * x.1, x.2) }
+    };
     let mut out = vec![];
     for f in 0..=n {
         let t = len * f as f32 / n as f32;
@@ -582,8 +596,9 @@ fn solve(rig: &Rig, b0: &Body, like: &Body, len: f32, keys: &[K], tag: &str) -> 
             l = blend(&b, "l", None);
             r = blend(&b, "r", Some(l));
         } else {
-            r = blend(&b, "r", None);
-            l = blend(&b, "l", Some(r));
+            r = soft(&b, "r", blend(&b, "r", None));
+            let x = blend(&b, "l", Some(r));
+            l = if p.haft.is_some() && q.haft.is_some() { x } else { soft(&b, "l", x) };
         }
         for (s, x) in [("r", r), ("l", l)] {
             rig.grab(&mut b, s, x.0, x.1, x.2);
@@ -595,9 +610,9 @@ fn solve(rig: &Rig, b0: &Body, like: &Body, len: f32, keys: &[K], tag: &str) -> 
             for (s, x) in [("r", r), ("l", l)] {
                 let hd = g[rig.b(&format!("hand_{s}"))];
                 let miss = (hd.origin + hd.basis.orthonormalized() * crate::grip::PALM - x.0).length();
-                let fore = (hd.origin - g[rig.b(&format!("lowerarm_{s}"))].origin).normalized_or_zero();
-                let bend = fore.dot(hd.basis.orthonormalized().col_b()).clamp(-1.0, 1.0).acos().to_degrees();
-                line += &format!(" {s}{}{miss:.2} w{bend:.0}", if miss > 0.03 || bend > 65.0 { "!" } else { " " });
+                let (fore, y) = bend(&g, s);
+                let w = fore.dot(y).clamp(-1.0, 1.0).acos().to_degrees();
+                line += &format!(" {s}{}{miss:.2} w{w:.0}", if miss > 0.03 || w > 70.0 { "!" } else { " " });
             }
             godot_print!("{line}");
         }
