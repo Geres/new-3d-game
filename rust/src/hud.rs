@@ -46,7 +46,7 @@ impl Hud {
         let mut c = compass.clone();
         now_on(&compass, "draw", move || paint(&mut c));
 
-        let mut q = panel(&style(rgba(0.06, 0.05, 0.05, 0.6), NONE, 0, 6, 14.0));
+        let mut q = panel(&card_box(COPPER.with_alpha(0.55), 14.0));
         pass(&q);
         let mut v = vb(2);
         pass(&v);
