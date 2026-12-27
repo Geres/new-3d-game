@@ -7,12 +7,9 @@ uniform float paved = 0.0;
 uniform float snow = 0.0;
 uniform float bog = 0.0;
 uniform float sand = 0.0;
-<<<<<<< HEAD
 // земля з річкою чи калюжами: берег темний від води
 uniform float wet = 0.0;
-=======
 global uniform float land_wet;
->>>>>>> w/sky
 varying vec3 wp;
 varying vec3 wn;
 void vertex(){ wp = VERTEX; wn = NORMAL; }

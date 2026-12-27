@@ -3464,18 +3464,12 @@ async fn chase(q: usize, s: usize) -> bool {
         x.stacks[q].snap = true;
         x.turn_to(q, to);
         x.pop(q, "Навздогін!", rgb(1.0, 0.7, 0.4));
-<<<<<<< HEAD
-        x.anim(q, &x.stacks[q].u.hit, 1.5);
-        x.swing_fx(q, s, 0.22);
-    }
-    wait(0.38).await;
-=======
         let (nm, t) = crate::moves::blow(x.stacks[q].figs.first(), &x.stacks[q].u.hit, false, 1.5);
         x.anim(q, &nm, 1.5);
+        x.swing_fx(q, s, (t - 0.12).max(0.0));
         t
     };
     wait(at).await;
->>>>>>> w/moves
     snd::play("blade", 0.7);
     let r = b().damage(q, s, false, true);
     {
@@ -3594,13 +3588,9 @@ async fn strike(a: usize, d: usize, back: bool) {
     wait(0.16).await;
     let at = {
         let x = b();
-<<<<<<< HEAD
-        x.anim(a, &x.stacks[a].u.hit, 1.15);
-        x.swing_fx(a, d, 0.27);
-=======
         let (nm, t) = crate::moves::blow(x.stacks[a].figs.first(), &x.stacks[a].u.hit, back, 1.15);
         x.anim(a, &nm, 1.15);
->>>>>>> w/moves
+        x.swing_fx(a, d, (t - 0.14).max(0.0));
         if x.fast <= 5.0 {
             slide(&x.stacks[a].node, "position", home + (to - home).normalized_or_zero() * 0.75, t * 0.6 / x.fast);
         }

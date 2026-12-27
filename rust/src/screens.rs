@@ -2475,18 +2475,14 @@ pub async fn settings() {
             5 => ["Вимкнено", "Прості", "Повні"][cfg().shadows.clamp(0, 2) as usize].into(),
             8 => yes(cfg().weather).into(),
             6 => ["Легкі", "Звичайні", "Чіткі"][cfg().tex.clamp(0, 2) as usize].into(),
-            8 => yes(cfg().cine).into(),
+            9 => yes(cfg().cine).into(),
             _ => db::HARD[g().diff.clamp(0, 2) as usize].0.into(),
         }
     };
     // складність змінюється лише в самій грі
     let play = crate::player::ready();
     // графіка стоїть поруч: загальна, тіні, текстури
-<<<<<<< HEAD
-    for (k, t) in [(0, "Графіка"), (5, "Тіні"), (6, "Текстури"), (8, "Погода"), (1, "На весь екран"), (2, "Частота кадрів"), (3, "Інвертувати камеру"), (4, "Підказки"), (7, "Складність боїв")].into_iter().filter(|q| q.0 != 7 || play) {
-=======
-    for (k, t) in [(0, "Графіка"), (5, "Тіні"), (6, "Текстури"), (1, "На весь екран"), (2, "Частота кадрів"), (3, "Інвертувати камеру"), (4, "Підказки"), (8, "Кіно в бою"), (7, "Складність боїв")].into_iter().filter(|q| q.0 != 7 || play) {
->>>>>>> w/battle
+    for (k, t) in [(0, "Графіка"), (5, "Тіні"), (6, "Текстури"), (8, "Погода"), (1, "На весь екран"), (2, "Частота кадрів"), (3, "Інвертувати камеру"), (4, "Підказки"), (9, "Кіно в бою"), (7, "Складність боїв")].into_iter().filter(|q| q.0 != 7 || play) {
         gr.add_child(&label(t, 22, TEXT));
         let me: Rc<RefCell<Option<Gd<Button>>>> = Rc::default();
         let m = me.clone();
@@ -2510,11 +2506,8 @@ pub async fn settings() {
                     3 => c.invert = !c.invert,
                     5 => c.shadows = (c.shadows + 1) % 3,
                     6 => c.tex = (c.tex + 1) % 3,
-<<<<<<< HEAD
                     8 => c.weather = !c.weather,
-=======
-                    8 => c.cine = !c.cine,
->>>>>>> w/battle
+                    9 => c.cine = !c.cine,
                     _ => c.tips = !c.tips,
                 }
             }
