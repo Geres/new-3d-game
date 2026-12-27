@@ -55,6 +55,11 @@ pub fn music(n: &str) {
             return;
         }
         s.now = n.into();
+        // земля без музики: чути лише світ довкола
+        if n.is_empty() {
+            s.music.stop();
+            return;
+        }
         let mut st = crate::files::sound("music", n);
         st.set_loop(n != "victory");
         s.music.set_stream(&st);
@@ -96,9 +101,9 @@ pub fn heard() -> Vec<(&'static str, f32)> {
     l
 }
 /// Усі назви груп: для перевірки, що кожен файл на місці.
-pub const ALL: [&str; 43] = [
+pub const ALL: [&str; 45] = [
     "step", "hoof", "blade", "hurt", "fall", "bow", "arrow", "coins", "page", "click", "error", "ok", "magic", "fire", "chest", "thunder", "horn", "cloth", "wood", "step_snow", "step_stone", "step_sand", "step_wood", "step_water",
-    "hoof_stone", "v_growl", "v_roar", "v_beast", "v_screech", "v_hiss", "v_moan", "v_croak", "v_stone", "v_buzz", "v_ghost", "heavy", "whoosh", "xbow", "clank", "s_ice", "s_zap", "s_burn", "s_leaves",
+    "hoof_stone", "v_growl", "v_roar", "v_beast", "v_screech", "v_hiss", "v_moan", "v_croak", "v_stone", "v_buzz", "v_ghost", "heavy", "whoosh", "xbow", "clank", "v_crow", "v_sparrow", "s_ice", "s_zap", "s_burn", "s_leaves",
 ];
 pub fn there(n: &str) -> bool {
     !set(n).is_empty() && set(n).iter().all(|f| ResourceLoader::singleton().exists(&format!("res://assets/sfx/{f}.ogg")) || crate::files::home().join(format!("sounds/{f}.ogg")).exists())
@@ -146,6 +151,8 @@ fn set(n: &str) -> &[&str] {
         "v_croak" => &["v_croak"],
         "v_buzz" => &["v_buzz"],
         "v_ghost" => &["v_ghost"],
+        "v_crow" => &["v_crow0", "v_crow1", "v_crow2"],
+        "v_sparrow" => &["v_sparrow0", "v_sparrow1", "v_sparrow2"],
         "heavy" => &["heavy0", "heavy1"],
         "whoosh" => &["whoosh0", "whoosh1"],
         "xbow" => &["xbow0", "xbow1"],

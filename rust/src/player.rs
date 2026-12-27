@@ -93,7 +93,12 @@ impl Player {
             .collect();
         let mut cam = Camera3D::new_alloc();
         cam.set_fov(62.0);
-        cam.set_far(420.0);
+        // далі туман однаково ховає все
+        cam.set_far(match crate::world::ready().then(|| crate::world::w().land) {
+            Some(Land::Snow) => 320.0,
+            Some(Land::Bog) => 270.0,
+            _ => 420.0,
+        });
         cam.set_near(0.15);
         cam.set_physics_interpolation_mode(PhysicsInterpolationMode::OFF);
         host.add_child(&cam);

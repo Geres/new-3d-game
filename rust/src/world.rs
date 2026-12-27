@@ -142,6 +142,8 @@ pub struct World {
     pub hour: f32,
     pub night: crate::night::Night,
     pub critters: crate::critters::Critters,
+    /// Кому вже призначено межу видимості й скільки було вузлів.
+    tamed: (std::collections::HashSet<InstanceId>, i32),
     pub crypt: Option<crate::crypt::Crypt>,
     pub snow: Option<crate::snow::Snow>,
     pub bog: Option<crate::bog::Bog>,
@@ -309,6 +311,7 @@ impl World {
             hour: -1.0,
             night: Default::default(),
             critters: Default::default(),
+            tamed: Default::default(),
             crypt: None,
             snow: None,
             bog: None,
@@ -355,6 +358,23 @@ impl World {
 
     pub fn add<T: Inherits<Node> + GodotClass>(&mut self, n: &Gd<T>) {
         self.root.add_child(&n.clone().upcast::<Node>());
+    }
+    /// Дрібне здалеку не малюється: межа росте разом із розміром речі, будинки й скелі видно завжди.
+    pub fn tame(&mut self) {
+        let n = self.root.get_child_count();
+        if n == self.tamed.1 {
+            return;
+        }
+        self.tamed.1 = n;
+        let k = [0.7, 1.0, 1.25][g::cfg().look()] * if matches!(self.land, Land::Snow | Land::Bog) { 0.8 } else { 1.0 };
+        for c in self.root.get_children().iter_shared() {
+            if self.tamed.0.insert(c.instance_id()) {
+                tame(&c, k);
+            }
+        }
+        if self.tamed.0.len() > n as usize * 2 + 2000 {
+            self.tamed.0 = self.root.get_children().iter_shared().map(|c| c.instance_id()).collect();
+        }
     }
     pub fn rr(&mut self, a: f32, b: f32) -> f32 {
         self.rng.randf_range(a, b)
@@ -666,6 +686,7 @@ impl World {
             self.beam_in = 0.6;
             self.beacons();
         }
+        self.tame();
         self.age_in -= dt;
         if self.age_in <= 0.0 {
             self.age_in = 2.0;
@@ -832,6 +853,8 @@ impl World {
         v.set_anisotropic_filtering_level([viewport::AnisotropicFiltering::DISABLED, viewport::AnisotropicFiltering::ANISOTROPY_4X, viewport::AnisotropicFiltering::ANISOTROPY_16X][t]);
         v.set_msaa_3d([viewport::Msaa::DISABLED, viewport::Msaa::MSAA_2X, viewport::Msaa::MSAA_4X][q]);
         v.set_scaling_3d_scale(sharpness());
+        // наскільки помітною на екрані може бути підміна далекої моделі простішою
+        v.set_mesh_lod_threshold([3.0, 1.8, 1.0][q]);
         self.flora_quality(q);
     }
 
@@ -1661,4 +1684,20 @@ pub fn particles(pm: &Gd<ParticleProcessMaterial>, m: &Gd<StandardMaterial3D>, s
 thread_local!(static BANNER: std::cell::RefCell<Option<Gd<ArrayMesh>>> = const { std::cell::RefCell::new(None) });
 pub fn drop_all() {
     BANNER.with(|f| f.borrow_mut().take());
+}
+fn tame(n: &Gd<Node>, k: f32) {
+    if let Ok(mut m) = n.clone().try_cast::<MeshInstance3D>()
+        && m.get_visibility_range_end() == 0.0
+        && m.get_visibility_range_begin() == 0.0
+        && m.get_mesh().is_some()
+    {
+        let s = (m.get_global_transform().basis.get_scale() * m.get_aabb().size).length();
+        if s > 0.0 && s < 8.0 {
+            m.set_visibility_range_end((55.0 + 30.0 * s) * k);
+            m.set_visibility_range_end_margin(3.0);
+        }
+    }
+    for c in n.get_children().iter_shared() {
+        tame(&c, k);
+    }
 }

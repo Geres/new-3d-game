@@ -134,6 +134,12 @@ impl World {
         if self.land == Land::Crypt {
             return;
         }
+        // за туманом Кряжа й Драговини дерев однаково не видно
+        let seen = match self.land {
+            Land::Snow => 215.0,
+            Land::Bog => 200.0,
+            _ => 260.0,
+        };
         let mut d = Dice(0x9E37_79B9_7F4A_7C15 ^ (self.land as u64 + 3) * 7_919);
         let mut dens = FastNoiseLite::new_gd();
         dens.set_seed(61);
@@ -174,7 +180,7 @@ impl World {
             let t = tint.map(f32::from_bits);
             if self.land == Land::Sand && n.starts_with('@') {
                 let m = self.own_mesh(n);
-                self.scatter(&m, &l, 64.0, 260.0, true, false);
+                self.scatter(&m, &l, 64.0, seen, true, false);
                 continue;
             }
             let m = self.mesh_of(n.trim_start_matches('@'), 7.0, if self.land == Land::Home { 0.14 } else { 0.05 }, rgb(t[0], t[1], t[2]), 0.33);
@@ -185,7 +191,7 @@ impl World {
                     }
                 }
             }
-            self.scatter(&m, &l, 64.0, 260.0, true, false);
+            self.scatter(&m, &l, 64.0, seen, true, false);
         }
         // каміння: на кам'яних полях його багато й воно більше
         let mut rocks: HashMap<&'static str, Vec<Transform3D>> = HashMap::new();
@@ -208,7 +214,10 @@ impl World {
             if self.land == Land::Sand {
                 crate::sand::warm(&m);
             }
-            self.scatter(&m, &l, 64.0, 260.0, true, false);
+            let out = self.scatter(&m, &l, 64.0, seen, true, false);
+            if self.land == Land::Snow {
+                self.cap_all(out);
+            }
         }
         self.sprouts();
     }
