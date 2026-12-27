@@ -284,18 +284,22 @@ fn paint_disc(c: &mut Gd<Control>) {
             put(c, s.pos, 3.4, rgb(1.0, 0.36, 0.16), false);
         }
     }
-    let goals = w.goals();
+    let mut goals = w.goals();
+    goals.sort_by_key(|q| (q.main, q.aim == world::Aim::Give));
     for q in w.side_marks().into_iter().filter(|q| !goals.iter().any(|g| dist2(g.pos.x, g.pos.z, q.x, q.z) < 2.0)) {
         put(c, q, 3.6, rgb(0.6, 0.85, 1.0), false);
     }
     if !pl.mounted && pl.riding {
         put(c, pl.horse.get_position(), 3.2, rgb(0.8, 0.62, 0.4), false);
     }
-    for q in w.goals() {
+    for q in &goals {
+        if q.aim == world::Aim::Later {
+            continue;
+        }
         // цілі завдань лишаються на краю кружка, навіть коли до них далеко
         let d = v2(q.pos.x - me.x, q.pos.z - me.z) * k;
         let far = d.length() > r - 7.0;
-        if far && !q.main && dist2(q.pos.x, q.pos.z, me.x, me.z) > 260.0 {
+        if far && !q.main && (q.aim == world::Aim::Take || dist2(q.pos.x, q.pos.z, me.x, me.z) > 260.0) {
             continue;
         }
         sign(c, o + d.limit_length(Some(r - 7.0)), if far { 6.5 } else { 8.5 }, q.aim, q.main);
@@ -324,7 +328,10 @@ pub fn sign(c: &mut Gd<Control>, p: Vector2, r: f32, a: world::Aim, main: bool) 
     c.draw_colored_polygon(&gem(r * 1.55 * k), col.with_alpha(0.35));
     c.draw_colored_polygon(&gem(r * 1.28), rgba(0.05, 0.03, 0.02, 0.98));
     c.draw_colored_polygon(&gem(r * 1.12), col);
-    if a == world::Aim::Talk {
+    if matches!(a, world::Aim::Give | world::Aim::Later) {
+        // галочка: тут завдання здають
+        c.draw_polyline_ex(&PackedVector2Array::from([p + v2(-0.5, 0.02) * r, p + v2(-0.12, 0.4) * r, p + v2(0.52, -0.38) * r]), rgb(0.1, 0.06, 0.03)).width((r * 0.3).max(1.8)).antialiased(true).done();
+    } else if matches!(a, world::Aim::Talk | world::Aim::Take) {
         c.draw_string_ex(&bold(), p + v2(-r, r * 0.52), "!").alignment(HorizontalAlignment::CENTER).width(r * 2.0).font_size((r * 1.55) as i32).modulate(rgb(0.1, 0.06, 0.03)).done();
     } else {
         let z = r * if a == world::Aim::Foe { 1.35 } else { 1.05 };
@@ -395,11 +402,12 @@ fn paint(c: &mut Gd<Control>) {
     }
     // цілі завдань поверх усього й завжди з відстанню; ближчі малюються останніми
     let mut goals = goals;
+    goals.retain(|q| q.aim != world::Aim::Later && (q.aim != world::Aim::Take || far(q.pos) < 180.0));
     goals.sort_by(|a, b| far(b.pos).total_cmp(&far(a.pos)));
     let mut told: Vec<f32> = vec![];
     for q in goals.iter().rev() {
         let x = wide * 0.5 + (bear(q.pos) / span).clamp(-0.475, 0.475) * wide;
-        if (q.main || bear(q.pos).abs() < span * 0.48) && told.iter().all(|u| (u - x).abs() > 52.0) {
+        if (q.main || q.aim == world::Aim::Give || bear(q.pos).abs() < span * 0.48) && told.iter().all(|u| (u - x).abs() > 52.0) {
             told.push(x);
             let t = format!("{} м", far(q.pos) as i32);
             c.draw_string_outline_ex(&f, v2(x - 40.0, 55.0), &t).alignment(HorizontalAlignment::CENTER).width(80.0).font_size(18).size(7).modulate(rgba(0.0, 0.0, 0.0, 0.85)).done();
@@ -409,7 +417,8 @@ fn paint(c: &mut Gd<Control>) {
     for q in &goals {
         let x = wide * 0.5 + (bear(q.pos) / span).clamp(-0.475, 0.475) * wide;
         // побічні цілі за спиною не громадяться по краях, головна видна завжди
-        if q.main || bear(q.pos).abs() < span * 0.48 {
+        // виконане теж видно завжди: інакше забувається, куди його нести
+        if q.main || q.aim == world::Aim::Give || bear(q.pos).abs() < span * 0.48 {
             sign(c, v2(x, 21.0), 14.0, q.aim, q.main);
         }
     }

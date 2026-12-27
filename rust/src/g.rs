@@ -1500,6 +1500,11 @@ pub fn side_ready(d: &db::Side) -> bool {
     let (a, b) = side_count(d);
     side_state(&d.id) == 1 && a >= b && d.battle.is_none_or(|b| won(&b))
 }
+/// Кому здавати завдання; якщо він в іншій землі, то й де саме.
+pub fn giver(d: &db::Side) -> String {
+    let who = if d.hunt.is_some() { "дошка полювань" } else { d.who.as_str() };
+    if d.land == g().land { who.into() } else { format!("{who} ({})", db().lands[&d.land].title) }
+}
 /// Узяті завдання для вікна карти й підказки на екрані.
 pub fn side_list() -> Vec<(&'static db::Side, String)> {
     db().side
@@ -1507,7 +1512,7 @@ pub fn side_list() -> Vec<(&'static db::Side, String)> {
         .filter(|d| side_state(&d.id) == 1)
         .map(|d| {
             let (a, b) = side_count(d);
-            (d, if side_ready(d) { if d.by.is_some() { format!("Поговори із супутником: {}", d.who) } else { format!("Повернися: {}", d.who) } } else if d.trail { if trail_done(d) { "Слід скінчився. Ворог там, де позначка на карті".into() } else { format!("{}: {} із {}", d.goal, trail(d), d.spots.len()) } } else if d.battle.is_some() { d.goal.clone() } else { format!("{} ({a}/{b})", d.goal) })
+            (d, if side_ready(d) { if d.by.is_some() { format!("Поговори із супутником: {}", d.who) } else { format!("Готово! Здай: {}", giver(d)) } } else if d.trail { if trail_done(d) { "Слід скінчився. Ворог там, де позначка на карті".into() } else { format!("{}: {} із {}", d.goal, trail(d), d.spots.len()) } } else if d.battle.is_some() { d.goal.clone() } else { format!("{} ({a}/{b})", d.goal) })
         })
         .collect()
 }

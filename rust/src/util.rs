@@ -166,6 +166,10 @@ pub fn ball(r: f32, m: &Gd<StandardMaterial3D>) -> Gd<SphereMesh> {
     let mut b = SphereMesh::new_gd();
     b.set_radius(r);
     b.set_height(r * 2.0);
+    // дрібній кульці не треба чотирьох тисяч трикутників
+    let (s, k) = if r < 0.05 { (10, 5) } else if r < 0.3 { (20, 10) } else { (36, 18) };
+    b.set_radial_segments(s);
+    b.set_rings(k);
     b.set_material(m);
     b
 }

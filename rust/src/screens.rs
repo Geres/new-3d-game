@@ -34,8 +34,11 @@ pub fn drop_all() {
     KEYS.with(|a| a.borrow_mut().clear());
 }
 
+type Keys = Vec<(&'static str, Rc<dyn Fn()>)>;
 pub(crate) struct Win {
     pub root: Gd<ColorRect>,
+    /// Кнопки вікна, що лишилося під цим: вернуться, коли це закриється.
+    under: (Option<Rc<dyn Fn()>>, Keys),
 }
 impl Win {
     pub(crate) fn open(dim: f32) -> Win {
@@ -45,7 +48,8 @@ impl Win {
         fill(&r);
         STACK.with(|s| s.borrow_mut().push(r.clone()));
         Input::singleton().set_mouse_mode(input::MouseMode::VISIBLE);
-        Win { root: r }
+        let under = (ALT.with(|a| a.borrow_mut().take()), KEYS.with(|a| std::mem::take(&mut *a.borrow_mut())));
+        Win { root: r, under }
     }
     pub(crate) fn center(&mut self, w: f32) -> Gd<VBoxContainer> {
         let mut cc = CenterContainer::new_alloc();
@@ -66,8 +70,8 @@ impl Win {
     }
     pub(crate) fn close(self) {
         STACK.with(|s| s.borrow_mut().retain(|x| *x != self.root));
-        ALT.with(|a| *a.borrow_mut() = None);
-        KEYS.with(|a| a.borrow_mut().clear());
+        ALT.with(|a| *a.borrow_mut() = self.under.0);
+        KEYS.with(|a| *a.borrow_mut() = self.under.1);
         kill(Some(self.root));
     }
 }
@@ -97,7 +101,7 @@ pub fn input(e: &Gd<InputEvent>) -> bool {
         let mut l = vec![];
         buttons(&top.upcast(), &mut l);
         let text = |b: &Gd<Button>| b.get_text().to_string();
-        if let Some(b) = l.last_mut().filter(|b| ["Готово", "Закрити", "Далі", "Відступити", "Вийти", "Бувай", "Назад", "Мандрувати далі"].contains(&text(b).as_str())) {
+        if let Some(b) = l.last_mut().filter(|b| ["Готово", "Ще подумаю", "Закрити", "Далі", "Відступити", "Вийти", "Бувай", "Назад", "Мандрувати далі"].contains(&text(b).as_str())) {
             b.emit_signal("pressed", &[]);
         } else if let Some(b) = l.first_mut().filter(|b| text(b) == "Продовжити") {
             b.emit_signal("pressed", &[]);
@@ -1048,6 +1052,9 @@ enum Gear {
     Pick(usize),
     /// Знову вся торба.
     Whole,
+    /// Знайти за словом і змінити порядок.
+    Find,
+    Sort,
     /// Вдягнути або зняти показану річ.
     Toggle,
     Look(Id),
@@ -1068,6 +1075,126 @@ const TABS: [(&str, &str, &[&str]); 8] = [
     ("Сувої", "scroll", &["#"]),
     ("Набори", "star", &["#"]),
 ];
+/// Порядок речей у торбі.
+const ORDER: [&str; 5] = ["Спершу кращі", "Спершу рідкісні", "Спершу дорожчі", "За абеткою", "Спершу нові"];
+thread_local!(static SORT: Cell<usize> = const { Cell::new(0) });
+/// Українська абетка: і, ї, є, ґ стоять на своїх місцях.
+fn abc(s: &str) -> Vec<u32> {
+    const ABC: &str = "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя";
+    s.to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ').map(|c| ABC.chars().position(|a| a == c).map_or(c as u32, |i| i as u32 + 5000)).collect()
+}
+/// Чи пасує річ до пошуку: кожне слово шукаємо в назві, властивостях, наборі, виді й рідкості.
+pub fn found_by(id: &Id, q: &str) -> bool {
+    let d = item(id);
+    let mut t = format!("{} {} {} {}", g::call(&d.name), d.perk, db().i.slots[&d.slot], db().i.rarity[d.rar].name);
+    for (k, _) in &g::item_stats(id, g::item_level(id)) {
+        t += " ";
+        t += db().i.stat_names.get(k).map_or("", |s| s.as_str());
+    }
+    if let Some(s) = &d.set {
+        t += &format!(" набір {}", db().i.sets[s].name);
+    }
+    let flat = |s: &str| s.to_lowercase().replace(['\'', '’', 'ʼ'], "");
+    let t = flat(&t);
+    flat(q).split_whitespace().all(|w| t.contains(w))
+}
+/// Впорядковує речі торби.
+pub fn arrange(l: &mut [Id], by: usize) {
+    let new = |q: &Id| g().items.iter().rposition(|x| x == q).unwrap_or(0) as i32;
+    match by {
+        1 => l.sort_by_key(|q| (-(item(q).rar as i32), -g::item_gain(q))),
+        2 => l.sort_by_key(|q| -g::sell_price(q)),
+        3 => l.sort_by_key(|q| abc(&g::call(&item(q).name))),
+        4 => l.sort_by_key(|q| -new(q)),
+        _ => l.sort_by_key(|q| (-g::item_gain(q), item(q).price)),
+    }
+}
+/// Пошук у торбі: з клавіатури або літерами на екрані, якщо в руках геймпад.
+pub async fn find_in_bag(now: &str) -> String {
+    let mut w = Win::open(0.45);
+    let mut v = w.center(860.0);
+    let ch: Chan<Option<String>> = Chan::new();
+    v.add_child(&title("Пошук у торбі", 30, GOLD));
+    let mut e = LineEdit::new_alloc();
+    e.set_text(now);
+    e.set_placeholder("Назва, властивість, набір або рідкість");
+    e.add_theme_font_size_override("font_size", 24);
+    e.set_caret_blink_enabled(true);
+    e.add_theme_stylebox_override("normal", &board(GOLD, rgba(0.08, 0.05, 0.035, 0.95), 10.0));
+    e.add_theme_stylebox_override("focus", &board(GOLD, rgba(0.08, 0.05, 0.035, 0.95), 10.0));
+    min_size(&e, 0.0, 50.0);
+    v.add_child(&e);
+    let mut n = label("", 19, DIM);
+    v.add_child(&n);
+    let pad = crate::inp::pad();
+    let own = |b: &mut Gd<Button>| {
+        // з мишею виділення лишається в полі, щоб можна було писати далі
+        if !pad {
+            b.set_focus_mode(FocusMode::NONE);
+        }
+    };
+    let mut chips = HFlowContainer::new_alloc();
+    chips.add_theme_constant_override("h_separation", 8);
+    chips.add_theme_constant_override("v_separation", 8);
+    v.add_child(&chips);
+    let mut first: Option<Gd<Button>> = None;
+    for t in ["Атака", "Захист", "Магія", "Мана", "Лідерство", "Здоров'я", "Загоєння", "Набір", "Легендарне", "Рідкісне", "Регалія"] {
+        let c = ch.clone();
+        let mut b = button(t, 0.0, move || c.send(Some(format!("={t}"))));
+        own(&mut b);
+        chips.add_child(&b);
+        first.get_or_insert(b);
+    }
+    let mut keys = grid(12, 6, 6);
+    v.add_child(&keys);
+    for k in "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя".chars().map(|c| c.to_string()).chain(["пропуск", "←", "стерти"].map(String::from)) {
+        let c = ch.clone();
+        let s = k.clone();
+        let mut b = button(&k, 0.0, move || c.send(Some(s.clone())));
+        min_size(&b, 62.0, 44.0);
+        own(&mut b);
+        keys.add_child(&b);
+    }
+    let mut f = hb(10);
+    v.add_child(&f);
+    f.add_child(&spacer());
+    let c = ch.clone();
+    f.add_child(&button("Готово", 170.0, move || c.send(None)));
+    let c = ch.clone();
+    let mut l = e.clone();
+    e.signals().text_submitted().connect(move |_| c.send(None));
+    let c = ch.clone();
+    e.signals().text_changed().connect(move |_| c.send(Some(String::new())));
+    if pad { first.unwrap().grab_focus() } else { l.grab_focus() }
+    l.set_caret_column(now.chars().count() as i32);
+    loop {
+        let q = l.get_text().to_string();
+        let k = g().items.iter().filter(|i| g::slot_of(i).is_none() && found_by(i, &q)).count();
+        n.set_text(&if q.trim().is_empty() { format!("Речей у торбі: {k}") } else if k == 0 { "Нічого не знайдено".into() } else { format!("Знайдено речей: {k}") });
+        let Some(s) = ch.recv().await else { break };
+        let new = match s.as_str() {
+            "" => continue,
+            "пропуск" => q + " ",
+            "←" => q.chars().take(q.chars().count().saturating_sub(1)).collect(),
+            "стерти" => String::new(),
+            s if s.starts_with('=') => s[1..].to_lowercase(),
+            s => q + s,
+        };
+        l.set_text(&new);
+        l.set_caret_column(new.chars().count() as i32);
+    }
+    let q = l.get_text().to_string().trim().to_string();
+    w.close();
+    q
+}
+/// Перепитує, перш ніж витратити очко вмінь.
+pub async fn sure_learn(t: Id) -> bool {
+    let d = &db().m.skills[&t];
+    let r = g::rank_of(&t);
+    let left = g::points_in(d.b) - 1;
+    let text = format!("Вивчити ранг {} з {}? {}\nЦе забере 1 очко, у цій гілці лишиться {left}.", r + 1, d.vals.len(), d.tell(r + 1));
+    talk(&g::call(&d.name), &text, &["Вивчити", "Ще подумаю"]).await == 0
+}
 /// Спорядження: слоти довкола героїні ліворуч; праворуч торба й дві картки, вдягнена річ і обрана.
 pub async fn gear() {
     crate::teach::first("gear").await;
@@ -1131,6 +1258,19 @@ pub async fn gear() {
     expand(&what);
     line.add_child(&what);
     let c = ch.clone();
+    let mut find = button("Пошук", 0.0, move || c.send(Gear::Find));
+    let c = ch.clone();
+    let mut sort = button("", 0.0, move || c.send(Gear::Sort));
+    for (b, w) in [(&mut find, 92.0), (&mut sort, 158.0)] {
+        min_size(b, w, 34.0);
+        b.set_focus_mode(FocusMode::NONE);
+        b.add_theme_font_size_override("font_size", 17);
+    }
+    line.add_child(&hint("b_auto", "", 16).0);
+    line.add_child(&find);
+    line.add_child(&hint("b_speed", "", 16).0);
+    line.add_child(&sort);
+    let c = ch.clone();
     let mut whole = button("Показати все", 150.0, move || c.send(Gear::Whole));
     min_size(&whole, 150.0, 34.0);
     whole.set_focus_mode(FocusMode::NONE);
@@ -1162,7 +1302,7 @@ pub async fn gear() {
         f.add_child(b);
     }
     f.add_child(&mk("Закрити", 130.0, Gear::Done));
-    for (k, e) in [("b_def", Gear::Tab(-1)), ("b_abil", Gear::Tab(-2)), ("b_wait", Gear::Up), ("map", Gear::Horse), ("b_side", Gear::Toggle)] {
+    for (k, e) in [("b_def", Gear::Tab(-1)), ("b_abil", Gear::Tab(-2)), ("b_wait", Gear::Up), ("map", Gear::Horse), ("b_side", Gear::Toggle), ("b_auto", Gear::Find), ("b_speed", Gear::Sort)] {
         let c = ch.clone();
         w.key(k, move || c.send(e));
     }
@@ -1173,6 +1313,7 @@ pub async fn gear() {
     let mut horse = false;
     // обраний слот: торба показує лише те, що сюди пасує
     let mut pick: Option<usize> = None;
+    let mut query = String::new();
     let mut look: Option<Id> = None;
     // куди повернути виділення після перебудови: річ у торбі або слот
     let mut at_item: Option<Id> = None;
@@ -1233,7 +1374,7 @@ pub async fn gear() {
                 6 | 7 => false,
                 _ => TABS[t].2.contains(&item(id).slot.s()),
             };
-            let all: Vec<Id> = g().items.iter().copied().filter(|i| g::slot_of(i).is_none()).collect();
+            let all: Vec<Id> = g().items.iter().copied().filter(|i| g::slot_of(i).is_none() && found_by(i, &query)).collect();
             let known: Vec<Id> = db().m.spells.keys().copied().filter(|k| g::knows(k)).collect();
             for (i, b) in tabb.iter_mut().enumerate() {
                 let n = if i == 6 {
@@ -1246,15 +1387,17 @@ pub async fn gear() {
                 picked(b, i == tab && pick.is_none(), 4.0);
             }
             let mut mine: Vec<Id> = all.iter().copied().filter(|q| hold(tab, q) && pick.is_none_or(|k| item(q).slot == eq[k].kind)).collect();
-            mine.sort_by_key(|q| (-(g::item_gain(q)), item(q).price));
+            arrange(&mut mine, SORT.get());
+            sort.set_text(ORDER[SORT.get()]);
             let fits = mine.len();
             // вдягнена річ стоїть першою, щоб її теж можна було оглянути або зняти
             let on = pick.and_then(|k| g().eq.get(&eq[k].key).copied());
             mine.splice(0..0, on);
-            whole.set_visible(pick.is_some());
+            whole.set_visible(pick.is_some() || !query.is_empty());
             what.set_text(&match pick {
-                Some(k) => format!("{}: у торбі пасує {fits}", eq[k].name),
-                None => format!("{}: {}", TABS[tab].0, "обери слот, щоб побачити лише речі для нього"),
+                _ if !query.is_empty() => format!("«{query}»: {fits}"),
+                Some(k) => format!("{}: {fits}", eq[k].name),
+                None => TABS[tab].0.to_string(),
             });
             let mut foc: Option<Gd<Button>> = None;
             for id in &mine {
@@ -1318,7 +1461,7 @@ pub async fn gear() {
                 }
             } else if mine.is_empty() {
                 bag.set_columns(1);
-                bag.add_child(&wrap(if pick.is_some() { "Для цього слота в торбі нічого немає. Шукай у крамницях, скринях і після боїв." } else { "У цій вкладці порожньо." }, 600.0, 19, DIM));
+                bag.add_child(&wrap(if !query.is_empty() { "Нічого не знайдено. Зміни пошук або натисни «Показати все»." } else if pick.is_some() { "Для цього слота в торбі нічого немає. Шукай у крамницях, скринях і після боїв." } else { "У цій вкладці порожньо." }, 600.0, 19, DIM));
             }
             if pick.is_some() && !mine.is_empty() || pick.is_none() && tab != 7 && (tab == 6 || !mine.is_empty()) {
                 bag.set_columns(8);
@@ -1390,7 +1533,23 @@ pub async fn gear() {
                 (at_slot, at_item) = (None, None);
                 (slots_new, bag_new) = (true, true);
             }
+            Gear::Find => {
+                snd::play("page", 0.5);
+                query = find_in_bag(&query).await;
+                if tab > 5 {
+                    tab = 0;
+                }
+                (at_slot, at_item) = (None, None);
+                (slots_new, bag_new) = (true, true);
+            }
+            Gear::Sort => {
+                snd::play("click", 0.5);
+                SORT.set((SORT.get() + 1) % ORDER.len());
+                (at_slot, at_item) = (None, None);
+                bag_new = true;
+            }
             Gear::Whole => {
+                query.clear();
                 (pick, at_item, at_slot) = (None, None, None);
                 snd::play("page", 0.6);
                 (slots_new, bag_new) = (true, true);
@@ -1833,7 +1992,18 @@ pub async fn skills() {
                 if let Skl::Pick(t) = e {
                     sel = Some(t);
                 }
-                if sel.is_some_and(g::learn) {
+                let had = root().gui_get_focus_owner();
+                let ready = sel.filter(|t| g::can_learn(t));
+                let yes = match ready {
+                    Some(t) => sure_learn(t).await,
+                    None => false,
+                };
+                if let Some(mut f) = had.filter(|f| f.is_instance_valid()) {
+                    f.grab_focus();
+                }
+                if ready.is_some() && !yes {
+                    snd::play("click", 0.5);
+                } else if sel.is_some_and(g::learn) {
                     snd::play("magic", 1.0);
                     if let Some(x) = &mut field {
                         x.refresh();
@@ -2257,8 +2427,10 @@ fn paint_map(o: &mut Gd<Control>, sel: Option<usize>, near: bool, tex: &Gd<Textu
     for q in w.side_marks().into_iter().filter(|q| !goals.iter().any(|g| dist2(g.pos.x, g.pos.z, q.x, q.z) < 2.0)) {
         badge(o, pt(q.x, q.z), if near { 11.0 } else { 8.0 }, "?", rgb(0.6, 0.85, 1.0));
     }
-    for q in w.goals() {
-        crate::hud::sign(o, pt(q.pos.x, q.pos.z), if near { 14.0 } else { 11.0 }, q.aim, q.main);
+    let mut goals = goals;
+    goals.sort_by_key(|q| (q.main, q.aim == world::Aim::Give, q.aim != world::Aim::Later));
+    for q in &goals {
+        crate::hud::sign(o, pt(q.pos.x, q.pos.z), if q.aim == world::Aim::Later { 8.0 } else if near { 14.0 } else { 11.0 }, q.aim, q.main);
     }
     let p = pt(pl.pos().x, pl.pos().z);
     let f = v2(-pl.yaw.sin(), -pl.yaw.cos());
@@ -2340,10 +2512,11 @@ pub async fn map() {
     }
     for (d, t) in g::side_list().into_iter().take(3) {
         s.add_child(&strong(&d.name, 19, rgb(0.75, 0.9, 1.0)));
-        s.add_child(&wrap(&t, 390.0, 17, DIM));
+        let back = if g::side_ready(d) || d.by.is_some() { String::new() } else { format!("\nЗдати: {}", g::giver(d)) };
+        s.add_child(&wrap(&format!("{t}{back}"), 390.0, 17, DIM));
     }
     let n = (0..def.finds.len()).filter(|i| g::found(&format!("{}{i}", def.pref)) && !world::loot(&def.finds[*i].kind)).count();
-    s.add_child(&wrap("Х хутір, В вівтар, + святилище, о криниця, жовтий квадрат скриня", 390.0, 16, DIM));
+    s.add_child(&wrap("! взяти завдання, зелена галочка здати, тьмяна галочка здати потім. Х хутір, В вівтар, + святилище, о криниця, квадрат скриня", 390.0, 16, DIM));
     s.add_child(&label(&format!("Каменів знайдено: {lit} із {}    Записок: {n} із {}", def.stones.len(), def.finds.iter().filter(|f| !world::loot(&f.kind)).count()), 18, GOLD));
     s.add_child(&space_down());
     let c = ch.clone();
