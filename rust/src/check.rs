@@ -578,6 +578,7 @@ async fn quest3() {
     let mut n = 0;
     while !gs::won("s_throne") && n < 6 {
         n += 1;
+        spend_all();
         screens::recruit("Військо", &db().u.recruits_snow).await;
         story::enter("s_wall".into()).await;
     }
@@ -649,6 +650,8 @@ async fn quest5() {
     let mut n = 0;
     while !gs::won("d_queen") && n < 8 {
         n += 1;
+        // гравець на цей час уже вклав свої очки вмінь
+        spend_all();
         gs::heal();
         screens::recruit("Військо", &db().u.recruits_sand).await;
         story::enter("d_gate".into()).await;
