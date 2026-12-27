@@ -24,6 +24,6 @@ void fragment(){
 		g *= smoothstep(0.0, 0.03, u) * smoothstep(1.0, 0.94, u) * smoothstep(u - 0.05, u, k * 6.0) * (1.0 - smoothstep(0.6, 1.0, k));
 	}
 	g *= power;
-	ALBEDO = mix(col.rgb, vec3(1.0, 1.0, 0.96), clamp(pow(side, 4.0) * power * 0.4, 0.0, 0.7)) * g * 1.5;
+	ALBEDO = mix(col.rgb, vec3(1.0, 1.0, 0.96), clamp(pow(side, 4.0) * power * 0.3, 0.0, 0.55)) * g * 1.5;
 	ALPHA = clamp(g * body, 0.0, 1.0);
 }

@@ -229,7 +229,7 @@ impl Fx {
         self.put(&st.commit().unwrap(), mt)
     }
     fn glow(&self, kind: i32, c: Vector3, hx: f32, hz: f32, yaw: f32, col: Color, power: f32, t: f32) {
-        let m = self.material(&self.kit.ground, 2, &[("kind", kind.to_variant()), ("col", col.to_variant()), ("power", power.to_variant()), ("body", self.body(0.4)), ("seed", rnd().to_variant())]);
+        let m = self.material(&self.kit.ground, 2, &[("kind", kind.to_variant()), ("col", vivid(col).to_variant()), ("power", power.to_variant()), ("body", self.body(0.4)), ("seed", rnd().to_variant())]);
         let n = self.patch(c, hx, hz, yaw, 0.12, &m);
         let mut m = m;
         self.drive(&n, t, false, move |k| m.set_shader_parameter("k", &k.to_variant()));
@@ -299,7 +299,7 @@ impl Fx {
         self.put(&st.commit().unwrap(), mt)
     }
     fn streak(&self, kind: i32, lines: &[Vec<(Vector3, Vector3)>], col: Color, power: f32, t: f32) {
-        let m = self.material(&self.kit.trail, 3, &[("kind", kind.to_variant()), ("col", col.to_variant()), ("power", power.to_variant()), ("body", self.body(0.35))]);
+        let m = self.material(&self.kit.trail, 3, &[("kind", kind.to_variant()), ("col", vivid(col).to_variant()), ("power", power.to_variant()), ("body", self.body(0.35))]);
         let n = self.ribbon(lines, &m);
         let mut m = m;
         self.drive(&n, t, false, move |k| m.set_shader_parameter("k", &k.to_variant()));
@@ -382,7 +382,7 @@ impl Fx {
                 }
             }
         }
-        let set = [("col", col.to_variant()), ("power", power.to_variant()), ("core", core.to_variant()), ("pillar", pillar.to_variant()), ("body", self.body(0.4)), ("speed", (if pillar { 2.0f32 } else { 7.0 }).to_variant())];
+        let set = [("col", vivid(col).to_variant()), ("power", power.to_variant()), ("core", core.to_variant()), ("pillar", pillar.to_variant()), ("body", self.body(0.4)), ("speed", (if pillar { 2.0f32 } else { 7.0 }).to_variant())];
         let mt = self.material(&self.kit.beam, 3, &set);
         let n = self.put(&st.commit().unwrap(), &mt);
         let mut mt = mt;
@@ -395,7 +395,7 @@ impl Fx {
     pub fn shell(&self, c: Vector3, r: f32, col: Color, t: f32) {
         let mut b = SphereMesh::new_gd();
         (b.set_radius(r), b.set_height(r * 2.0), b.set_radial_segments(28), b.set_rings(14));
-        let mt = self.material(&self.kit.shell, 3, &[("col", col.to_variant()), ("power", 1.2f32.to_variant()), ("body", self.body(0.3))]);
+        let mt = self.material(&self.kit.shell, 3, &[("col", vivid(col).to_variant()), ("power", 1.2f32.to_variant()), ("body", self.body(0.3))]);
         let mut i = mi_at(&b, c + v3(0.0, r * 0.62, 0.0));
         i.set_material_override(&mt);
         i.set_scale(v3(1.0, 1.15, 1.0));
@@ -493,7 +493,7 @@ impl Fx {
         let mesh: Gd<Mesh> = match d.look {
             Look::Glow | Look::Smoke => {
                 let glow = d.look == Look::Glow;
-                let mut m = sprite_mat(Some(&art::blob()), if glow { times(Color::WHITE, if d.size > 0.2 { 0.75 } else { 1.7 }) } else { Color::WHITE }, glow && !self.pale, BillboardMode::PARTICLES);
+                let mut m = sprite_mat(Some(&art::blob()), if glow { times(Color::WHITE, if d.size > 0.2 { 1.5 } else { 1.7 }) } else { Color::WHITE }, glow && !self.pale && d.size <= 0.2, BillboardMode::PARTICLES);
                 m.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
                 m.set_flag(Flags::SRGB_VERTEX_COLOR, true);
                 m.set_flag(Flags::DISABLE_FOG, glow);
@@ -755,7 +755,7 @@ impl Fx {
     /// «Мить тиші»: крижане коло шириною `r`, на гребені виростають кристали.
     pub fn silence(&self, p: Vector3, r: f32, grand: bool) {
         self.ring(p, r * 1.12, rgb(0.6, 0.9, 1.0), 0.75);
-        self.scar(Scar::Frost, p, r, r, rnd() * TAU, 0.45, 0.8, ICE, 0.5);
+        self.scar(Scar::Frost, p, r, r, rnd() * TAU, 0.45, 0.8, ICE, 0.28);
         self.star(p + v3(0.0, 1.8, 0.0), ICE, 2.8, 0.5);
         self.flash(p + v3(0.0, 2.5, 0.0), ICE, 6.0, r + 4.0, 0.9);
         self.dots(p + v3(0.0, 0.6, 0.0), Dots { n: 60, life: 1.1, col: [rgb(0.95, 1.0, 1.0), ICE], size: 0.09, speed: [r * 1.2, r * 2.2], spread: 85.0, fall: -1.0, damp: r * 1.6, r: 0.4, ..Dots::default() });
@@ -1139,6 +1139,10 @@ impl Fx {
         n.clone().add_child(&x);
         x.set_emitting(true);
     }
+}
+/// Насиченіша барва: яскраве сяйво на екрані й так біліє.
+fn vivid(c: Color) -> Color {
+    rgba(c.r.powf(1.6), c.g.powf(1.6), c.b.powf(1.6), c.a)
 }
 pub fn mix(a: Color, b: Color, k: f32) -> Color {
     a.lerp(b, k as f64)

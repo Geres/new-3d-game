@@ -750,7 +750,7 @@ impl Battle {
             Land::Home => &[("Grass_Common_Short", 0.9, [1.0; 3]), ("Flower_3_Group", 0.6, [1.0; 3]), ("Fern_1", 0.36, [1.1; 3]), ("Clover_1", 0.9, [1.0; 3])],
             Land::Bog => &[("Grass_Wispy_Tall", 0.8, [0.75, 0.8, 0.5]), ("Fern_1", 0.6, [0.7, 0.85, 0.6]), ("Plant_7", 0.6, [0.7, 0.85, 0.6])],
             Land::Sand => &[("Grass_Wispy_Short", 0.8, [1.0, 0.8, 0.45])],
-            Land::Snow => &[("Grass_Wispy_Short", 0.7, [0.8, 0.85, 0.85])],
+            Land::Snow => &[("Grass_Wispy_Short", 0.45, [1.3, 1.25, 1.1])],
             _ => &[],
         };
         for (n, s, c) in green {
@@ -1775,7 +1775,7 @@ impl Battle {
     /// На снігу й піску кольори темніші, інакше їх не видно.
     fn suit(&self, c: Color) -> Color {
         match self.land {
-            Land::Snow => times(c, 0.72).with_alpha((c.a * 1.45).min(1.0)),
+            Land::Snow => times(c, 0.62).with_alpha((c.a * 1.75).min(1.0)),
             Land::Sand => times(c, 0.85).with_alpha((c.a * 1.3).min(1.0)),
             _ => c,
         }
