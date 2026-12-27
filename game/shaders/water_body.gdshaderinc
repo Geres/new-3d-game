@@ -39,7 +39,7 @@ float shore_foam(vec2 p, float d, float crest){
 	float edge = smoothstep(0.16, 0.0, d + (n - 0.5) * 0.14);
 	float t = d * 5.2 + TIME * 0.55 + n * 5.0;
 	float band = pow(1.0 - abs(fract(t) * 2.0 - 1.0), 5.0) * smoothstep(0.75, 0.12, d) * smoothstep(0.0, 0.08, d);
-	return clamp((edge * 0.75 + band * 0.7) * smoothstep(0.12, 0.62, lace + edge * 0.25) , 0.0, 1.0);
+	return clamp((edge * 0.75 + band * 0.7) * smoothstep(0.06, 0.45, lace + edge * 0.3) , 0.0, 1.0);
 }
 vec3 water_tone(float d){
 	vec3 shallow = mix(vec3(0.075, 0.185, 0.155), vec3(0.075, 0.08, 0.032), bog);
