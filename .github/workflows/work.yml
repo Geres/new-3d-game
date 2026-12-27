@@ -73,8 +73,9 @@ jobs:
           export T=1100
           for w in $JOB; do case $w in *=*) export "$w";; esac; done
           set -- $(for w in $JOB; do case $w in *=*) ;; *) echo $w;; esac; done)
-          bash dev/$1.sh $2 200 2>&1 | tee "out/$N.txt"
-          rm -f out/vista.json out/snaps.json
+          k=$1; shift; bad=0
+          for c in "$@"; do bash dev/$k.sh $c 200 2>&1 | tee "out/last" | tee -a "out/$N.txt"; if [ $k = check ]; then grep -aq "CHECK DONE" out/last && ! grep -aqi panic out/last || bad=1; fi; done; rm -f out/last
+          rm -f out/vista.json out/snaps.json; exit $bad
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: 'out-${{ strategy.job-index }}', path: out, retention-days: 3}
