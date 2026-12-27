@@ -211,6 +211,8 @@ fn roam() {
             ("sets", sets > 1),
             ("store", s.keep.contains_key("store")),
             ("mates2", !s.mates.is_empty()),
+            ("sky", w.sky.now > 0.35),
+            ("cine", wins > 4),
             ("hard", wins > 6),
         ]
     };

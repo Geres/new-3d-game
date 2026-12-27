@@ -169,7 +169,7 @@ pub struct Sky {
     /// Густина туману без погоди.
     pub fog: f32,
     /// Сила погоди зараз: 0 ясно, 1 негода.
-    now: f32,
+    pub now: f32,
     fresh: bool,
     field: bool,
     on: bool,
