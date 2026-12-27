@@ -327,6 +327,32 @@ pub async fn run() {
             at(x, z, yaw, &n).await;
         }
     }
+    // негода в кожній землі: буря з грозою, вимикач, світанок, бій під дощем
+    if has("weather") {
+        {
+            let mut s = gm();
+            (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
+        }
+        for l in ["home", "city", "snow", "bog", "sand"] {
+            if g().land != l {
+                go_land(Id::new(l).s()).await;
+            }
+            for (on, f, t) in [(true, 1.0, 0.42), (false, 1.0, 0.42), (true, 1.0, 0.95), (true, 0.0, 0.25)] {
+                gs::cfg_mut().weather = on;
+                gm().clock = t;
+                crate::sky::force(Some(f));
+                for _ in 0..600 {
+                    crate::sky::frame(0.1);
+                }
+                rt::frames(4).await;
+                let n = w().sky.now;
+                godot_print!("WEATHER {l} {on} {f}: {n:.2}");
+                assert!(if on && f > 0.5 { n > 0.5 } else { n < 0.05 }, "погода не змінилася");
+            }
+        }
+        gs::cfg_mut().weather = true;
+        crate::sky::force(None);
+    }
     if has("cards") {
         cards().await;
     }
