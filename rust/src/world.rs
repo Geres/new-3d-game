@@ -128,6 +128,9 @@ pub struct World {
     pub sky: Gd<ProceduralSkyMaterial>,
     pub sun: Gd<DirectionalLight3D>,
     shaded: (i32, f32),
+    /// Стовпи світла над цілями завдань.
+    beams: std::collections::HashMap<(i32, i32, Aim, bool), Gd<Node3D>>,
+    beam_in: f32,
     pub body: Gd<StaticBody3D>,
     pub grass: Gd<Node3D>,
     pub chest: Option<Gd<Node3D>>,
@@ -157,6 +160,39 @@ pub struct World {
     was_night: bool,
 }
 thread_local!(static W: &'static RefCell<Option<World>> = Box::leak(Box::new(RefCell::new(None))));
+/// Що саме чекає в місці, куди веде завдання.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Aim {
+    Talk,
+    Item,
+    Foe,
+}
+impl Aim {
+    pub fn icon(self) -> &'static str {
+        match self {
+            Aim::Talk => "award",
+            Aim::Item => "star",
+            Aim::Foe => "swords",
+        }
+    }
+}
+pub struct Goal {
+    pub pos: Vector3,
+    pub aim: Aim,
+    /// Головна історія чи побічне завдання.
+    pub main: bool,
+    /// Ворожий загін, якщо треба битися.
+    pub site: Option<Id>,
+}
+/// Головні цілі золоті, побічні блакитні, ворог завдання додає червоного.
+pub fn aim_col(a: Aim, main: bool) -> Color {
+    match (a, main) {
+        (Aim::Foe, true) => rgb(1.0, 0.5, 0.16),
+        (Aim::Foe, false) => rgb(1.0, 0.36, 0.62),
+        (_, true) => crate::ui::GOLD,
+        (_, false) => rgb(0.42, 0.82, 1.0),
+    }
+}
 pub fn ready() -> bool {
     W.with(|w| w.borrow().is_some())
 }
@@ -259,6 +295,8 @@ impl World {
             sky: ProceduralSkyMaterial::new_gd(),
             sun: DirectionalLight3D::new_alloc(),
             shaded: (-1, 0.0),
+            beams: Default::default(),
+            beam_in: 0.0,
             body,
             grass,
             chest: None,
@@ -367,6 +405,102 @@ impl World {
             (Land::Snow, _, _, 0 | 1 | 5) => one(-22.0, 58.0),
             (Land::Snow, _, _, 3) => one(58.0, -4.0),
             _ => vec![],
+        }
+    }
+    /// Усе, куди кличуть завдання: з ким говорити, що знайти, кого здолати.
+    pub fn goals(&self) -> Vec<Goal> {
+        let s = g();
+        let mut l: Vec<Goal> = vec![];
+        // головна історія: загони, яких треба здолати
+        let foes: &[&str] = match self.land {
+            Land::Home if s.stage == 2 => &["farm", "bridge", "fort"],
+            Land::City if s.city == 2 => &["c_gate", "c_stairs"],
+            Land::City if s.city == 4 => &["c_lady"],
+            Land::Crypt => &["c_crypt"],
+            Land::Snow if s.snow == 2 => &["s_pass", "s_lake"],
+            Land::Snow if s.snow == 4 => &["s_wall"],
+            Land::Bog if s.bog == 2 => &["b_dam", "b_nest"],
+            Land::Bog if s.bog == 4 => &["b_heart"],
+            Land::Sand if s.sand == 2 => &["d_salt", "d_glass"],
+            Land::Sand if s.sand == 4 => &["d_gate"],
+            _ => &[],
+        };
+        for id in foes.iter().map(|q| Id::new(q)).filter(|q| !g::won(q)) {
+            l.extend(self.sites.get(&id).map(|q| Goal { pos: q.pos, aim: Aim::Foe, main: true, site: Some(id) }));
+        }
+        // а також розмови, загадки й портали
+        let puzzle = matches!((self.land, s.stage, s.city, s.snow, s.bog, s.sand), (Land::Sand, _, _, _, _, 3 | 5) | (Land::Bog, _, _, _, 3, _) | (Land::City, _, 3 | 6, ..) | (Land::Snow, _, _, 3 | 6, _, _)) || self.land == Land::Home && s.stage >= 4 || self.land == Land::Bog && s.bog >= 6;
+        if !(self.land == Land::Sand && s.sand == 4) {
+            l.extend(self.marks().into_iter().map(|pos| Goal { pos, aim: if puzzle { Aim::Item } else { Aim::Talk }, main: true, site: None }));
+        }
+        // побічні: узяті завдання ведуть до речей і ворогів, нові лише кличуть до розмови
+        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == *self.land.id()) {
+            if g::side_state(&d.id) != 1 || g::side_ready(d) {
+                continue;
+            }
+            let mut put = |pos: Vector3, aim: Aim, site: Option<Id>| l.push(Goal { pos, aim, main: false, site });
+            if d.trail && !g::trail_done(d) {
+                if let Some(q) = d.spots.get(g::trail(d)) {
+                    put(v3(q.x, 0.0, q.z), Aim::Item, None);
+                }
+                continue;
+            }
+            if !d.trail {
+                for (_, q) in d.spots.iter().enumerate().filter(|(k, _)| self.sides.contains_key(&(i, *k)) && !g::found(&format!("{}_{k}", d.id))) {
+                    put(v3(q.x, 0.0, q.z), Aim::Item, None);
+                }
+            }
+            if let Some(b) = d.battle.filter(|b| !g::won(b))
+                && let Some(q) = self.sites.get(&b)
+            {
+                put(q.pos, Aim::Foe, Some(b));
+            }
+        }
+        l
+    }
+    /// Стовпи світла над цілями: ставить нові й прибирає досягнуті.
+    pub fn beacons(&mut self) {
+        let want: Vec<(i32, i32, Aim, bool)> = self.goals().into_iter().filter(|q| q.aim != Aim::Talk).map(|q| (q.pos.x.round() as i32, q.pos.z.round() as i32, q.aim, q.main)).collect();
+        let old: Vec<_> = self.beams.keys().filter(|k| !want.contains(k)).copied().collect();
+        for k in old {
+            kill(self.beams.remove(&k));
+        }
+        for k in want {
+            if self.beams.contains_key(&k) {
+                continue;
+            }
+            let c = aim_col(k.2, k.3);
+            let mut n = node3();
+            n.set_position(on(k.0 as f32, k.1 as f32));
+            let mut m = CylinderMesh::new_gd();
+            m.set_top_radius(0.55);
+            m.set_bottom_radius(0.55);
+            m.set_height(26.0);
+            m.set_radial_segments(16);
+            m.set_rings(1);
+            m.set_cap_top(false);
+            m.set_cap_bottom(false);
+            let mut q = shader("beam");
+            q.set_shader_parameter("col", &c.to_variant());
+            m.set_material(&q);
+            let mut i = mi_at(&m, v3(0.0, 13.0, 0.0));
+            no_shadow(&mut i);
+            n.add_child(&i);
+            // знак завжди однаковий на екрані й не ховається за деревами
+            let mut t = Sprite3D::new_alloc();
+            t.set_texture(&res::<Texture2D>(&format!("res://assets/icons/{}.png", k.2.icon())));
+            t.set_modulate(c.lightened(0.45));
+            t.set_render_priority(3);
+            t.set_billboard_mode(BillboardMode::ENABLED);
+            t.set_draw_flag(sprite_base_3d::DrawFlags::DISABLE_DEPTH_TEST, true);
+            t.set_draw_flag(sprite_base_3d::DrawFlags::FIXED_SIZE, true);
+            t.set_draw_flag(sprite_base_3d::DrawFlags::SHADED, false);
+            t.set_pixel_size(0.00042);
+            t.set_position(v3(0.0, if k.2 == Aim::Foe { 5.4 } else { 2.6 }, 0.0));
+            t.set_visibility_range_end(120.0);
+            n.add_child(&t);
+            self.add(&n);
+            self.beams.insert(k, n);
         }
     }
     /// Побічні завдання: хто чекає розмови й де ще шукати.
@@ -519,6 +653,11 @@ impl World {
     pub fn tick(&mut self, dt: f32, p: Vector3) -> Option<Vector3> {
         self.live(dt, p);
         self.follow(p, false);
+        self.beam_in -= dt;
+        if self.beam_in <= 0.0 {
+            self.beam_in = 0.6;
+            self.beacons();
+        }
         self.age_in -= dt;
         if self.age_in <= 0.0 {
             self.age_in = 2.0;

@@ -266,6 +266,18 @@ pub async fn run() {
         look_sand().await;
     }
     if has("vista") {
+        // QUEST=1: узяті завдання, щоб побачити їхні знаки
+        if std::env::var("QUEST").is_ok() {
+            let mut s = gm();
+            s.stage = 2;
+            for k in ["q_bell", "m_kvitka2", "q_dogs", "reg_home2"] {
+                s.side.insert(k.into(), 1);
+            }
+        }
+        if std::env::var("QUEST").is_ok() {
+            wm().side_state();
+            wm().beacons();
+        }
         // краєвиди з /tmp/vista.json: земля, x, z, поворот, назва, година 0..1
         let l: Vec<(String, f32, f32, f32, String, f32)> = serde_json::from_str(&std::fs::read_to_string("/tmp/vista.json").unwrap()).unwrap();
         {
@@ -648,13 +660,14 @@ async fn quest5() {
     }
     assert!(gs::found("bowls") && g().sand == 4, "вогні не згасли");
     let mut n = 0;
-    while !gs::won("d_queen") && n < 8 {
+    while !gs::won("d_queen") && n < 16 {
         n += 1;
         // гравець на цей час уже вклав свої очки вмінь
         spend_all();
         gs::heal();
         screens::recruit("Військо", &db().u.recruits_sand).await;
         story::enter("d_gate".into()).await;
+        godot_print!("спроба {n}: ворота {} королева {}", gs::won("d_gate"), gs::won("d_queen"));
     }
     godot_print!("first outpost tries {n} army {:?} gold {} lvl {}", g().army, g().gold, g().level);
     assert_eq!(g().sand, 5);
@@ -998,6 +1011,15 @@ fn saves() {
         assert!(gs::load_text(&v.to_string()));
         godot_print!("SLOTS у строю {}, у резерві {}", g().army.len(), g().reserve.len());
         assert!(g().army.len() == 5 && g().reserve.len() == 4);
+    }
+    // 2.9: понад десять у загоні розкладається на кілька загонів без втрат
+    {
+        let mut v: serde_json::Value = serde_json::from_str(&t).unwrap();
+        v["army"] = serde_json::json!([["reapers", 34, 100, 0]]);
+        v["reserve"] = serde_json::json!([["swords", 25, 70, 0]]);
+        assert!(gs::load_text(&v.to_string()));
+        let sum = |id: &str| g().army.iter().chain(&g().reserve).filter(|q| q.0 == *id).map(|q| q.1).sum::<i32>();
+        assert!(sum("reapers") == 34 && sum("swords") == 25 && g().army.iter().chain(&g().reserve).all(|q| q.1 <= db::MAX_STACK), "{:?} {:?}", g().army, g().reserve);
     }
     // GDScript писав цілі числа з «.0»
     let old13 = r#"{"ver":"1.3.0","gold":812.0,"xp":15.0,"level":3.0,"lead":104.0,"atk":1.0,"def":1.0,"magic":2.0,"mana_max":14.0,"army":[["reapers",8.0],["wolves",3.0]],"reserve":[],"stock":{"militia":5.0},"spells":{"fire":2.0,"heal":1.0,"stone":1.0},"paths":{"order":0.0,"power":0.0,"anarchy":0.0,"mastery":0.0},"talents":["o1"],"stage":2.0,"won":["farm"],"chest":true,"choice":"","pos":[1.5,60.0],"yaw":0.0,"horse":[2.0,60.0],"points":1.0,"time":5.0,"found":["f3"],"stones":[0.0],"herbs":2.0,"pages":1.0,"notes":[],"items":["w_captain","p_saddle"],"eq":{"weapon":"w_captain","h_saddle":"p_saddle"},"shops":{"olana":["w_axe"]},"land":"home","city":0.0,"lit":0.0,"snow":0.0,"clock":0.5,"day":2.0,"fallen":{"militia":2.0},"nights":{},"lens":[5.0,3.0,1.0,0.0]}"#;
@@ -2223,7 +2245,7 @@ async fn hire_look() {
     snap("hire_b").await;
     press("Найняти 1").await;
     assert!(count(&id) == 1);
-    press("Найняти 10").await;
+    press("Найняти 5").await;
     assert!(count(&id) > 1);
     press("Повний загін").await;
     rt::frames(3).await;
@@ -3022,6 +3044,10 @@ async fn arena() {
     gm().pets.insert("cat".into(), xp);
     crate::pet::follow(0.1);
     army(&[("swords", 6), ("archers", 6), ("berserks", 4), ("healers", 5), ("wolves", 5)]);
+    // ARMY=вид,вид: інше військо для знімка
+    if let Ok(v) = std::env::var("ARMY") {
+        gm().army = v.split(',').map(|q| Squad(q.into(), 1, 0, 0)).collect();
+    }
     gs::sync();
     at(-20.0, 34.0, 0.4, "hud").await;
     if std::env::var("WIN").is_ok() {

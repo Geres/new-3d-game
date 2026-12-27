@@ -289,7 +289,7 @@ pub fn lore_page(now: Shown, w: f32, h: f32) -> Gd<Control> {
         };
         if u.tier > 0 {
             let q = db::TIERS[u.tier as usize];
-            part("crown_a", &format!("Ранг {}, {}", q.0, q.1), q.2, tier_col(u.tier));
+            part("crown_a", &format!("Ранг {}, {}", q.0, q.1), &format!("{} Кожен займає {} лідерства: рівно стільки, скільки важить у бою.", q.2, u.lead), tier_col(u.tier));
         }
         for (ic, name, text, c) in skills_of(&u, &now) {
             part(&ic, &name, &text, c);
@@ -389,7 +389,7 @@ impl HireCard {
         let mut tg = hb(8);
         v.add_child(&tg);
         tg.add_child(&tier_tag(u.tier, 16 - k));
-        tg.add_child(&strong(&format!("{} ранг", db::TIERS[u.tier.clamp(0, 4) as usize].1), 16 - k, tier_col(u.tier)));
+        tg.add_child(&strong(&format!("{} ранг", db::TIERS[u.tier.clamp(0, 5) as usize].1), 16 - k, tier_col(u.tier)));
         tg.add_child(&label(kind_of(&u), 16 - k, DIM));
         let mut h = hb(10);
         v.add_child(&h);

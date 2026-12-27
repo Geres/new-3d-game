@@ -665,13 +665,14 @@ pub fn fit(col: &Gd<VBoxContainer>, write: impl Fn(i32)) {
     col.clone().set_size(room);
 }
 
-/// Барва рангу: бронза, зелень, блакить, золото.
+/// Барва рангу: бронза, зелень, блакить, золото, зоряна заграва.
 pub fn tier_col(t: i32) -> Color {
     match t {
         1 => rgb(0.82, 0.68, 0.52),
         2 => rgb(0.55, 0.85, 0.5),
         3 => rgb(0.5, 0.75, 1.0),
         4 => rgb(1.0, 0.8, 0.35),
+        5 => rgb(1.0, 0.45, 0.85),
         _ => DIM,
     }
 }
@@ -683,7 +684,7 @@ pub fn tier_tag(t: i32, size: i32) -> Gd<PanelContainer> {
     let mut p = panel(&b);
     pass(&p);
     p.set_v_size_flags(SizeFlags::SHRINK_CENTER);
-    p.add_child(&strong(crate::db::TIERS[t.clamp(0, 4) as usize].0, size, c));
+    p.add_child(&strong(crate::db::TIERS[t.clamp(0, 5) as usize].0, size, c));
     p
 }
 pub fn wrap_title(t: &str, w: f32, size: i32, c: Color) -> Gd<Label> {

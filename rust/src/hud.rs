@@ -284,14 +284,21 @@ fn paint_disc(c: &mut Gd<Control>) {
             put(c, s.pos, 3.4, rgb(1.0, 0.36, 0.16), false);
         }
     }
-    for q in w.side_marks() {
+    let goals = w.goals();
+    for q in w.side_marks().into_iter().filter(|q| !goals.iter().any(|g| dist2(g.pos.x, g.pos.z, q.x, q.z) < 2.0)) {
         put(c, q, 3.6, rgb(0.6, 0.85, 1.0), false);
     }
     if !pl.mounted && pl.riding {
         put(c, pl.horse.get_position(), 3.2, rgb(0.8, 0.62, 0.4), false);
     }
-    for q in w.marks() {
-        put(c, q, 4.6, GOLD, true);
+    for q in w.goals() {
+        // цілі завдань лишаються на краю кружка, навіть коли до них далеко
+        let d = v2(q.pos.x - me.x, q.pos.z - me.z) * k;
+        let far = d.length() > r - 7.0;
+        if far && !q.main && dist2(q.pos.x, q.pos.z, me.x, me.z) > 260.0 {
+            continue;
+        }
+        sign(c, o + d.limit_length(Some(r - 7.0)), if far { 6.5 } else { 8.5 }, q.aim, q.main);
     }
     let a = -pl.yaw;
     let dir = |t: f32, z: f32| o + Vector2::from_angle(a + t - PI * 0.5) * z;
@@ -304,6 +311,25 @@ fn paint_disc(c: &mut Gd<Control>) {
     for i in 0..24 {
         let q = o + Vector2::from_angle(i as f32 * TAU / 24.0) * (r + 5.0);
         c.draw_circle(q, 1.7, rgb(0.88, 0.62, 0.3));
+    }
+}
+
+thread_local!(/// Малюнки знаків: полотно не тримає їх саме, тож вони мають жити тут.
+    static ICONS: std::mem::ManuallyDrop<[Gd<Texture2D>; 2]> = std::mem::ManuallyDrop::new([world::Aim::Item, world::Aim::Foe].map(|a| res::<Texture2D>(&format!("res://assets/icons/{}.png", a.icon())))));
+/// Знак цілі завдання: залитий ромб із малюнком усередині, його не сплутати зі звичайними кружками.
+pub fn sign(c: &mut Gd<Control>, p: Vector2, r: f32, a: world::Aim, main: bool) {
+    let col = world::aim_col(a, main);
+    let k = 1.0 + 0.10 * (Time::singleton().get_ticks_msec() as f32 * 0.005).sin();
+    let gem = |z: f32| PackedVector2Array::from([p + v2(0.0, -z), p + v2(z, 0.0), p + v2(0.0, z), p + v2(-z, 0.0)]);
+    c.draw_colored_polygon(&gem(r * 1.55 * k), col.with_alpha(0.35));
+    c.draw_colored_polygon(&gem(r * 1.28), rgba(0.05, 0.03, 0.02, 0.98));
+    c.draw_colored_polygon(&gem(r * 1.12), col);
+    if a == world::Aim::Talk {
+        c.draw_string_ex(&bold(), p + v2(-r, r * 0.52), "!").alignment(HorizontalAlignment::CENTER).width(r * 2.0).font_size((r * 1.55) as i32).modulate(rgb(0.1, 0.06, 0.03)).done();
+    } else {
+        let z = r * if a == world::Aim::Foe { 1.35 } else { 1.05 };
+        let t = ICONS.with(|i| i[(a == world::Aim::Foe) as usize].clone());
+        c.draw_texture_rect_ex(&t, Rect2::new(p - v2(z, z) * 0.5, v2(z, z)), false).modulate(rgb(0.1, 0.06, 0.03)).done();
     }
 }
 
@@ -343,15 +369,17 @@ fn paint(c: &mut Gd<Control>) {
             c.draw_circle(v2(wide * 0.5 + e / span * wide, 22.0), 4.5, rgba(1.0, 0.88, 0.5, 0.95));
         }
     }
-    let mut marks: Vec<(Vector3, Color, &str)> = w.marks().into_iter().map(|q| (q, GOLD, "!")).collect();
-    marks.extend(w.side_marks().into_iter().filter(|q| dist2(q.x, q.z, me.x, me.z) < 260.0).map(|q| (q, rgb(0.6, 0.85, 1.0), "?")));
-    marks.extend(w.sites.iter().filter(|(id, s)| s.live && (!crate::db::battle(id).again && !id.starts_with("a_") || dist2(s.pos.x, s.pos.z, me.x, me.z) < 170.0)).map(|(_, s)| (s.pos, rgb(1.0, 0.36, 0.16), "×")));
+    let goals = w.goals();
+    let mine = |q: Vector3| goals.iter().any(|g| dist2(g.pos.x, g.pos.z, q.x, q.z) < 2.0);
+    let mut marks: Vec<(Vector3, Color, &str)> = vec![];
+    marks.extend(w.side_marks().into_iter().filter(|q| !mine(*q) && dist2(q.x, q.z, me.x, me.z) < 260.0).map(|q| (q, rgb(0.6, 0.85, 1.0), "?")));
+    marks.extend(w.sites.iter().filter(|(id, s)| s.live && !goals.iter().any(|g| g.site == Some(**id)) && (!crate::db::battle(id).again && !id.starts_with("a_") || dist2(s.pos.x, s.pos.z, me.x, me.z) < 170.0)).map(|(_, s)| (s.pos, rgb(1.0, 0.36, 0.16), "×")));
     if !p.mounted && p.riding {
         marks.push((p.horse.get_position(), rgb(0.75, 0.6, 0.4), "к"));
     }
     let far = |q: Vector3| dist2(q.x, q.z, me.x, me.z);
     marks.sort_by(|a, b| far(a.0).total_cmp(&far(b.0)));
-    let mut used: Vec<f32> = vec![];
+    let mut used: Vec<f32> = goals.iter().filter(|q| bear(q.pos).abs() < span * 0.48).map(|q| wide * 0.5 + bear(q.pos) / span * wide).collect();
     for (q, col, t) in marks {
         let d = bear(q);
         let x = wide * 0.5 + (d / span).clamp(-0.485, 0.485) * wide;
@@ -363,6 +391,26 @@ fn paint(c: &mut Gd<Control>) {
             let t = format!("{} м", far(q) as i32);
             c.draw_string_outline_ex(&f, v2(x - 40.0, 54.0), &t).alignment(HorizontalAlignment::CENTER).width(80.0).font_size(17).size(6).modulate(rgba(0.0, 0.0, 0.0, 0.8)).done();
             put(c, x, 54.0, 80.0, &t, 17, TEXT);
+        }
+    }
+    // цілі завдань поверх усього й завжди з відстанню; ближчі малюються останніми
+    let mut goals = goals;
+    goals.sort_by(|a, b| far(b.pos).total_cmp(&far(a.pos)));
+    let mut told: Vec<f32> = vec![];
+    for q in goals.iter().rev() {
+        let x = wide * 0.5 + (bear(q.pos) / span).clamp(-0.475, 0.475) * wide;
+        if (q.main || bear(q.pos).abs() < span * 0.48) && told.iter().all(|u| (u - x).abs() > 52.0) {
+            told.push(x);
+            let t = format!("{} м", far(q.pos) as i32);
+            c.draw_string_outline_ex(&f, v2(x - 40.0, 55.0), &t).alignment(HorizontalAlignment::CENTER).width(80.0).font_size(18).size(7).modulate(rgba(0.0, 0.0, 0.0, 0.85)).done();
+            put(c, x, 55.0, 80.0, &t, 18, world::aim_col(q.aim, q.main).lightened(0.3));
+        }
+    }
+    for q in &goals {
+        let x = wide * 0.5 + (bear(q.pos) / span).clamp(-0.475, 0.475) * wide;
+        // побічні цілі за спиною не громадяться по краях, головна видна завжди
+        if q.main || bear(q.pos).abs() < span * 0.48 {
+            sign(c, v2(x, 21.0), 14.0, q.aim, q.main);
         }
     }
     let m = wide * 0.5;

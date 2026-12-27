@@ -312,12 +312,15 @@ fn figs_for(_: &Unit, n: i32) -> usize {
 }
 /// Постаті в бою більші, ніж у мандрівці: так їх видно й на малому екрані.
 pub fn grow(u: &Unit) -> f32 {
-    match u {
+    let k: f32 = match u {
         u if u.boss => 1.45,
         u if u.big > 0 => 1.6,
         u if u.beast => 2.2,
         _ => 2.05,
-    }
+    };
+    // велетні вищі за людей, але не заступають сусідніх клітинок; мамут довгий, тож іще нижчий
+    let long = u.looks[0].beast.is_some_and(|b| b == "mammoth") || u.looks[0].mount.as_ref().is_some_and(|m| m.file == "mammoth");
+    k.min(if u.boss { 6.8 } else if long { 3.9 } else { 5.0 } / u.height())
 }
 fn spot_of(u: &Unit, i: usize, f: usize) -> Vector3 {
     if f <= 1 {
@@ -1339,6 +1342,7 @@ impl Battle {
     }
     /// Прикликаний загін: діє до кінця бою.
     fn summon(&mut self, id: Id, n: i32, cell: i32) {
+        let n = n.min(db::MAX_STACK);
         let mut node = node3();
         self.root.add_child(&node);
         node.set_position(self.c(cell).pos);

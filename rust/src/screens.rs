@@ -317,7 +317,7 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
     f.add_child(&price);
     f.add_child(&spacer());
     let mut take: Vec<(Gd<Button>, i32)> = vec![];
-    for (k, t, n, wd) in [("ui_accept", "Найняти 1", 1, 140.0), ("b_wait", "Найняти 10", 10, 150.0), ("army", "Повний загін", 99, 170.0)] {
+    for (k, t, n, wd) in [("ui_accept", "Найняти 1", 1, 140.0), ("b_wait", "Найняти 5", 5, 150.0), ("army", "Повний загін", 99, 170.0)] {
         f.add_child(&hint(k, "", 19).0);
         let c = ch.clone();
         let mut b = button(t, wd, move || c.send(Hire::Take(None, n)));
@@ -332,7 +332,7 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
     let c = ch.clone();
     w.alt(move || c.send(Hire::Take(None, 99)));
     let c = ch.clone();
-    w.key("b_wait", move || c.send(Hire::Take(None, 10)));
+    w.key("b_wait", move || c.send(Hire::Take(None, 5)));
     lore_key(&w);
     let mut sel = ids[0];
     let mut mate: Option<usize> = None;
@@ -2231,11 +2231,12 @@ fn paint_map(o: &mut Gd<Control>, sel: Option<usize>, near: bool, tex: &Gd<Textu
             }
         }
     }
-    for q in w.side_marks() {
+    let goals = w.goals();
+    for q in w.side_marks().into_iter().filter(|q| !goals.iter().any(|g| dist2(g.pos.x, g.pos.z, q.x, q.z) < 2.0)) {
         badge(o, pt(q.x, q.z), if near { 11.0 } else { 8.0 }, "?", rgb(0.6, 0.85, 1.0));
     }
-    for q in w.marks() {
-        badge(o, pt(q.x, q.z), if near { 13.0 } else { 10.0 }, "!", GOLD);
+    for q in w.goals() {
+        crate::hud::sign(o, pt(q.pos.x, q.pos.z), if near { 14.0 } else { 11.0 }, q.aim, q.main);
     }
     let p = pt(pl.pos().x, pl.pos().z);
     let f = v2(-pl.yaw.sin(), -pl.yaw.cos());

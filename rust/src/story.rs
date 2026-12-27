@@ -1103,7 +1103,7 @@ async fn reward(id: Id, r: &Outcome) {
             // нових приходить стільки, щоб поповнити загін під твоє лідерство
             let u = db::unit(k);
             let full = (lead / u.lead.max(1)).max(1);
-            *n = (*n + more * ((full as f32 * [0.0, 0.3, 0.3, 0.34, 0.4][u.tier.clamp(0, 4) as usize]).ceil() as i32)).min(full * 6).max(*n);
+            *n = (*n + more * ((full as f32 * [0.0, 0.3, 0.3, 0.34, 0.4, 0.4][u.tier.clamp(0, 5) as usize]).ceil() as i32)).min(full * if u.tier > 4 { 2 } else { 6 }).max(*n);
         }
     }
     wm().clear_site(id);

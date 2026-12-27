@@ -397,7 +397,7 @@ fn fill_stock(s: &mut State) {
     let keep = db().c.hire.iter().map(|q| &q.2);
     for l in [&u.recruits, &u.recruits_city, &u.recruits_snow, &u.recruits_camp, &u.recruits_bog, &u.recruits_sand].into_iter().chain(keep) {
         for i in l {
-            s.stock.entry(*i).or_insert([0, 36, 12, 4, 1][db::unit(i).tier.clamp(0, 4) as usize]);
+            s.stock.entry(*i).or_insert([0, 36, 12, 4, 1, 1][db::unit(i).tier.clamp(0, 5) as usize]);
         }
     }
 }
@@ -884,6 +884,17 @@ fn fit() {
     }
     if !late.is_empty() {
         toast(format!("У строю тепер п'ять загонів. У резерв пішли: {}", late.join(", ").to_lowercase()));
+    }
+    // у 2.9 загони бували більші за десять: зайві в резерві стають окремими загонами
+    let len = g().reserve.len();
+    for i in 0..len {
+        let Squad(id, n, x, way) = g().reserve[i];
+        if n > MAX_STACK {
+            gm().reserve[i].1 = MAX_STACK;
+            let k = (n - MAX_STACK).min(room_as(&id, List::Reserve, way));
+            add(id, k, List::Reserve, x, way);
+            gm().gold += (n - MAX_STACK - k) * db::unit(&id).cost;
+        }
     }
     // другий загін того самого виду чекає в резерві
     let mut k = 0;
