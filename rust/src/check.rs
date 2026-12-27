@@ -3627,7 +3627,39 @@ async fn looks() {
     }
     if on("skills") { window(screens::skills(), "l_skills").await; }
     if on("annals") { window(crate::annals::open(0), "l_annals").await; }
-    if on("medals") { window(crate::annals::open(1), "l_medals").await; }
+    if on("medals") {
+        for (i, m) in db().aw.medals.values().enumerate() {
+            if let Some(n) = (i % 4).checked_sub(1) {
+                gm().tally.insert(m.stat, m.steps[n]);
+            }
+        }
+        window(crate::annals::open(1), "l_medals").await;
+    }
+    if on("feats") {
+        for k in db().aw.feats.keys().step_by(3) {
+            gm().feats.push(*k);
+        }
+        window(crate::annals::open(2), "l_feats").await;
+    }
+    if on("talk") {
+        // розмова з картинками, повідомлення й спливна підказка разом
+        gs::toast("Загін пішов у резерв");
+        let mut p = PanelContainer::new_alloc();
+        p.set_theme_type_variation("TooltipPanel");
+        let mut l = Label::new_alloc();
+        l.set_theme_type_variation("TooltipLabel");
+        l.set_text("Книга магії\nЗакляття раз на раунд, у хід будь-якого твого загону.\nХоду не забирає.");
+        p.add_child(&l);
+        crate::game::ui_root().add_child(&p);
+        p.set_position(v2(60.0, 220.0));
+        let d = &db().gr.runes;
+        let o: Vec<String> = ["blood", "oak", "spring"].iter().map(|k| format!("{}: {}", d[*k].name, d[*k].text)).chain(["Назад".to_string()]).collect();
+        window(async move {
+            let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
+            screens::talk_pics("Меч Сьомої застави: місце для руни", "Метал ще гарячий. Яку руну вибити? Вона діє, поки річ на тобі.", &o, &["ru_blood", "ru_oak", "ru_spring"].map(String::from)).await;
+        }, "l_talk").await;
+        kill(Some(p));
+    }
     if on("shop") { window(screens::shop("Оляна", "olana"), "l_shop").await; }
     if on("map") { window(screens::map(), "l_map").await; }
     if on("settings") { window(screens::settings(), "l_settings").await; }
@@ -3643,6 +3675,8 @@ async fn looks() {
         game::show_hud(false);
         battle::start("farm".into(), None, 1.0, false);
         my_turn().await;
+        rt::sleep(1.0).await;
+        snap("l_troop").await;
         while !b().hero_turn() {
             battle::do_guard();
             rt::frames(2).await;

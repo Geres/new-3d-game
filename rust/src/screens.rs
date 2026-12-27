@@ -112,7 +112,7 @@ pub async fn talk(who: &str, text: &str, opts: &[&str]) -> usize {
     talk_pics(who, text, opts, &[]).await
 }
 /// Те саме, але біля відповідей стоять картинки з assets/skills.
-async fn talk_pics(who: &str, text: &str, opts: &[&str], pics: &[String]) -> usize {
+pub(crate) async fn talk_pics(who: &str, text: &str, opts: &[&str], pics: &[String]) -> usize {
     let mut w = Win::open(0.12);
     let ch: Chan<usize> = Chan::new();
     let mut p = PanelContainer::new_alloc();

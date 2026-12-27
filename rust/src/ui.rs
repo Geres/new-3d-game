@@ -15,7 +15,6 @@ use std::collections::HashMap;
 pub const GOLD: Color = Color::from_rgb(0.93, 0.76, 0.45);
 pub const TEXT: Color = Color::from_rgb(0.93, 0.89, 0.82);
 pub const DIM: Color = Color::from_rgb(0.72, 0.67, 0.6);
-pub const BG: Color = Color::from_rgba(0.075, 0.06, 0.06, 0.94);
 pub const NONE: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.0);
 pub const EDGE: Color = Color::from_rgb(0.42, 0.31, 0.18);
 
