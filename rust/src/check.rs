@@ -1508,8 +1508,8 @@ async fn altars(quick: bool) {
             story::interact(u2(i)).await;
             godot_print!("ALTAR {l} {}: {gift} {:?}", d.name, g().extra.get(gift));
         }
-        at(w().def.pois[0].x, w().def.pois[0].z + 14.0, 0.0, "ham").await;
         let def = w().def;
+        at(def.pois[0].x, def.pois[0].z + 14.0, 0.0, "ham").await;
         wm().tick(0.1, on(def.pois[0].x, def.pois[0].z));
         window(async { screens::map().await; }, &format!("map_{l}")).await;
     }
