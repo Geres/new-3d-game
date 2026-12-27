@@ -17,7 +17,7 @@ void vertex(){
 	vec3 h = rnd3(float(INSTANCE_ID) * 1.37 + 3.1);
 	float k = 1.0 + 0.25 * (floor(fract(h.x * 17.3 + h.z * 5.1) * 3.0) - 1.0);
 	vec3 cam = CAMERA_POSITION_WORLD;
-	vec3 cen = cam + CAMERA_DIRECTION_WORLD * ahead;
+	vec3 cen = cam - INV_VIEW_MATRIX[2].xyz * ahead;
 	vec3 rel = fract(h + (run * k - cen) / box) - 0.5;
 	vec3 p = cen + rel * box;
 	p += vec3(sin(phase * 1.3 * k + h.x * 40.0), 0.3 * sin(phase * 0.9 + h.y * 30.0), cos(phase * 1.1 * k + h.z * 40.0)) * sway;
@@ -35,8 +35,8 @@ void vertex(){
 }
 void fragment(){
 	vec2 u = UV * 2.0 - 1.0;
-	float line = (1.0 - u.x * u.x) * smoothstep(0.0, 0.5, UV.y) * smoothstep(1.0, 0.7, UV.y);
-	float dot_ = smoothstep(1.0, 0.25, length(u));
+	float line = (1.0 - u.x * u.x) * smoothstep(0.0, 0.5, UV.y) * (1.0 - smoothstep(0.7, 1.0, UV.y));
+	float dot_ = 1.0 - smoothstep(0.25, 1.0, length(u));
 	ALBEDO = col.rgb;
 	ALPHA = col.a * a * mix(line, dot_, round_);
 }
