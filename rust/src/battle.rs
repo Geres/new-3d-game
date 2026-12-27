@@ -685,7 +685,7 @@ impl Battle {
     }
     /// Оздоба довкола поля: каміння, зілля, уламки й два стяги. Високе стоїть лише за полем, щоб не заступати клітинок.
     fn dress(&mut self) {
-        let q = cfg().quality.clamp(0, 2) as usize;
+        let q = cfg().look();
         let mut rng = seeded((self.pos.x * 13.0 + self.pos.z * 29.0) as i64 as u64 ^ 77);
         let ash = self.id == "farm" || self.id == "fort";
         let inside = self.id.starts_with("c_");
@@ -1391,9 +1391,14 @@ impl Battle {
             crate::deeds::slay(self.stacks[d].id, k, dead);
         }
         self.pop(d, &if k > 0 { format!("-{x}   полягло {k}") } else { format!("-{x}") }, rgb(1.0, 0.55, 0.4));
-        snd::play("hurt", 0.7);
+        let u = self.stacks[d].u;
+        let (n, h) = crate::amb::taken(u);
+        snd::pitched(n, 0.7, h);
         if k > 0 {
             snd::play("fall", 0.6);
+            if let Some((n, h)) = crate::amb::voice(u) {
+                snd::pitched(n, 0.45, h * 0.85);
+            }
         }
         self.burst(p + v3(0.0, 1.0, 0.0), if side == 1 { rgb(1.0, 0.45, 0.15) } else { rgb(0.7, 0.1, 0.08) }, 14, 0.09, 2.4, 0.7);
         if d == self.hs && dead {
@@ -3192,7 +3197,7 @@ async fn use_abil(s: usize, t: usize) {
                 x.turn_to(s, tp);
                 x.anim(s, "Spell_Simple_Shoot", 1.0);
             }
-            snd::play("magic", 0.6);
+            snd::play("s_heal", 0.6);
             wait(0.4).await;
             {
                 let mut x = bm();
@@ -3266,7 +3271,7 @@ async fn use_abil(s: usize, t: usize) {
                 x.show_fx(|f| if sun { f.dawn(p, z, far) } else { f.later(0.2, move |f| f.breath(p, z, far, !hot)) });
             }
             wait(0.35).await;
-            snd::play("fire", 0.9);
+            snd::play(if hot { "s_burn" } else { "s_ice" }, 0.9);
             for q in hits {
                 let d = b().damage(s, q, false, false);
                 let mut x = bm();
@@ -3315,7 +3320,7 @@ async fn use_abil(s: usize, t: usize) {
                 let l: Vec<usize> = if id == "storm" { let q = &x.stacks[t]; std::iter::once(t).chain(x.around(q.cell, q.side)).collect() } else { vec![t] };
                 (l, 0.3 + p.distance_to(z) * 0.018)
             };
-            snd::play("magic", 0.9);
+            snd::play(if id == "storm" { "s_zap" } else { "magic" }, 0.9);
             wait(0.4).await;
             if id != "storm" {
                 let mut x = bm();
@@ -3601,8 +3606,18 @@ async fn strike(a: usize, d: usize, back: bool) {
         }
         t
     };
-    wait(at).await;
-    snd::play("blade", 0.7);
+    let (hit, u) = {
+        let x = b();
+        let s = &x.stacks[a];
+        (crate::amb::blow(s.u, s.figs.first().and_then(art::armed).as_ref().and_then(crate::grip::kind)), s.u)
+    };
+    if let Some((n, h)) = crate::amb::voice(u) {
+        snd::pitched(n, 0.5, h);
+    }
+    wait((at - 0.15).max(0.0)).await;
+    snd::pitched("whoosh", 0.4, hit.1);
+    wait(at.min(0.15)).await;
+    snd::pitched(hit.0, 0.75, hit.1);
     let r = b().damage(a, d, false, back);
     {
         let mut x = bm();
@@ -3647,8 +3662,18 @@ async fn shot(a: usize, d: usize, k: f32) {
         x.anim(a, &u.shoot.unwrap(), 1.3);
         (u.magic, 0.32 + pa.distance_to(pd) * 0.022, crate::moves::release(x.stacks[a].figs.first(), 1.3))
     };
-    snd::play(if magic { "magic" } else { "bow" }, 0.6);
+    if !magic {
+        snd::play("draw", 0.35);
+    }
     wait(at).await;
+    let arm = b().stacks[a].figs.first().and_then(art::armed).as_ref().and_then(crate::grip::kind);
+    let call = crate::amb::voice(b().stacks[a].u);
+    match (arm, call) {
+        (Some("cross"), _) => snd::play("xbow", 0.7),
+        (Some("bow"), _) => snd::play("bow", 0.7),
+        (_, Some((n, h))) => snd::pitched(n, 0.55, h),
+        _ => snd::play(if magic { "magic" } else { "whoosh" }, 0.6),
+    }
     volley(a, &[d], false);
     wait(dur).await;
     snd::play("arrow", 0.7);
@@ -3704,12 +3729,23 @@ async fn cast(s: Id, t: usize, cell: i32) {
     let calm = sp.target == Kind::Enemy && b().stacks[t].u.is("calm");
     let turns = if calm { 1 + (long - 1) / 2 } else { long };
     match s.s() {
+        "heal" => snd::play("s_heal", 0.8),
+        "stone" => snd::play("v_stone", 0.7),
+        "bolt" => snd::play("s_zap", 0.9),
+        "frost" | "icewall" => snd::play("s_ice", 0.8),
+        "curse" => snd::play("s_dark", 0.9),
+        "wind" => snd::play("whoosh", 0.9),
+        "hop" => snd::play("v_ghost", 0.7),
+        "wolfcall" => snd::play("v_growl", 0.8),
+        _ => {}
+    }
+    match s.s() {
         "fire" => {
             if b().fast <= 5.0 {
                 bm().missile(from, c, 0.6, Shot::Magic(sp.col, 0.24));
             }
             wait(0.6).await;
-            snd::play("fire", 1.0);
+            snd::play("s_burn", 1.0);
             let mut x = bm();
             x.show_fx(|f| f.spell("fire", c - v3(0.0, 0.9, 0.0), sp.col));
             let k = x.worn(t);

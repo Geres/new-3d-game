@@ -30,13 +30,15 @@ pub struct Night {
     wait: f32,
     /// Місця перед дверима: сюди мешканці йдуть спати.
     pub doors: Vec<Vector3>,
+    /// Багаття й вогнища: звідси чути тріск.
+    pub fires: Vec<Vector3>,
 }
 impl Default for Night {
     fn default() -> Self {
         let mut iron = mat(Color::WHITE, 0.75, 0.1, 0.0);
         iron.set_flag(base_material_3d::Flags::ALBEDO_FROM_VERTEX_COLOR, true);
         iron.set_flag(base_material_3d::Flags::SRGB_VERTEX_COLOR, true);
-        Night { mat: shader("night"), iron, dice: seeded(4_711), sources: vec![], bulbs: vec![], best: vec![], wait: 0.0, doors: vec![] }
+        Night { mat: shader("night"), iron, dice: seeded(4_711), sources: vec![], bulbs: vec![], best: vec![], wait: 0.0, doors: vec![], fires: vec![] }
     }
 }
 /// Година для вечірніх справ: 0 полудень, 0.25 захід, 0.5 північ, 0.75 схід.
@@ -95,7 +97,7 @@ impl Glow {
         let mut i = mi(&self.st.commit()?);
         no_shadow(&mut i);
         i.set_custom_aabb(Aabb::new(self.lo - v3(grow.x, 1.0, grow.z), self.hi - self.lo + v3(grow.x * 2.0, grow.y + 1.0, grow.z * 2.0)));
-        i.set_visibility_range_end([130.0, 190.0, 260.0][cfg().quality.clamp(0, 2) as usize]);
+        i.set_visibility_range_end([130.0, 190.0, 260.0][cfg().look()]);
         Some(i)
     }
 }
@@ -155,7 +157,7 @@ impl World {
             return;
         }
         let at = house.get_transform();
-        let q = cfg().quality.clamp(0, 2);
+        let q = cfg().look();
         let mut m = Glow::new();
         // у Сутіні зрідка хтось ще палить свічку, а димарі давно холодні
         let gloom = self.gloom();
@@ -214,10 +216,11 @@ impl World {
     }
     /// Іскри й заграва багаття.
     pub fn sparks(&mut self, p: Vector3, s: f32) {
+        self.night.fires.push(p);
         let mut m = Glow::new();
         let c = self.hue();
         m.dot(EMBER, 1.7 * s + 0.7, c, v3(0.0, 0.5 * s, 0.0));
-        for _ in 0..[5, 9, 14][cfg().quality.clamp(0, 2) as usize] {
+        for _ in 0..[5, 9, 14][cfg().look()] {
             let c = self.hue();
             m.dot(SPARK, 0.6 + 0.6 * s, c, v3(0.0, 0.25, 0.0));
         }
@@ -303,7 +306,7 @@ impl World {
         m.set_shader_parameter("dark", &dark.to_variant());
         m.set_shader_parameter("always", &always.to_variant());
         m.set_shader_parameter("haze", &haze.to_variant());
-        let n = [2, 4, 6][cfg().quality.clamp(0, 2) as usize];
+        let n = [2, 4, 6][cfg().look()];
         while self.night.bulbs.len() < n {
             let mut l = lamp(rgb(1.0, 0.68, 0.34), 0.0, 6.0, p);
             l.set_visible(false);

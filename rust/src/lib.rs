@@ -10,6 +10,7 @@ mod trim;
 mod hero;
 mod inp;
 mod snd;
+mod amb;
 mod ui;
 mod views;
 mod tree;

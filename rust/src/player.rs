@@ -288,7 +288,7 @@ impl Player {
         self.step += s * dt;
         if self.step > if self.mounted { 2.4 } else { 1.9 } && floor {
             self.step = 0.0;
-            if self.mounted { snd::play("hoof", 0.35) } else { snd::play("step", 0.28) }
+            crate::amb::step(self.pos(), self.mounted);
         }
     }
     pub fn halt(&mut self) {

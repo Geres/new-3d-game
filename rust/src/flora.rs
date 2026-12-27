@@ -376,7 +376,7 @@ impl World {
         for (k, h) in herbs(self.land).iter().enumerate() {
             seed(k + 1, 1, h);
         }
-        let q = g::cfg().quality.clamp(0, 2) as usize;
+        let q = g::cfg().look();
         for (lay, cells) in rows.into_iter().enumerate() {
             for (p, mut l) in cells {
                 // види перемішані, щоб рідша трава не втрачала котрогось із них

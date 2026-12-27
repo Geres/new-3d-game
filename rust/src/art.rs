@@ -1365,7 +1365,7 @@ pub fn spot(n: &mut Gd<Node3D>, r: f32) {
     let mut i = mi_at(&q, v3(0.0, 0.05, 0.0));
     no_shadow(&mut i);
     i.add_to_group("spots");
-    i.set_visible(crate::g::cfg().shadows == 0);
+    i.set_visible(crate::g::cfg().shade() == 0);
     n.add_child(&i);
 }
 pub fn spots(on: bool) {

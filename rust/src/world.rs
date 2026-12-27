@@ -822,7 +822,7 @@ impl World {
     }
     /// Застосовує обрану якість графіки.
     pub fn quality(&mut self) {
-        let q = g::cfg().quality.clamp(0, 2) as usize;
+        let q = g::cfg().look();
         self.env.set_ssao_enabled(q >= 1);
         self.shade([40.0, 70.0, 100.0][q]);
         let mut v = root();
@@ -839,7 +839,7 @@ impl World {
     pub fn shade(&mut self, far: f32) {
         use directional_light_3d::ShadowMode;
         use rendering_server::ShadowQuality;
-        let q = g::cfg().shadows.clamp(0, 2);
+        let q = g::cfg().shade();
         // бій кличе сюди щокадру з камерою: перебудовувати карту тіней треба лише після змін
         let far = far.round();
         if self.shaded == (q, far) {
@@ -942,7 +942,7 @@ impl World {
             m.set_position(c);
             m.set_cast_shadows_setting(if shadow { ShadowCastingSetting::ON } else { ShadowCastingSetting::OFF });
             if vis > 0.0 {
-                let vis = if grass { [30.0, 46.0, 70.0][g::cfg().quality.clamp(0, 2) as usize] } else { vis };
+                let vis = if grass { [30.0, 46.0, 70.0][g::cfg().look()] } else { vis };
                 m.set_visibility_range_end(vis);
                 m.set_visibility_range_end_margin(4.0);
             }
@@ -1642,7 +1642,7 @@ pub fn ramp(p: &[(f32, Color)]) -> Gd<GradientTexture1D> {
 }
 /// Найбільша чіткість світу для вибраної графіки.
 pub fn sharpness() -> f32 {
-    if g::cfg().quality <= 0 { 0.8 } else { 1.0 }
+    if g::cfg().look() == 0 { 0.8 } else { 1.0 }
 }
 pub fn particles(pm: &Gd<ParticleProcessMaterial>, m: &Gd<StandardMaterial3D>, size: Vector2, n: i32, life: f32, fps: i32) -> Gd<GpuParticles3D> {
     let mut q = QuadMesh::new_gd();

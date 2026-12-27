@@ -137,7 +137,7 @@ impl Fx {
         Fx { fast, ..self.clone() }
     }
     fn many(&self, n: i32) -> i32 {
-        ((n as f32 * [0.4, 0.75, 1.0][cfg().quality.clamp(0, 2) as usize]) as i32).max(3)
+        ((n as f32 * [0.4, 0.75, 1.0][cfg().look()]) as i32).max(3)
     }
     pub fn ground(&self, p: Vector3) -> Vector3 {
         v3(p.x, y(p.x, p.z) + self.lift - 0.07, p.z)
@@ -271,7 +271,7 @@ impl Fx {
     fn store(l: &Rc<RefCell<VecDeque<Gd<Node3D>>>>, n: Gd<Node3D>, most: [usize; 3]) {
         let mut l = l.borrow_mut();
         l.push_back(n);
-        while l.len() > most[cfg().quality.clamp(0, 2) as usize] {
+        while l.len() > most[cfg().look()] {
             kill(l.pop_front());
         }
     }

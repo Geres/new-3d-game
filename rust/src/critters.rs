@@ -195,7 +195,7 @@ fn dust(c: Color) -> Gd<GpuParticles3D> {
     let mut m = sprite_mat(Some(&art::blob()), Color::WHITE, false, BillboardMode::PARTICLES);
     m.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
     m.set_shading_mode(base_material_3d::ShadingMode::PER_VERTEX);
-    let mut g = particles(&pm, &m, v2(1.5, 1.5), [12, 22, 34][cfg().quality.clamp(0, 2) as usize], 1.3, 0);
+    let mut g = particles(&pm, &m, v2(1.5, 1.5), [12, 22, 34][cfg().look()], 1.3, 0);
     g.set_pre_process_time(0.0);
     g.set_use_local_coordinates(false);
     g.set_emitting(false);
@@ -244,7 +244,7 @@ impl World {
         x.abs().max(z.abs()) < EDGE && y(x, z) > 0.35 && self.t.normal(x, z).y > 0.86 && (matches!(self.land, Land::City | Land::Bog | Land::Snow) || self.t.river(x, z) > 9.0)
     }
     fn hatch(&mut self) {
-        let q = cfg().quality.clamp(0, 2) as usize;
+        let q = cfg().look();
         let mode = |k: i32| {
             let mut m = shader("critter");
             m.set_shader_parameter("mode", &k.to_variant());

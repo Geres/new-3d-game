@@ -2476,13 +2476,15 @@ pub async fn settings() {
             8 => yes(cfg().weather).into(),
             6 => ["Легкі", "Звичайні", "Чіткі"][cfg().tex.clamp(0, 2) as usize].into(),
             9 => yes(cfg().cine).into(),
+            10 => yes(cfg().auto).into(),
+            11 => yes(cfg().meter).into(),
             _ => db::HARD[g().diff.clamp(0, 2) as usize].0.into(),
         }
     };
     // складність змінюється лише в самій грі
     let play = crate::player::ready();
     // графіка стоїть поруч: загальна, тіні, текстури
-    for (k, t) in [(0, "Графіка"), (5, "Тіні"), (6, "Текстури"), (8, "Погода"), (1, "На весь екран"), (2, "Частота кадрів"), (3, "Інвертувати камеру"), (4, "Підказки"), (9, "Кіно в бою"), (7, "Складність боїв")].into_iter().filter(|q| q.0 != 7 || play) {
+    for (k, t) in [(0, "Графіка"), (5, "Тіні"), (6, "Текстури"), (8, "Погода"), (1, "На весь екран"), (2, "Частота кадрів"), (3, "Інвертувати камеру"), (4, "Підказки"), (9, "Кіно в бою"), (10, "Автографіка"), (11, "Показник кадрів"), (7, "Складність боїв")].into_iter().filter(|q| q.0 != 7 || play) {
         gr.add_child(&label(t, 22, TEXT));
         let me: Rc<RefCell<Option<Gd<Button>>>> = Rc::default();
         let m = me.clone();
@@ -2508,10 +2510,16 @@ pub async fn settings() {
                     6 => c.tex = (c.tex + 1) % 3,
                     8 => c.weather = !c.weather,
                     9 => c.cine = !c.cine,
+                    10 => c.auto = !c.auto,
+                    11 => c.meter = !c.meter,
                     _ => c.tips = !c.tips,
                 }
             }
-            if [0, 5, 6].contains(&k) && world::ready() {
+            // власний вибір важить більше: автографіка починає спочатку
+            if [0, 5, 10].contains(&k) {
+                g::set_ease(0);
+            }
+            if [0, 5, 6, 10].contains(&k) && world::ready() {
                 world::wm().quality();
             }
             if k == 1 {
@@ -2540,7 +2548,7 @@ pub async fn settings() {
             });
         }
     }
-    let mut n = wrap("Поруч із частотою видно, скільки кадрів виходить зараз. На Steam Deck межа в меню «…» самої консолі головніша: якщо там стоїть 30, гра не дасть 60.", 650.0, 18, DIM);
+    let mut n = wrap("Автографіка сама спрощує картинку, коли кадрів замало. На Steam Deck межа в меню «…» самої консолі головніша: якщо там стоїть 30, гра не дасть 60.", 650.0, 18, DIM);
     center(&mut n);
     v.add_child(&n);
     let c = ch.clone();

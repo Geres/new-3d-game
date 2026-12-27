@@ -328,6 +328,51 @@ pub async fn run() {
         }
     }
     // негода в кожній землі: буря з грозою, вимикач, світанок, бій під дощем
+    // звуки: усі файли на місці, у кожній землі свій голос; автографіка сходить униз і вертається без гойдання
+    if has("sounds") {
+        for n in crate::snd::ALL {
+            assert!(crate::snd::there(n), "немає звуку {n}");
+        }
+        {
+            let mut s = gm();
+            (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
+        }
+        for l in ["home", "city", "snow", "bog", "sand"] {
+            if g().land != l {
+                go_land(Id::new(l).s()).await;
+            }
+            for (f, t) in [(0.0, 0.42), (1.0, 0.42), (0.0, 0.95)] {
+                gm().clock = t;
+                crate::sky::force(Some(f));
+                for _ in 0..200 {
+                    crate::sky::frame(0.1);
+                    crate::amb::frame(0.1);
+                }
+                let h = crate::snd::heard();
+                godot_print!("SOUND {l} негода {f} година {t}: {h:.2?}");
+                assert!(!h.is_empty() && (l == "city" || f == 0.0 || h.iter().any(|q| (q.0 == "loop_rain" || q.0 == "loop_storm") && q.1 > 0.3)), "не чути негоди");
+            }
+        }
+        crate::sky::force(None);
+        let mute = db().u.units.values().filter(|u| u.beast && crate::amb::voice(u).is_none()).map(|u| u.name.as_str()).collect::<Vec<_>>();
+        godot_print!("без голосу: {mute:?}");
+        let (mut e, mut n, mut top) = (game::Ease::new(), 0, 0);
+        let mut turns = 0;
+        for i in 0..1200 {
+            // важка сцена 5 хвилин, далі легка; найвища сходинка завжди заважка
+            let gpu = if i < 300 { 1.3 - 0.25 * n as f32 } else if n == 0 { 1.1 } else { 0.4 };
+            let was = n;
+            n = e.tick(n, 3, gpu, 0.3, gpu > 0.92);
+            turns += (n != was) as i32;
+            top = top.max(n);
+        }
+        godot_print!("EASE найглибше {top}, наприкінці {n}, змін {turns}");
+        assert!((1..=3).contains(&top) && turns < 16, "автографіка гойдається");
+        for n in [3, 0] {
+            game::ease_to(n);
+            rt::frames(3).await;
+        }
+    }
     if has("weather") {
         {
             let mut s = gm();

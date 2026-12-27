@@ -12,6 +12,13 @@ struct Snd {
     now: String,
     pool: Vec<Gd<AudioStreamPlayer>>,
     cache: HashMap<String, Gd<AudioStream>>,
+    beds: Vec<Bed>,
+}
+/// Довгий звук світу: дощ, вітер, птахи.
+struct Bed {
+    id: &'static str,
+    p: Gd<AudioStreamPlayer>,
+    v: f32,
 }
 thread_local!(static S: RefCell<Option<Snd>> = const { RefCell::new(None) });
 
@@ -21,7 +28,7 @@ pub fn setup(host: &mut Gd<Node>) {
         host.add_child(&p);
         p
     };
-    let s = Snd { music: add(), pool: (0..10).map(|_| add()).collect(), now: String::new(), cache: HashMap::new() };
+    let s = Snd { music: add(), pool: (0..16).map(|_| add()).collect(), now: String::new(), cache: HashMap::new(), beds: vec![] };
     S.with(|x| *x.borrow_mut() = Some(s));
 }
 pub fn drop_all() {
@@ -54,6 +61,48 @@ pub fn music(n: &str) {
         s.music.play();
     });
 }
+/// Плавно веде довгі звуки до бажаної гучності; чого немає в списку, те стихає.
+pub fn beds(dt: f32, want: &[(&'static str, f32)]) {
+    let own = cfg().sfx;
+    with(|s| {
+        for (id, v) in want {
+            if *v > 0.004 && !s.beds.iter().any(|b| b.id == *id) {
+                let mut st = crate::files::sound("sounds", id);
+                st.set_loop(true);
+                let mut p = AudioStreamPlayer::new_alloc();
+                s.music.get_parent().unwrap().add_child(&p);
+                p.set_stream(&st);
+                p.set_volume_db(-80.0);
+                p.play_ex().from_position(rr(0.0, st.get_length() as f32 * 0.9)).done();
+                s.beds.push(Bed { id, p, v: 0.0 });
+            }
+        }
+        s.beds.retain_mut(|b| {
+            let to = want.iter().find(|q| q.0 == b.id).map_or(0.0, |q| q.1);
+            b.v += (to - b.v) * (1.0 - (-dt / 1.3).exp());
+            b.p.set_volume_db(db(b.v * own));
+            let on = b.v > 0.003 || to > 0.004;
+            if !on {
+                b.p.queue_free();
+            }
+            on
+        });
+    });
+}
+/// Які довгі звуки зараз чути.
+pub fn heard() -> Vec<(&'static str, f32)> {
+    let mut l = vec![];
+    with(|s| l = s.beds.iter().map(|b| (b.id, b.v)).collect());
+    l
+}
+/// Усі назви груп: для перевірки, що кожен файл на місці.
+pub const ALL: [&str; 43] = [
+    "step", "hoof", "blade", "hurt", "fall", "bow", "arrow", "coins", "page", "click", "error", "ok", "magic", "fire", "chest", "thunder", "horn", "cloth", "wood", "step_snow", "step_stone", "step_sand", "step_wood", "step_water",
+    "hoof_stone", "v_growl", "v_roar", "v_beast", "v_screech", "v_hiss", "v_moan", "v_croak", "v_stone", "v_buzz", "v_ghost", "heavy", "whoosh", "xbow", "clank", "s_ice", "s_zap", "s_burn", "s_leaves",
+];
+pub fn there(n: &str) -> bool {
+    !set(n).is_empty() && set(n).iter().all(|f| ResourceLoader::singleton().exists(&format!("res://assets/sfx/{f}.ogg")) || crate::files::home().join(format!("sounds/{f}.ogg")).exists())
+}
 /// Група звуків: щоразу грає випадковий із варіантів.
 fn set(n: &str) -> &[&str] {
     match n {
@@ -62,7 +111,8 @@ fn set(n: &str) -> &[&str] {
         "blade" => &["knifeSlice", "knifeSlice2", "impactMetal_medium_000", "impactMetal_medium_001", "impactMetal_medium_002"],
         "hurt" => &["impactPunch_medium_000", "impactPunch_medium_001", "impactPunch_medium_002"],
         "fall" => &["impactSoft_heavy_000", "impactSoft_heavy_001"],
-        "bow" => &["drawKnife1", "drawKnife2"],
+        "bow" => &["bowshot0", "bowshot1"],
+        "draw" => &["drawKnife1", "drawKnife2"],
         "arrow" => &["impactWood_light_000", "impactWood_light_001"],
         "coins" => &["handleCoins", "handleCoins2"],
         "page" => &["bookFlip1", "bookFlip2", "bookFlip3"],
@@ -80,6 +130,33 @@ fn set(n: &str) -> &[&str] {
         "turn" => &["pluck_001"],
         "cloth" => &["cloth1", "cloth2"],
         "wood" => &["impactPlank_medium_000"],
+        "step_snow" => &["step_snow0", "step_snow1", "step_snow2", "step_snow3"],
+        "step_stone" => &["step_stone0", "step_stone1", "step_stone2", "step_stone3"],
+        "step_sand" => &["step_sand0", "step_sand1", "step_sand2", "step_sand3"],
+        "step_wood" => &["step_wood0", "step_wood1", "step_wood2", "step_wood3"],
+        "step_water" => &["step_water0", "step_water1", "step_water2", "step_water3"],
+        "hoof_stone" => &["hoof_stone0", "hoof_stone1", "hoof_stone2", "hoof_stone3"],
+        "v_growl" => &["v_growl0", "v_growl1"],
+        "v_roar" => &["v_roar0", "v_roar1"],
+        "v_beast" => &["v_beast0", "v_beast1"],
+        "v_screech" => &["v_screech0", "v_screech1"],
+        "v_moan" => &["v_moan0", "v_moan1"],
+        "v_stone" => &["v_stone0", "v_stone1"],
+        "v_hiss" => &["v_hiss"],
+        "v_croak" => &["v_croak"],
+        "v_buzz" => &["v_buzz"],
+        "v_ghost" => &["v_ghost"],
+        "heavy" => &["heavy0", "heavy1"],
+        "whoosh" => &["whoosh0", "whoosh1"],
+        "xbow" => &["xbow0", "xbow1"],
+        "clank" => &["clank0", "clank1"],
+        "s_heal" => &["s_heal"],
+        "s_holy" => &["s_holy"],
+        "s_ice" => &["s_ice"],
+        "s_dark" => &["s_dark"],
+        "s_burn" => &["s_burn"],
+        "s_zap" => &["s_zap"],
+        "s_leaves" => &["s_leaves"],
         _ => &[],
     }
 }

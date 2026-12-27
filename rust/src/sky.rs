@@ -143,7 +143,7 @@ impl Swarm {
         self.mat.set_shader_parameter(k, &v.to_variant());
     }
     fn show(&mut self, share: f32) {
-        let n = (self.most[cfg().quality.clamp(0, 2) as usize] as f32 * share.clamp(0.0, 1.0)) as i32;
+        let n = (self.most[cfg().look()] as f32 * share.clamp(0.0, 1.0)) as i32;
         if n != self.shown {
             self.shown = n;
             self.mm.set_visible_instance_count(n);

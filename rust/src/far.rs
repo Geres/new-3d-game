@@ -346,7 +346,7 @@ impl World {
         self.brush(p);
         if self.stream.turf.is_none() {
             self.stream.turf = Some(self.turf());
-            self.flora_quality(g::cfg().quality.clamp(0, 2) as usize);
+            self.flora_quality(g::cfg().look());
         }
         // трава: одна клітинка за кадр
         let mut budget = if all { usize::MAX } else { 1 };

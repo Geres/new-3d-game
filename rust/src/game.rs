@@ -20,6 +20,8 @@ use std::future::Future;
 thread_local! {
     static PACE: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
     static REAL: Cell<i32> = const { Cell::new(0) };
+    static EASE: Cell<Ease> = const { Cell::new(Ease::new()) };
+    static METER: RefCell<Option<Gd<Label>>> = const { RefCell::new(None) };
     static HOST: RefCell<Option<Gd<Node3D>>> = const { RefCell::new(None) };
     static UI: RefCell<Option<Gd<Control>>> = const { RefCell::new(None) };
     static HUD: RefCell<Option<Hud>> = const { RefCell::new(None) };
@@ -90,7 +92,8 @@ fn pace() {
     }
     REAL.set(((frames - n) as f64 * 1000.0 / (now - t) as f64).round() as i32);
     PACE.set((now, frames));
-    if auto().is_some() || !player::ready() {
+    meter();
+    if auto().is_some() || !player::ready() || !g::cfg().auto {
         return;
     }
     let mut v = root();
@@ -105,6 +108,88 @@ fn pace() {
         v.set_scaling_3d_mode(if next < 0.99 { viewport::Scaling3DMode::FSR } else { viewport::Scaling3DMode::BILINEAR });
         v.set_scaling_3d_scale(next);
     }
+    // процесор: тіні, трава й частки теж коштують йому часу. Частоту понад 60 заради цього не женемо
+    let goal = aim().min(60) as f64;
+    let cpu = (Performance::singleton().get_monitor(performance::Monitor::TIME_PROCESS) + r.viewport_get_measured_render_time_cpu(id) / 1000.0) * goal;
+    let gpu = busy as f64 * goal / aim().max(1) as f64;
+    let mut e = EASE.get();
+    let was = g::ease();
+    let now = e.tick(was, g::cfg().quality + g::cfg().shadows, gpu as f32, cpu as f32, next <= 0.75);
+    EASE.set(e);
+    if now != was {
+        ease_to(now);
+    }
+}
+/// Вмикає вказану сходинку автографіки.
+pub fn ease_to(n: i32) {
+    g::set_ease(n);
+    if crate::world::ready() {
+        let have = root().get_scaling_3d_scale();
+        crate::world::wm().quality();
+        // чіткість уже підібрано: не скидаємо її, щоб кадри не просіли знову
+        root().set_scaling_3d_scale(have.min(world::sharpness()));
+    }
+}
+/// Пам'ять автографіки: скільки секунд поспіль важко чи легко і як довго не пробувати вищу сходинку.
+#[derive(Clone, Copy)]
+pub struct Ease {
+    hard: i32,
+    light: i32,
+    rest: i32,
+    raised: i32,
+}
+impl Ease {
+    pub const fn new() -> Ease {
+        Ease { hard: 0, light: 0, rest: 25, raised: 9999 }
+    }
+    /// Раз на секунду. `gpu`, `cpu`: частка часу кадру; `soft`: чіткість уже зменшено. Повертає сходинку.
+    pub fn tick(&mut self, now: i32, most: i32, gpu: f32, cpu: f32, soft: bool) -> i32 {
+        self.raised = self.raised.saturating_add(1);
+        let hard = (gpu > 0.92 && soft) || cpu > 0.95;
+        let light = gpu > 0.0 && gpu < 0.55 && cpu < 0.6 && !soft;
+        self.hard = if hard { self.hard + 1 } else { 0 };
+        self.light = if light { self.light + 1 } else { 0 };
+        if self.hard >= 4 && now < most {
+            // щойно піднята сходинка виявилася зависокою: наступна спроба вдвічі пізніше
+            if self.raised < 60 {
+                self.rest = (self.rest * 2).min(600);
+            }
+            self.hard = 0;
+            return now + 1;
+        }
+        if now > most {
+            return most;
+        }
+        if self.light >= self.rest && now > 0 {
+            (self.light, self.raised) = (0, 0);
+            return now - 1;
+        }
+        now
+    }
+}
+/// Кадри, чіткість і сходинка автографіки в кутку екрана.
+fn meter() {
+    METER.with(|m| {
+        let mut m = m.borrow_mut();
+        if !g::cfg().meter {
+            if let Some(l) = m.take() {
+                kill(Some(l));
+            }
+            return;
+        }
+        let l = m.get_or_insert_with(|| {
+            let mut l = strong("", 16, TEXT);
+            outline(&mut l, 6);
+            l.set_mouse_filter(control::MouseFilter::IGNORE);
+            l.set_z_index(90);
+            l.set_position(v2(10.0, 636.0));
+            ui_root().add_child(&l);
+            l
+        });
+        let k = (root().get_scaling_3d_scale() * 100.0).round() as i32;
+        let e = g::ease();
+        l.set_text(&format!("{} к/с, чіткість {k}%{}", real_fps(), if e > 0 { format!(", спрощено на {e}") } else { String::new() }));
+    });
 }
 /// `busy`: яку частку відведеного на кадр часу займає малювання.
 pub fn next_scale(have: f32, best: f32, busy: f32) -> f32 {
@@ -196,6 +281,7 @@ impl INode3D for PopilMain {
         rt::clear();
         shut();
         MENU.with(|m| *m.borrow_mut() = None);
+        METER.with(|m| *m.borrow_mut() = None);
         faces::drop_all();
         art::drop_cache();
         snd::drop_all();
@@ -264,6 +350,7 @@ fn frame(dt: f32) {
         roam(dt);
     }
     crate::sky::frame(dt);
+    crate::amb::frame(dt);
     if world::ready() && player::ready() {
         with_hud(|h| h.process());
     }
