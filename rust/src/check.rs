@@ -20,11 +20,18 @@ pub fn fast() -> f32 {
     FAST.get()
 }
 
+/// Поки сцена влягається, не малює нічого: програмне малювання рахує кадр секундами.
+fn draw(on: bool) {
+    if !headless() {
+        RenderingServer::singleton().set_render_loop_enabled(on);
+    }
+}
 async fn snap(n: &str) {
     if headless() {
         return;
     }
-    rt::frames(4).await;
+    draw(true);
+    rt::frames(3).await;
     if let Some(i) = root().get_texture().and_then(|t| t.get_image()) {
         i.save_jpg_ex(&format!("/tmp/s_{n}.jpg")).quality(0.9).done();
         let r = RenderingServer::singleton();
@@ -277,6 +284,11 @@ pub async fn run() {
         if std::env::var("QUEST").is_ok() {
             wm().side_state();
             wm().beacons();
+        }
+        // Q=0..2: якість графіки
+        if let Some(q) = std::env::var("Q").ok().and_then(|q| q.parse().ok()) {
+            gs::cfg_mut().quality = q;
+            wm().quality();
         }
         // краєвиди з /tmp/vista.json: земля, x, z, поворот, назва, година 0..1
         let l: Vec<(String, f32, f32, f32, String, f32)> = serde_json::from_str(&std::fs::read_to_string("/tmp/vista.json").unwrap()).unwrap();
@@ -1833,11 +1845,16 @@ async fn pad() {
 
 // ---------- знімки ----------
 async fn at(x: f32, z: f32, yaw: f32, n: &str) {
+    draw(false);
     {
         let mut p = pm();
         p.yaw = yaw;
         p.place(on(x, z) + v3(0.0, 0.15, 0.0));
     }
+    // у грі земля й трава довантажуються щокадру, тут — одразу
+    let t = std::time::Instant::now();
+    wm().follow(on(x, z), true);
+    godot_print!("довкола {n} за {} мс", t.elapsed().as_millis());
     if g().mate.is_some() {
         crate::keep::follow(0.1);
         crate::keep::follow(0.1);
@@ -3486,7 +3503,8 @@ async fn snaps() {
     vp.set_use_own_world_3d(true);
     vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
     vp.set_transparent_background(true);
-    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    vp.set_update_mode(sub_viewport::UpdateMode::DISABLED);
+    root().set_disable_3d(true);
     crate::game::host().add_child(&vp);
     let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
     e.set_background(environment::BgMode::CLEAR_COLOR);
@@ -3540,7 +3558,9 @@ async fn snaps() {
         o.set_rotation_degrees(v3(0.0, 0.0, roll));
         c.set_orthogonal(s, 0.05, 40.0);
         c.look_at_from_position(v3(0.0, s * 0.12, 12.0), Vector3::ZERO);
+        vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
         rt::frames(3).await;
+        vp.set_update_mode(sub_viewport::UpdateMode::DISABLED);
         if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
             i.save_png(&format!("/tmp/snaps/{id}.png"));
         }

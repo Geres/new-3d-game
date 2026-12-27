@@ -283,7 +283,7 @@ impl World {
         let mut k = 1.0;
         match at {
             Wet => {
-                if !(WATER - 0.42..WATER + 0.5).contains(&h) || self.land == Land::Home && self.t.river(x, z) > 11.0 {
+                if !(WATER - 0.45..WATER + 0.75).contains(&h) || self.land == Land::Home && self.t.river(x, z) > 11.0 {
                     return None;
                 }
             }
@@ -301,7 +301,8 @@ impl World {
                 k *= 1.0 - ss(0.1, 0.5, self.t.ash(x, z)) * 0.6;
             }
         }
-        if road < 1.9 || self.t.normal(x, z).y < 0.82 {
+        // річковий берег крутий, та очерету це не заважає
+        if road < 1.9 || self.t.normal(x, z).y < if at == Wet { 0.55 } else { 0.82 } {
             return None;
         }
         // у містечках утоптано
