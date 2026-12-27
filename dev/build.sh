@@ -1,3 +1,3 @@
 #!/bin/bash
 # Збирає код гри й кладе бібліотеку в game/bin.
-R=$(cd "$(dirname "$0")/.." && pwd); export PATH=~/.cargo/bin:$PATH; cd "$R/rust"; cargo build --message-format short 2>&1 | grep -E 'error|warning' | head -${1:-40}; mkdir -p ../game/bin; cp target/debug/libpopil.so /tmp/lp.$$ && mv -f /tmp/lp.$$ ../game/bin/libpopil.so
+R=$(cd "$(dirname "$0")/.." && pwd); export PATH=~/.cargo/bin:$PATH; cd "$R/rust"; exec 9>/tmp/heavy.lock; flock 9; cargo build --message-format short 2>&1 | grep -E 'error|warning' | head -${1:-40}; mkdir -p ../game/bin; cp target/debug/libpopil.so /tmp/lp.$$ && mv -f /tmp/lp.$$ ../game/bin/libpopil.so
