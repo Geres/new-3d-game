@@ -3734,7 +3734,10 @@ async fn looks() {
     }
     if on("shop") { window(screens::shop("Оляна", "olana"), "l_shop").await; }
     if on("map") { window(screens::map(), "l_map").await; }
-    if on("settings") { window(screens::settings(), "l_settings").await; }
+    if on("settings") {
+        gs::cfg_mut().meter = true;
+        rt::sleep(1.5).await;
+        snap("l_meter").await; window(screens::settings(), "l_settings").await; }
     if on("outpost") { window(async { screens::outpost().await; }, "l_outpost").await; }
     if on("mates") { window(async { screens::mates().await; }, "l_mates").await; }
     if on("pets") { window(async { screens::pets().await; }, "l_pets").await; }
