@@ -3173,7 +3173,8 @@ async fn use_abil(s: usize, t: usize) {
                 std::iter::once(t).chain(x.around(tc, ts)).collect()
             };
             snd::play("bow", 0.8);
-            wait(crate::moves::release(b().stacks[s].figs.first(), 1.3)).await;
+            let t = crate::moves::release(b().stacks[s].figs.first(), 1.3);
+            wait(t).await;
             volley(s, &hit, true);
             wait(0.75).await;
             snd::play("arrow", 0.8);
