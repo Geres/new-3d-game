@@ -7,6 +7,9 @@ uniform float paved = 0.0;
 uniform float snow = 0.0;
 uniform float bog = 0.0;
 uniform float sand = 0.0;
+// земля з річкою чи калюжами: берег темний від води
+uniform float wet = 0.0;
+global uniform float land_wet;
 varying vec3 wp;
 varying vec3 wn;
 void vertex(){ wp = VERTEX; wn = NORMAL; }
@@ -82,6 +85,11 @@ void fragment(){
 		ro = mix(0.85, 0.12, ice);
 	}
 	if (bog > 0.5) ro = mix(0.92, 0.35, smoothstep(0.45, 0.8, COLOR.b + edge * 0.35));
+	if (wet > 0.5){
+		float damp = smoothstep(0.42, 0.0, wp.y + (b - 0.5) * 0.35) * (1.0 - w_r * 0.4);
+		col *= mix(1.0, 0.5, damp);
+		ro = mix(ro, 0.5, damp * 0.7);
+	}
 	// зблизька видно травинки, камінці й тріщини; вдалині лишається сама барва
 	float near = 1.0 - smoothstep(38.0, 85.0, far);
 	vec3 nn = normalize(wn);
@@ -122,6 +130,10 @@ void fragment(){
 		AO_LIGHT_AFFECT = 0.3;
 		ro = clamp(ro - (rel.z - 0.5) * 0.10 - (paved > 0.5 ? road * 0.25 * rel.z : 0.0), 0.05, 1.0);
 	}
+	// під дощем земля темніша, у западинах блищить
+	float pool = land_wet * smoothstep(0.42, 0.62, b * 0.7 + (1.0 - slope * 6.0) * 0.18);
+	col *= 1.0 - 0.3 * land_wet;
+	ro = mix(ro, 0.22, pool * 0.75);
 	ALBEDO = col;
 	EMISSION = vec3(1.0, 0.25, 0.03) * ember * 1.6 * (0.7 + 0.3 * sin(TIME * 1.3 + p.x));
 	ROUGHNESS = ro;

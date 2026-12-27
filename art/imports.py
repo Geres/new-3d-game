@@ -14,4 +14,8 @@ for d in ('heroes', 'chars', 'village', 'props', 'nature', 'ground', 'animals'):
 for f in glob.glob(A + 'skills/*.import'):
     s = open(f).read(); t = s.replace('mipmaps/generate=false', 'mipmaps/generate=true')
     if t != s: open(f, 'w').write(t); n += 1
+# шум хмар: без втрат, бо стиснення дало б на небі квадрати
+for f in glob.glob(A + 'sky/*.import'):
+    s = open(f).read(); t = s.replace('mipmaps/generate=false', 'mipmaps/generate=true').replace('detect_3d/compress_to=1', 'detect_3d/compress_to=0')
+    if t != s: open(f, 'w').write(t); n += 1
 print('виправлено', n)

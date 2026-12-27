@@ -45,6 +45,14 @@ fn stage(w: f32, h: f32, fov: f32, rim: bool, speed: f32) -> (Gd<SubViewportCont
     let mut cam = Camera3D::new_alloc();
     cam.set_fov(fov);
     vp.add_child(&cam);
+    // обідок поверх моделі, щоб вона стояла в рамі, а не в голому прямокутнику
+    let mut b = card_box(COPPER, 0.0);
+    b.set_draw_center(false);
+    let mut rim = Panel::new_alloc();
+    rim.add_theme_stylebox_override("panel", &b);
+    c.add_child(&rim);
+    fill(&rim);
+    pass(&rim);
     SPIN.with(|s| s.borrow_mut().push((pivot.clone(), speed)));
     (c, Stage { pivot, cam, env })
 }
@@ -84,7 +92,7 @@ pub struct UnitView {
 impl UnitView {
     /// Картка сталого розміру: `w` на `h` разом із рамкою. Довгий опис зменшує шрифт, а не розтягує вікно.
     pub fn new(w: f32, h: f32) -> Self {
-        let mut node = panel(&style(rgba(0.1, 0.08, 0.075, 0.95), EDGE, 1, 6, 12.0));
+        let mut node = panel(&card_box(COPPER, 12.0));
         min_size(&node, w, h);
         let mut row = hb(14);
         node.add_child(&row);
@@ -186,7 +194,7 @@ impl UnitView {
         for (ic, name, _, col) in skills_of(u, &now).into_iter().take(3) {
             let mut q = hb(8);
             v.add_child(&q);
-            q.add_child(&icon(&ic, 23.0, col));
+            q.add_child(&icon(ic.split('=').next().unwrap(), 23.0, col));
             q.add_child(&strong(&name, 17 - k, col));
         }
         v.add_child(&more_button(now));
@@ -245,13 +253,13 @@ pub fn kind_of(u: &db::Unit) -> &'static str {
         _ => "ближній бій",
     }
 }
-/// Усе, що вміє загін: знак, назва, пояснення, колір.
+/// Усе, що вміє загін: знак (`значок=картинка`, якщо є мальована), назва, пояснення, колір.
 pub fn skills_of(u: &db::Unit, now: &Shown) -> Vec<(String, String, String, Color)> {
     let hero = now.id == "hero";
     let mut l = vec![("star".to_string(), u.trait_name.clone(), u.trait_text.clone(), TEXT)];
     if let Some(a) = if hero { Some(&db::db().m.acts[&g::hero().act]) } else { abil(&now.id) } {
         let cd = if a.kind == Kind::Passive { String::new() } else { format!(" (раз на {} р.)", a.cd) };
-        l.push((a.icon.to_string(), format!("{}{cd}", a.name), a.text.clone(), GOLD));
+        l.push((if hero { a.icon.to_string() } else { format!("{}=ab_{}", a.icon, a.id) }, format!("{}{cd}", a.name), a.text.clone(), GOLD));
     }
     let b = db::branch(now.way);
     if b > 0
@@ -281,11 +289,18 @@ pub fn lore_page(now: Shown, w: f32, h: f32) -> Gd<Control> {
         let mut part = |ic: &str, name: &str, text: &str, c: Color| {
             let mut q = hb(12);
             v.add_child(&q);
-            q.add_child(&icon(ic, 32.0, c));
+            // мальована картинка більша, значки стоять посередині того самого стовпчика
+            let mut i = match ic.split_once('=') {
+                Some((ic, key)) => painted(key, ic, 44.0, c),
+                None => icon(ic, 32.0, c),
+            };
+            min_size(&i, 44.0, if ic.contains('=') { 44.0 } else { 32.0 });
+            i.set_v_size_flags(godot::classes::control::SizeFlags::SHRINK_BEGIN);
+            q.add_child(&i);
             let mut t = vb(0);
             q.add_child(&t);
             t.add_child(&strong(name, 20 - k, c));
-            t.add_child(&wrap(text, w - 46.0, 18 - k, TEXT));
+            t.add_child(&wrap(text, w - 58.0, 18 - k, TEXT));
         };
         if u.tier > 0 {
             let q = db::TIERS[u.tier as usize];
@@ -361,7 +376,7 @@ pub struct HireCard {
 }
 impl HireCard {
     pub fn new(edge: Color) -> Self {
-        let mut node = panel(&style(rgba(0.1, 0.08, 0.075, 0.95), edge, 1, 6, 10.0));
+        let mut node = panel(&card_box(edge, 10.0));
         let mut v = vb(6);
         node.add_child(&v);
         let (c, st) = stage(290.0, 200.0, 30.0, true, 0.45);

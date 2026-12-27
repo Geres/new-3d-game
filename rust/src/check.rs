@@ -213,6 +213,9 @@ pub async fn run() {
     if has("arena") {
         arena().await;
     }
+    if has("effects") {
+        effects().await;
+    }
     if has("field") {
         shots("bridge", &[("y_signal", 10), ("y_banner", 6), ("y_bells", 6), ("u_herbs", 8), ("z_stars", 6), ("z_guard", 6), ("r_bears", 6), ("r_axes", 8), ("monks", 8)], "fld").await;
     }
@@ -285,6 +288,11 @@ pub async fn run() {
             wm().side_state();
             wm().beacons();
         }
+        // Q=0..2: якість графіки
+        if let Some(q) = std::env::var("Q").ok().and_then(|q| q.parse().ok()) {
+            gs::cfg_mut().quality = q;
+            wm().quality();
+        }
         // краєвиди з /tmp/vista.json: земля, x, z, поворот, назва, година 0..1
         let l: Vec<(String, f32, f32, f32, String, f32)> = serde_json::from_str(&std::fs::read_to_string("/tmp/vista.json").unwrap()).unwrap();
         {
@@ -297,8 +305,53 @@ pub async fn run() {
                 go_land(Id::new(&land).s()).await;
             }
             gm().clock = t;
+            {
+                // мандрівка стоїть, тож годину, ліхтарі й живність підганяємо самі
+                let mut w = wm();
+                if w.def.cycle {
+                    w.daylight();
+                }
+                for _ in 0..70 {
+                    w.tick(0.05, on(x, z));
+                }
+            }
+            gm().clock = t;
+            let d = w().dark();
+            pm().lamp(d);
+            // «…_w7» вмикає погоду силою 7 з 9, «…_up» підводить погляд до неба
+            crate::sky::force(n.split("_w").nth(1).and_then(|q| q[..1].parse::<f32>().ok()).map(|q| q / 9.0));
+            pm().pitch = if n.contains("_up") { 0.16 } else { -0.22 };
+            crate::sky::frame(0.0);
+            rt::frames(10).await;
+            godot_print!("{n}: світлячки, метелики, листя, дерева, квіти {:?}", w().critters.count());
             at(x, z, yaw, &n).await;
         }
+    }
+    // негода в кожній землі: буря з грозою, вимикач, світанок, бій під дощем
+    if has("weather") {
+        {
+            let mut s = gm();
+            (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
+        }
+        for l in ["home", "city", "snow", "bog", "sand"] {
+            if g().land != l {
+                go_land(Id::new(l).s()).await;
+            }
+            for (on, f, t) in [(true, 1.0, 0.42), (false, 1.0, 0.42), (true, 1.0, 0.95), (true, 0.0, 0.25)] {
+                gs::cfg_mut().weather = on;
+                gm().clock = t;
+                crate::sky::force(Some(f));
+                for _ in 0..600 {
+                    crate::sky::frame(0.1);
+                }
+                rt::frames(4).await;
+                let n = w().sky.now;
+                godot_print!("WEATHER {l} {on} {f}: {n:.2}");
+                assert!(if on && f > 0.5 { n > 0.5 } else { n < 0.05 }, "погода не змінилася");
+            }
+        }
+        gs::cfg_mut().weather = true;
+        crate::sky::force(None);
     }
     if has("cards") {
         cards().await;
@@ -1482,8 +1535,8 @@ async fn altars(quick: bool) {
             story::interact(u2(i)).await;
             godot_print!("ALTAR {l} {}: {gift} {:?}", d.name, g().extra.get(gift));
         }
-        at(w().def.pois[0].x, w().def.pois[0].z + 14.0, 0.0, "ham").await;
         let def = w().def;
+        at(def.pois[0].x, def.pois[0].z + 14.0, 0.0, "ham").await;
         wm().tick(0.1, on(def.pois[0].x, def.pois[0].z));
         window(async { screens::map().await; }, &format!("map_{l}")).await;
     }
@@ -1846,6 +1899,10 @@ async fn at(x: f32, z: f32, yaw: f32, n: &str) {
         p.yaw = yaw;
         p.place(on(x, z) + v3(0.0, 0.15, 0.0));
     }
+    // у грі земля й трава довантажуються щокадру, тут — одразу
+    let t = std::time::Instant::now();
+    wm().follow(on(x, z), true);
+    godot_print!("довкола {n} за {} мс", t.elapsed().as_millis());
     if g().mate.is_some() {
         crate::keep::follow(0.1);
         crate::keep::follow(0.1);
@@ -3041,6 +3098,144 @@ async fn grow() {
 }
 
 /// Поле й рамка: нічого не заступає клітинок, книга й помічник працюють у чужий хід.
+/// Кожне видовище бою, спинене на півдорозі. SHOW=sun,spells: лише названі; ARENA — місце.
+async fn effects() {
+    gs::cfg_mut().tips = false;
+    if let Ok(q) = std::env::var("QUALITY") {
+        gs::cfg_mut().quality = q.parse().unwrap();
+    }
+    gm().stage = 4;
+    army(&[("t_sun", 1), ("t_titan", 1), ("t_phoenix", 1), ("t_glass", 1), ("t_heart", 1)]);
+    gs::sync();
+    let place = std::env::var("ARENA").unwrap_or("fort".into());
+    if let Some(l) = ["home", "city", "crypt", "snow", "bog", "sand"].into_iter().find(|l| db().lands[*l].sites.iter().any(|s| s.id == *place)).filter(|l| g().land != **l) {
+        go_land(Id::new(l).s()).await;
+    }
+    game::show_hud(false);
+    battle::start(Id::new(&place), None, 1.0, false);
+    my_turn().await;
+    let mut e = Engine::singleton();
+    // місце на полі: ряд від свого краю 0..1 і поперек 0..1
+    let spot = |a: f32, c: f32| {
+        let x = b();
+        let l: Vec<Vector3> = x.cells.iter().filter(|q| q.ok).map(|q| q.pos).collect();
+        let me = x.stacks[x.hs].pos();
+        let foe = x.stacks[x.alive(1)[0]].pos();
+        let f = (foe - me).normalized();
+        let (lo, hi) = l.iter().map(|p| (*p - me).dot(f)).fold((99.0f32, -99.0f32), |q, v| (q.0.min(v), q.1.max(v)));
+        let s = f.cross(Vector3::UP).normalized();
+        let (lo2, hi2) = l.iter().map(|p| (*p - me).dot(s)).fold((99.0f32, -99.0f32), |q, v| (q.0.min(v), q.1.max(v)));
+        let w = me + f * (lo + (hi - lo) * a) + s * (lo2 + (hi2 - lo2) * c);
+        l.into_iter().min_by(|p, q| dist2(p.x, p.z, w.x, w.z).total_cmp(&dist2(q.x, q.z, w.x, w.z))).unwrap()
+    };
+    let of = |id: &str| b().stacks.iter().find(|s| s.id == *id).map(|s| (s.pos(), s.figs[0].clone())).unwrap();
+    let blue = rgb(0.6, 0.8, 1.0);
+    let show = std::env::var("SHOW").ok();
+    for (name, at) in [("sun", 0.62), ("titan", 0.3), ("burn", 0.22), ("rise", 0.85), ("glass", 0.42), ("night", 0.74), ("tusk", 0.72), ("storm", 0.1), ("heart", 0.26), ("spells", 0.36), ("spells2", 0.4), ("skills", 0.34), ("skills2", 0.3), ("hits", 0.14), ("scars", 3.0)] {
+        if show.as_ref().is_some_and(|s| !s.split(',').any(|q| q == name)) {
+            continue;
+        }
+        e.set_time_scale(0.3);
+        let t0 = rt::now();
+        {
+            let f = b().fx().unwrap();
+            match name {
+                "sun" => f.dawn(of("t_sun").0, spot(0.75, 0.3), 15.0),
+                "titan" => f.quake(of("t_titan").0, spot(0.45, 0.5), true),
+                "burn" | "rise" => {
+                    let (p, n) = of("t_phoenix");
+                    f.rebirth(p, Some(n));
+                }
+                "glass" => f.silence(spot(0.45, 0.5), 5.4, true),
+                "night" => f.doom(spot(0.25, 0.3), spot(0.7, 0.5)),
+                "tusk" => f.stampede(spot(0.2, 0.3), spot(0.7, 0.5)),
+                "storm" => {
+                    f.skysplit(spot(0.6, 0.45), 1.35);
+                    f.skysplit(spot(0.85, 0.7), 0.85);
+                }
+                "heart" => f.boughs(of("t_heart").0),
+                "spells" => {
+                    for (i, s) in ["fire", "heal", "stone", "frost", "curse"].into_iter().enumerate() {
+                        f.spell(s, spot(0.34 + 0.13 * i as f32, if i % 2 == 0 { 0.25 } else { 0.75 }), blue);
+                    }
+                    let z = spot(0.62, 0.0);
+                    f.later(0.2, move |f| f.spell("bolt", z, blue));
+                }
+                "spells2" => {
+                    for (i, s) in ["fury", "wind", "wolfcall", "hop", "icewall"].into_iter().enumerate() {
+                        f.spell(s, spot(0.34 + 0.13 * i as f32, if i % 2 == 0 { 0.25 } else { 0.75 }), blue);
+                    }
+                }
+                "skills" => {
+                    f.whirl(spot(0.25, 0.3), 2.7, true);
+                    f.banner(spot(0.45, 0.75), 6.0);
+                    f.gust(spot(0.55, 0.2), rgb(1.0, 0.85, 0.5));
+                    f.boon(spot(0.7, 0.7), blue, true);
+                    f.boon(spot(0.85, 0.3), rgb(1.0, 0.5, 0.2), false);
+                    f.bird(spot(0.1, 0.8) + v3(0.0, 1.5, 0.0), spot(0.95, 0.8) + v3(0.0, 1.0, 0.0), 0.65);
+                }
+                "skills2" => {
+                    f.cry(spot(0.25, 0.4), 6.0, rgb(1.0, 0.5, 0.25), true);
+                    f.runes(spot(0.75, 0.5), 4.2, rgb(0.4, 0.65, 1.0), 1.6);
+                }
+                "hits" => {
+                    let d = v3(0.0, 0.0, 1.5);
+                    for (i, (claws, heavy, shield)) in [(false, false, false), (true, false, false), (false, true, true), (true, true, false)].into_iter().enumerate() {
+                        let z = spot(0.2 + 0.2 * i as f32, if i % 2 == 0 { 0.3 } else { 0.7 });
+                        f.swing(z - d, z, claws, heavy, None);
+                        f.later(0.06, move |f| f.clash(z, z - d, shield, heavy, None));
+                    }
+                    f.splash(spot(0.95, 0.4), rgb(0.4, 0.8, 1.0), true);
+                }
+                _ => {
+                    for i in 0..7 {
+                        let z = spot(0.2 + 0.1 * i as f32, if i % 2 == 0 { 0.2 } else { 0.8 });
+                        f.stuck(z, z - v3(3.0, 0.0, 3.0), i % 2 == 0);
+                        f.fallen(z);
+                    }
+                }
+            }
+        }
+        if name == "scars" {
+            e.set_time_scale(4.0);
+        }
+        // поки видовище йде до потрібної миті, кадри не малюємо: так знімки втричі швидші
+        let mut draw = RenderingServer::singleton();
+        draw.set_render_loop_enabled(false);
+        rt::until(move || rt::now() - t0 >= at).await;
+        e.set_time_scale(0.0005);
+        draw.set_render_loop_enabled(true);
+        snap(&format!("e_{name}")).await;
+        godot_print!("EFFECT {name}");
+        e.set_time_scale(5.0);
+        rt::sleep(2.5).await;
+        e.set_time_scale(1.0);
+    }
+    if show.is_none_or(|s| s.contains("cine")) {
+        {
+            let mut x = bm();
+            for q in x.alive(1) {
+                x.fell_now(q);
+            }
+        }
+        let (mut low, t0) = (1.0f64, rt::frame());
+        while rt::frame() < t0 + 9 {
+            rt::next_frame().await;
+            low = low.min(Engine::singleton().get_time_scale());
+        }
+        snap("e_cine").await;
+        rt::until(|| Engine::singleton().get_time_scale() > 0.99).await;
+        godot_print!("EFFECT cine {low:.2}");
+        assert!(low < 0.6, "кіно не ввімкнулося");
+    }
+    {
+        let mut x = bm();
+        x.over = true;
+        x.acted = true;
+    }
+    battle::outcome().await;
+    battle::close();
+}
 async fn arena() {
     gs::cfg_mut().tips = false;
     {
@@ -3459,7 +3654,39 @@ async fn looks() {
     }
     if on("skills") { window(screens::skills(), "l_skills").await; }
     if on("annals") { window(crate::annals::open(0), "l_annals").await; }
-    if on("medals") { window(crate::annals::open(1), "l_medals").await; }
+    if on("medals") {
+        for (i, m) in db().aw.medals.values().enumerate() {
+            if let Some(n) = (i % 4).checked_sub(1) {
+                gm().tally.insert(m.stat, m.steps[n]);
+            }
+        }
+        window(crate::annals::open(1), "l_medals").await;
+    }
+    if on("feats") {
+        for k in db().aw.feats.keys().step_by(3) {
+            gm().feats.push(*k);
+        }
+        window(crate::annals::open(2), "l_feats").await;
+    }
+    if on("talk") {
+        // розмова з картинками, повідомлення й спливна підказка разом
+        gs::toast("Загін пішов у резерв");
+        let mut p = PanelContainer::new_alloc();
+        p.set_theme_type_variation("TooltipPanel");
+        let mut l = Label::new_alloc();
+        l.set_theme_type_variation("TooltipLabel");
+        l.set_text("Книга магії\nЗакляття раз на раунд, у хід будь-якого твого загону.\nХоду не забирає.");
+        p.add_child(&l);
+        crate::game::ui_root().add_child(&p);
+        p.set_position(v2(60.0, 220.0));
+        let d = &db().gr.runes;
+        let o: Vec<String> = ["blood", "oak", "spring"].iter().map(|k| format!("{}: {}", d[*k].name, d[*k].text)).chain(["Назад".to_string()]).collect();
+        window(async move {
+            let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
+            screens::talk_pics("Меч Сьомої застави: місце для руни", "Метал ще гарячий. Яку руну вибити? Вона діє, поки річ на тобі.", &o, &["ru_blood", "ru_oak", "ru_spring"].map(String::from)).await;
+        }, "l_talk").await;
+        kill(Some(p));
+    }
     if on("shop") { window(screens::shop("Оляна", "olana"), "l_shop").await; }
     if on("map") { window(screens::map(), "l_map").await; }
     if on("settings") { window(screens::settings(), "l_settings").await; }
@@ -3469,12 +3696,15 @@ async fn looks() {
     if on("choose") { window(async { screens::choose().await; }, "l_choose").await; }
     if on("first") { window(async { screens::first_army().await; }, "l_first").await; }
     if on("battle") {
-        for k in db().m.skills.iter().filter(|q| q.1.abil.is_some()).map(|q| *q.0) {
+        // найбільше, що буває в грі: своя дія, дві навички, клас і супутник
+        for k in ["h_knife", "h_charge", "kwh2"].map(Id::new) {
             gm().skills.insert(k, 1);
         }
         game::show_hud(false);
         battle::start("farm".into(), None, 1.0, false);
         my_turn().await;
+        rt::sleep(1.0).await;
+        snap("l_troop").await;
         while !b().hero_turn() {
             battle::do_guard();
             rt::frames(2).await;
@@ -3512,6 +3742,7 @@ async fn snaps() {
                 gs::start_as(k, "general");
                 crate::hero::make_hero()
             }
+            Some(("t", k)) => crate::art::merged(&crate::world::World::tower_parts(k.parse().unwrap(), 2, Some(1.0)), Color::WHITE).upcast(),
             Some(("p", k)) => crate::art::prop(k),
             Some((_, k)) => crate::art::weapon(k),
             None => crate::hero::make_horse(),

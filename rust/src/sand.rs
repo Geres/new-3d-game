@@ -4,14 +4,14 @@ use crate::db::{Look, Map};
 use crate::g::{self, changed, g, gm, toast};
 use crate::terrain::{SAND_FLATS, on, y};
 use crate::util::*;
-use crate::world::{Act, Loader, MeshPart, Puff, World, cell_free, cell_of, folk, held, noble, particles, puff};
+use crate::world::{Act, Loader, MeshPart, Puff, World, cell_free, cell_of, folk, held, noble, puff};
 use crate::{snd, world};
-use godot::classes::base_material_3d::BillboardMode;
-use godot::classes::particle_process_material::{EmissionShape, Parameter};
 use godot::classes::*;
 use godot::prelude::*;
 use std::collections::HashSet;
 
+/// Пальми довкола криниць селища: під ними й трава.
+pub const PALMS: [[f32; 2]; 14] = [[-44.0, 74.0], [-20.0, 77.0], [-10.5, 61.0], [-46.5, 53.0], [-33.0, 41.5], [-15.0, 46.5], [-50.0, 60.0], [-26.0, 80.5], [31.0, 70.0], [44.0, 66.0], [-7.0, 74.0], [84.0, 50.0], [75.0, 38.0], [88.0, 40.0]];
 const TONE: Color = Color::from_rgb(1.12, 0.94, 0.72);
 const BURNT: Color = Color::from_rgb(0.62, 0.45, 0.36);
 /// Середина кола вартових вогнів.
@@ -19,7 +19,6 @@ const O: Vector2 = Vector2::new(58.0, -4.0);
 pub const BOWLS: usize = 5;
 
 pub struct Sand {
-    pub dust: Gd<GpuParticles3D>,
     bowls: Vec<(Gd<GpuParticles3D>, Gd<OmniLight3D>)>,
     /// Вогонь у брамі Першої застави.
     gate: Gd<Node3D>,
@@ -118,12 +117,10 @@ impl World {
         }
     }
     pub async fn build_sand(&mut self, ld: &Loader) {
-        let dust = dust();
-        self.add(&dust);
         let (gate, hearth) = (node3(), node3());
         self.add(&gate);
         self.add(&hearth);
-        self.sand = Some(Sand { dust, bowls: vec![], gate, gate_col: None, hearth });
+        self.sand = Some(Sand { bowls: vec![], gate, gate_col: None, hearth });
         ld.step(0.35, "Насипаю дюни").await;
         self.light();
         self.sand_wood();
@@ -157,8 +154,7 @@ impl World {
             self.solid(x, z, if n == "@Glass" { 0.5 * s } else { 0.32 }, 3.0);
         }
         // оазові пальми довкола криниць
-        let palms = [[-44.0, 74.0], [-20.0, 77.0], [-10.5, 61.0], [-46.5, 53.0], [-33.0, 41.5], [-15.0, 46.5], [-50.0, 60.0], [-26.0, 80.5], [31.0, 70.0], [44.0, 66.0], [-7.0, 74.0], [84.0, 50.0], [75.0, 38.0], [88.0, 40.0]];
-        for p in palms {
+        for p in PALMS {
             let s = self.rr(0.85, 1.25);
             let t = self.plant(p[0], p[1], s, 0.1, 0.08);
             k.entry("@Palm".into()).or_default().push(t);
@@ -185,11 +181,11 @@ impl World {
             warm(&m);
             self.scatter(&m, &l, 64.0, 0.0, true, false);
         }
-        for (n, cnt, a, b, tint, town) in [("Grass_Wispy_Short", 2600, 0.3, 0.55, rgb(1.6, 1.25, 0.6), false), ("Grass_Common_Short", 5200, 0.26, 0.5, rgb(1.0, 1.25, 0.5), true), ("Fern_1", 160, 0.5, 0.9, rgb(0.75, 1.0, 0.5), true)] {
+        for (n, cnt, a, b, tint, town) in [("Fern_1", 160, 0.5, 0.9, rgb(0.75, 1.0, 0.5), true)] {
             let mut l = vec![];
             for _ in 0..cnt {
                 let (x, z) = if town {
-                    let q = palms[self.rng.randi() as usize % palms.len()];
+                    let q = PALMS[self.rng.randi() as usize % PALMS.len()];
                     (q[0] + self.rr(-6.0, 6.0), q[1] + self.rr(-6.0, 6.0))
                 } else {
                     (self.rr(-104.0, 104.0), self.rr(-104.0, 104.0))
@@ -388,22 +384,4 @@ fn blaze(s: f32, n: i32) -> Gd<GpuParticles3D> {
     let mut f = puff(&Puff { cols: [rgba(1.0, 0.8, 0.35, 0.0), rgba(1.0, 0.36, 0.06, 0.34), rgba(0.8, 0.08, 0.0, 0.0)], life: 1.0, vel: 1.7 * s, size: 0.75 * s, n, add: true, r: 0.32 * s });
     f.set_visibility_range_end(150.0);
     f
-}
-/// Пісок, що пливе за вітром.
-fn dust() -> Gd<GpuParticles3D> {
-    let mut pm = ParticleProcessMaterial::new_gd();
-    pm.set_emission_shape(EmissionShape::BOX);
-    pm.set_emission_box_extents(v3(26.0, 2.8, 26.0));
-    pm.set_direction(v3(1.0, 0.05, 0.4));
-    pm.set_spread(12.0);
-    pm.set_param_min(Parameter::INITIAL_LINEAR_VELOCITY, 3.0);
-    pm.set_param_max(Parameter::INITIAL_LINEAR_VELOCITY, 6.5);
-    pm.set_gravity(Vector3::ZERO);
-    pm.set_turbulence_enabled(true);
-    pm.set_turbulence_noise_strength(1.2);
-    let m = sprite_mat(Some(&art::blob()), rgba(1.0, 0.82, 0.55, 0.4), false, BillboardMode::ENABLED);
-    let mut g = particles(&pm, &m, v2(0.09, 0.09), 240, 5.0, 30);
-    g.set_use_local_coordinates(false);
-    g.set_visibility_aabb(Aabb::new(v3(-34.0, -14.0, -34.0), v3(68.0, 28.0, 68.0)));
-    g
 }

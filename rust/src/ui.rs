@@ -10,11 +10,11 @@ use godot::classes::*;
 use godot::global::{HorizontalAlignment, VerticalAlignment};
 use godot::prelude::*;
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 pub const GOLD: Color = Color::from_rgb(0.93, 0.76, 0.45);
 pub const TEXT: Color = Color::from_rgb(0.93, 0.89, 0.82);
 pub const DIM: Color = Color::from_rgb(0.72, 0.67, 0.6);
-pub const BG: Color = Color::from_rgba(0.075, 0.06, 0.06, 0.94);
 pub const NONE: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.0);
 pub const EDGE: Color = Color::from_rgb(0.42, 0.31, 0.18);
 
@@ -31,11 +31,93 @@ struct Hint {
 thread_local! {
     static LOOK: RefCell<Option<Look>> = const { RefCell::new(None) };
     static HINTS: RefCell<Vec<Hint>> = const { RefCell::new(Vec::new()) };
+    /// Матеріали вікон, уже пофарбовані в потрібні барви.
+    static SKINS: RefCell<HashMap<(&'static str, u32, u32), Gd<Texture2D>>> = RefCell::new(HashMap::new());
 }
 pub fn drop_all() {
     LOOK.with(|l| *l.borrow_mut() = None);
     HINTS.with(|l| l.borrow_mut().clear());
+    SKINS.with(|l| l.borrow_mut().clear());
 }
+
+// ---------- матеріали вікон (art/windows.py) ----------
+fn code(c: Color) -> u32 {
+    [c.r, c.g, c.b, c.a].into_iter().fold(0, |n, v| n << 8 | (v.clamp(0.0, 1.0) * 255.0) as u32)
+}
+/// Фарбує обідок картинки в `rim` і лягає барвою `wash` на її середину. Готове лишається в пам'яті.
+fn dye(name: &'static str, rim: Color, wash: Color) -> Gd<Texture2D> {
+    let key = (name, code(rim), code(wash));
+    if let Some(t) = SKINS.with(|s| s.borrow().get(&key).cloned()) {
+        return t;
+    }
+    let file = |n: &str| res::<Texture2D>(&format!("res://assets/ui/{n}.png"));
+    let base = file(name);
+    let pixels = |t: &Gd<Texture2D>| {
+        let mut i = t.get_image()?;
+        i.convert(image::Format::RGBA8);
+        Some((i.get_width(), i.get_height(), i.get_data().to_vec()))
+    };
+    let rims = file(if name == "card" { "card_rim" } else { "btn_rim" });
+    let made = pixels(&base).zip(pixels(&rims)).and_then(|((w, h, mut p), (_, _, r))| {
+        for (q, e) in p.chunks_exact_mut(4).zip(r.chunks_exact(4)) {
+            let k = e[3] as f32 / 255.0;
+            for (i, (c, s)) in [(rim.r, wash.r), (rim.g, wash.g), (rim.b, wash.b)].into_iter().enumerate() {
+                // яскравість волокон лишається й під барвою
+                let v = q[i] as f32 / 255.0;
+                let v = v + (s * (0.75 + v) - v) * wash.a;
+                q[i] = ((v + (c * e[i] as f32 / 215.0 - v) * k * rim.a).clamp(0.0, 1.0) * 255.0) as u8;
+            }
+            q[3] = q[3].max((e[3] as f32 * rim.a) as u8);
+        }
+        Image::create_from_data(w, h, false, image::Format::RGBA8, &PackedByteArray::from(p.as_slice()))
+    });
+    let t = match made.and_then(|i| ImageTexture::create_from_image(&i)) {
+        Some(t) => t.upcast(),
+        None => base,
+    };
+    SKINS.with(|s| s.borrow_mut().insert(key, t.clone()));
+    t
+}
+/// Картинка, що розтягується плитками: `m` — незмінний край, `out` — наскільки вона виступає за елемент.
+fn nine(t: &Gd<Texture2D>, m: (f32, f32), out: f32, pad: f32) -> Gd<StyleBoxTexture> {
+    use godot::classes::style_box_texture::AxisStretchMode;
+    let mut b = StyleBoxTexture::new_gd();
+    b.set_texture(t);
+    for (s, v) in [(Side::LEFT, m.0), (Side::RIGHT, m.0), (Side::TOP, m.1), (Side::BOTTOM, m.1)] {
+        b.set_texture_margin(s, v);
+    }
+    b.set_h_axis_stretch_mode(AxisStretchMode::TILE_FIT);
+    b.set_v_axis_stretch_mode(AxisStretchMode::TILE_FIT);
+    b.set_expand_margin_all(out);
+    b.set_content_margin_all(pad);
+    b
+}
+fn plain(name: &str, m: (f32, f32), out: f32, pad: f32) -> Gd<StyleBoxTexture> {
+    nine(&res(&format!("res://assets/ui/{name}.png")), m, out, pad)
+}
+/// Заглиблена шкіряна картка з кованим обідком барви `edge`.
+pub fn card_box(edge: Color, pad: f32) -> Gd<StyleBoxTexture> {
+    nine(&dye("card", edge, NONE), (12.0, 12.0), 0.0, pad)
+}
+/// Дощечка кнопки: обідок і барва поверх дерева.
+pub fn board(rim: Color, wash: Color, pad: f32) -> Gd<StyleBoxTexture> {
+    nine(&dye("btn", rim, wash), (14.0, 14.0), 0.0, pad)
+}
+/// Рядок повідомлення з вишитими краями; краї виступають назовні й розміру не змінюють.
+pub fn sash() -> Gd<StyleBoxTexture> {
+    let mut b = plain("toast", (32.0, 12.0), 0.0, 10.0);
+    b.set_expand_margin(Side::LEFT, 16.0);
+    b.set_expand_margin(Side::RIGHT, 16.0);
+    b
+}
+/// Чи обрано кнопку (вкладку, героїню, загін): бурштинове дерево й золотий обідок.
+pub fn picked(b: &mut Gd<Button>, on: bool, pad: f32) {
+    let n = if on { board(GOLD, rgba(0.5, 0.31, 0.1, 0.75), pad) } else { board(RIM, NONE, pad) };
+    b.add_theme_stylebox_override("normal", &n);
+    b.add_theme_stylebox_override("hover", &if on { n } else { board(GOLD, rgba(0.36, 0.23, 0.14, 0.7), pad) });
+}
+/// Обідок звичайної кнопки.
+const RIM: Color = Color::from_rgb(0.55, 0.39, 0.22);
 
 pub fn style(bg: Color, border: Color, w: i32, r: i32, pad: f32) -> Gd<StyleBoxFlat> {
     let mut b = StyleBoxFlat::new_gd();
@@ -69,18 +151,18 @@ fn make_theme() -> Look {
     th.set_default_font(&res::<Font>("res://assets/fonts/AlegreyaSans-Medium.ttf"));
     th.set_default_font_size(22);
     th.set_color("font_color", "Label", TEXT);
-    th.set_stylebox("panel", "PanelContainer", &style(BG, rgba(0.52, 0.38, 0.2, 0.9), 2, 8, 22.0));
-    let b = |bg: Color, bd: Color, w: i32| {
-        let mut s = style(bg, bd, w, 5, 10.0);
-        side_pad(&mut s, 20.0);
+    th.set_stylebox("panel", "PanelContainer", &plain("window", (62.0, 62.0), 14.0, 22.0));
+    let b = |mut s: Gd<StyleBoxTexture>| {
+        s.set_content_margin(Side::LEFT, 20.0);
+        s.set_content_margin(Side::RIGHT, 20.0);
         s
     };
-    let hv = b(rgb(0.3, 0.19, 0.12), GOLD, 2);
-    th.set_stylebox("normal", "Button", &b(rgba(0.17, 0.125, 0.1, 0.95), EDGE, 1));
-    th.set_stylebox("hover", "Button", &hv);
-    th.set_stylebox("focus", "Button", &hv);
-    th.set_stylebox("pressed", "Button", &b(rgb(0.45, 0.22, 0.1), GOLD, 2));
-    th.set_stylebox("disabled", "Button", &b(rgba(0.11, 0.1, 0.1, 0.8), rgb(0.25, 0.23, 0.2), 1));
+    th.set_stylebox("normal", "Button", &b(board(RIM, NONE, 10.0)));
+    th.set_stylebox("hover", "Button", &b(board(GOLD, rgba(0.36, 0.23, 0.14, 0.7), 10.0)));
+    // виділення лягає поверх стану: сяйво видно з дивана, а натиснуту дощечку під ним теж
+    th.set_stylebox("focus", "Button", &b(plain("focus", (20.0, 20.0), 6.0, 10.0)));
+    th.set_stylebox("pressed", "Button", &b(nine(&dye("btn_down", GOLD, rgba(0.42, 0.16, 0.05, 0.6)), (14.0, 14.0), 0.0, 10.0)));
+    th.set_stylebox("disabled", "Button", &b(board(rgba(0.27, 0.25, 0.23, 1.0), rgba(0.085, 0.08, 0.08, 0.88), 10.0)));
     th.set_color("font_color", "Button", TEXT);
     th.set_color("font_hover_color", "Button", Color::WHITE);
     th.set_color("font_focus_color", "Button", Color::WHITE);
@@ -91,6 +173,21 @@ fn make_theme() -> Look {
     th.set_stylebox("grabber_area", "HSlider", &style(rgb(0.75, 0.45, 0.18), NONE, 0, 5, 4.0));
     th.set_stylebox("grabber_area_highlight", "HSlider", &style(GOLD, NONE, 0, 5, 4.0));
     th.set_stylebox("focus", "HSlider", &style(NONE, GOLD, 2, 5, 4.0));
+    let knob = res::<Texture2D>("res://assets/ui/knob.png");
+    for k in ["grabber", "grabber_highlight", "grabber_disabled"] {
+        th.set_icon(k, "HSlider", &knob);
+    }
+    th.set_stylebox("scroll", "VScrollBar", &style(rgba(0.03, 0.02, 0.02, 0.6), rgba(0.42, 0.31, 0.18, 0.5), 1, 4, 4.0));
+    th.set_stylebox("scroll_focus", "VScrollBar", &style(rgba(0.03, 0.02, 0.02, 0.6), GOLD, 1, 4, 4.0));
+    for (k, c) in [("grabber", rgb(0.58, 0.4, 0.21)), ("grabber_highlight", GOLD), ("grabber_pressed", GOLD)] {
+        th.set_stylebox(k, "VScrollBar", &style(c, rgb(0.16, 0.09, 0.05), 1, 4, 4.0));
+    }
+    // спливна підказка: чорнило на пергаменті
+    th.set_stylebox("panel", "TooltipPanel", &plain("tip", (14.0, 14.0), 2.0, 11.0));
+    th.set_color("font_color", "TooltipLabel", rgb(0.15, 0.075, 0.04));
+    th.set_color("font_shadow_color", "TooltipLabel", NONE);
+    th.set_font("font", "TooltipLabel", &bold);
+    th.set_font_size("font_size", "TooltipLabel", 18);
     Look { theme: th, head: f.upcast(), bold }
 }
 
@@ -194,9 +291,9 @@ pub fn grid(cols: i32, h: i32, v: i32) -> Gd<GridContainer> {
     g.add_theme_constant_override("v_separation", v);
     g
 }
-pub fn panel(s: &Gd<StyleBoxFlat>) -> Gd<PanelContainer> {
+pub fn panel<T: Inherits<StyleBox> + GodotClass>(s: &Gd<T>) -> Gd<PanelContainer> {
     let mut p = PanelContainer::new_alloc();
-    p.add_theme_stylebox_override("panel", s);
+    p.add_theme_stylebox_override("panel", &s.clone().upcast::<StyleBox>());
     p
 }
 pub fn bar(v: f32, max: f32, col: Color, w: f32, h: f32) -> Gd<ProgressBar> {
@@ -244,6 +341,8 @@ pub fn spell_pic(id: &str, s: f32) -> Gd<TextureRect> {
 pub fn act_pic(id: &str, s: f32, col: Color) -> Gd<TextureRect> {
     let m = &crate::db::db().m;
     let key = match id {
+        // супутники й помічники мають власні картинки
+        k if ["m_", "pj_", "pw_", "pc_", "pg_"].iter().any(|p| k.starts_with(p)) => return painted(&format!("ac_{id}"), &m.acts[id].icon, s, col),
         "rally" => "y2",
         "falcon" => "u1",
         "circle" => "z1",
@@ -251,6 +350,45 @@ pub fn act_pic(id: &str, s: f32, col: Color) -> Gd<TextureRect> {
         _ => m.skills.iter().find(|q| q.1.abil.is_some_and(|a| a == *id)).map_or("", |q| q.0.s()),
     };
     painted(key, &m.acts[id].icon, s, col)
+}
+
+/// Уміння загону: одна картинка на кожну дію, хоч як її звуть.
+pub fn abil_pic(a: &crate::db::Abil, s: f32, col: Color) -> Gd<TextureRect> {
+    painted(&format!("ab_{}", a.id), &a.icon, s, col)
+}
+pub fn class_pic(id: &str, s: f32) -> Gd<TextureRect> {
+    painted(&format!("cl_{id}"), &crate::db::db().m.classes[id].icon, s, TEXT)
+}
+/// Гілка вмінь: особиста показує обличчя героїні, класова — її клас.
+pub fn branch_pic(b: usize, s: f32) -> Gd<TextureRect> {
+    let q = &crate::db::db().m.branches[b];
+    let (hero, class) = (crate::g::g().hero, crate::g::g().class);
+    match b {
+        3 => painted(&format!("hr_{hero}"), &q.icon, s, q.col),
+        4 => act_pic(&crate::g::hero().act, s, q.col),
+        5 => class_pic(&class, s),
+        _ => painted(&format!("br_{b}"), &q.icon, s, q.col),
+    }
+}
+/// Медаль у бронзовому, срібному чи золотому обіді; ще не здобута — темна й без обода.
+pub fn medal_pic(id: &str, ic: &str, step: usize, s: f32) -> Gd<TextureRect> {
+    let mut t = painted(&format!("md_{id}"), ic, s, DIM);
+    if step == 0 {
+        t.set_modulate(rgb(0.42, 0.4, 0.4));
+    } else {
+        let mut r = painted(&format!("ring{step}"), "star", s, GOLD);
+        t.add_child(&r);
+        r.set_anchors_and_offsets_preset(LayoutPreset::FULL_RECT);
+    }
+    t
+}
+/// Картинка нагороди чи будівлі: чого ще немає, те тьмяне.
+pub fn won_pic(key: &str, ic: &str, got: bool, s: f32) -> Gd<TextureRect> {
+    let mut t = painted(key, ic, s, GOLD);
+    if !got {
+        t.set_modulate(rgb(0.4, 0.38, 0.38));
+    }
+    t
 }
 
 /// Картинка речі: зброя й одяг знімаються з моделей, решта — рельєф у кольорі свого матеріалу.
@@ -499,16 +637,13 @@ pub fn plank(h: f32) -> (Gd<Control>, Gd<HBoxContainer>) {
     c.set_anchors_and_offsets_preset(LayoutPreset::BOTTOM_WIDE);
     c.set_offset(Side::TOP, -h);
     let mut me = c.clone();
+    let boards = res::<Texture2D>("res://assets/ui/wood.png");
     now_on(&c, "draw", move || {
         let z = me.get_size();
-        let (top, low) = (rgb(0.17, 0.11, 0.075), rgb(0.075, 0.05, 0.04));
+        me.draw_texture_rect(&boards, Rect2::new(v2(0.0, 14.0), v2(z.x, z.y - 14.0)), true);
+        let (top, low) = (rgba(0.0, 0.0, 0.0, 0.0), rgba(0.02, 0.01, 0.01, 0.62));
         let pts = PackedVector2Array::from([v2(0.0, 14.0), v2(z.x, 14.0), v2(z.x, z.y), v2(0.0, z.y)]);
         me.draw_polygon(&pts, &PackedColorArray::from([top, top, low, low]));
-        // волокна дощок
-        for i in 0..9 {
-            let y = 20.0 + i as f32 * (z.y - 22.0) / 9.0;
-            me.draw_line_ex(v2(0.0, y), v2(z.x, y + ((i * 7) % 5) as f32 - 2.0), rgba(0.0, 0.0, 0.0, if i % 3 == 0 { 0.3 } else { 0.13 })).width(if i % 3 == 0 { 2.0 } else { 1.0 }).done();
-        }
         // стрічка: ромби й хрестики, що тліють
         me.draw_rect(Rect2::new(Vector2::ZERO, v2(z.x, 14.0)), rgb(0.3, 0.06, 0.05));
         let n = (z.x / 22.0).ceil() as i32;
@@ -537,14 +672,23 @@ pub fn plank(h: f32) -> (Gd<Control>, Gd<HBoxContainer>) {
     (c, r)
 }
 /// Заглиблена комірка в рамці.
-pub fn niche(edge: Color) -> Gd<StyleBoxFlat> {
-    let mut b = style(rgba(0.035, 0.03, 0.03, 0.88), edge, 2, 7, 5.0);
-    b.set_shadow_color(rgba(0.0, 0.0, 0.0, 0.35));
-    b.set_shadow_size(3);
-    b
+pub fn niche(edge: Color) -> Gd<StyleBoxTexture> {
+    card_box(edge, 5.0)
 }
 pub const COPPER: Color = Color::from_rgba(0.6, 0.41, 0.22, 0.9);
 
+/// Стискає кнопку рамки до ширини `w`; у зовсім вузької ховає підпис.
+pub fn tight(t: &Gd<Control>, w: f32) {
+    min_size(t, w, 0.0);
+    if let Some(mut l) = t.get_child(1).and_then(|n| n.try_cast::<Control>().ok()) {
+        l.set_visible(w > 66.0);
+        l.add_theme_font_size_override("font_size", 13);
+        min_size(&l, w, 0.0);
+    }
+    if let Some(c) = t.get_child(0).and_then(|n| n.get_child(0)).and_then(|n| n.try_cast::<Control>().ok()) {
+        min_size(&c, (w - 14.0).min(66.0), (w - 14.0).min(52.0));
+    }
+}
 /// Велика кнопка рамки: картинка, клавіша в кутку, підпис під нею.
 pub struct Tile<'a> {
     pub key: &'a str,

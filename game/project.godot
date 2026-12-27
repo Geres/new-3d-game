@@ -4,7 +4,7 @@ config_version=5
 [application]
 config/name="Попіл і Присяга"
 config/description="Тактична RPG від третьої особи"
-config/version="2.10.0"
+config/version="2.11.0"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="PopilIPrysiaha"
 run/main_scene="res://main.tscn"
@@ -25,6 +25,24 @@ window/stretch/aspect="expand"
 [physics]
 common/physics_ticks_per_second=60
 common/physics_interpolation=true
+
+[shader_globals]
+sky_run={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+sky_sun={
+"type": "vec4",
+"value": Vector4(0.5, 0.6, 0.6, 1)
+}
+sky_moon={
+"type": "vec4",
+"value": Vector4(0, 0.4, 0.9, 1)
+}
+land_wet={
+"type": "float",
+"value": 0.0
+}
 
 [rendering]
 renderer/rendering_method="forward_plus"

@@ -6,8 +6,8 @@ use crate::db::{self, Abil, BattleDef, Id, Kind, Unit};
 use crate::g::{self, Squad, cfg, cfg_mut, g, gm, toast};
 use crate::terrain::{Land, WATER, ground, y};
 use crate::util::*;
-use crate::{game, inp, rt, screens, snd, world};
-use godot::classes::base_material_3d::{BillboardMode, CullMode, Feature, Flags};
+use crate::{fx, game, inp, rt, screens, snd, world};
+use godot::classes::base_material_3d::{BillboardMode, Feature};
 use godot::classes::mesh::PrimitiveType;
 use godot::classes::node::PhysicsInterpolationMode;
 use godot::classes::*;
@@ -19,6 +19,8 @@ use std::collections::VecDeque;
 pub const COLS: i32 = 7;
 pub const ROWS: i32 = 11;
 const R: f32 = 1.42;
+/// Кут камери: вузький, щоб поле лишалося прямокутником.
+const FOV: f32 = 30.0;
 /// Перешкоди: літера на карті бою, назва й висота. Дорогу заступають усі, стрілу не спиняє жодна, лише прикриває ціль.
 const BLOCKS: [(char, &str, f32); 15] = [
     ('g', "crag", 2.4),
@@ -37,6 +39,8 @@ const BLOCKS: [(char, &str, f32); 15] = [
     ('f', "fence", 1.0),
     ('d', "dummy", 1.0),
 ];
+/// Усі відрізки кільця клітинки.
+const ALL: [(usize, usize); 12] = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11), (11, 0)];
 const FORM: [[f32; 2]; 5] = [[0.0, 0.62], [-0.62, 0.12], [0.62, 0.12], [-0.34, -0.55], [0.38, -0.55]];
 
 pub struct Cell {
@@ -179,7 +183,7 @@ pub struct Battle {
     pub root: Gd<Node3D>,
     pub id: Id,
     def: &'static BattleDef,
-    pos: Vector3,
+    pub pos: Vector3,
     yaw: f32,
     land: Land,
     pub cells: Vec<Cell>,
@@ -238,6 +242,16 @@ pub struct Battle {
     /// Помічник: постать і місце, куди він вертається.
     pup: Option<(Gd<Node3D>, Vector3)>,
     pub done: Option<Outcome>,
+    fx: fx::Fx,
+    /// «Кіно в бою»: наїзд на вирішальний удар; і чи камеру зараз зсунуто.
+    cine: Option<Cine>,
+    moved: bool,
+}
+struct Cine {
+    at: Vector3,
+    /// Справжній час від початку, с, і плин часу, що був до того.
+    t: f32,
+    was: f64,
 }
 
 thread_local! {
@@ -257,6 +271,9 @@ pub fn bm() -> RefMut<'static, Battle> {
 pub fn close() {
     GEN.set(GEN.get() + 1);
     if let Some(mut o) = B.with(|w| w.borrow_mut().take()) {
+        if let Some(c) = o.cine.take() {
+            Engine::singleton().set_time_scale(c.was);
+        }
         for n in o.hidden.iter_mut().filter(|n| n.is_instance_valid()) {
             n.set_visible(true);
         }
@@ -296,6 +313,11 @@ pub fn dist(a: i32, b: i32) -> i32 {
     let ((aq, ar), (bq, br)) = (q(a), q(b));
     let (dq, dr) = (aq - bq, ar - br);
     (dq.abs() + dr.abs() + (dq + dr).abs()) / 2
+}
+/// Два відрізки кільця з 12 точок, що дивляться на сусіда в напрямку `d`.
+fn rim(d: i32) -> [(usize, usize); 2] {
+    let k = (d * 2 - 2).rem_euclid(12) as usize;
+    [(k, (k + 1) % 12), ((k + 1) % 12, (k + 2) % 12)]
 }
 fn path_to(mut i: i32, prev: &[i32]) -> Vec<i32> {
     let mut p = vec![i];
@@ -363,16 +385,13 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
     let mesh = ImmediateMesh::new_gd();
     let mut im = mi(&mesh);
     no_shadow(&mut im);
-    let mut mt = sprite_mat(None, Color::WHITE, false, BillboardMode::DISABLED);
-    mt.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
-    mt.set_flag(Flags::SRGB_VERTEX_COLOR, true);
-    mt.set_cull_mode(CullMode::DISABLED);
+    let mut mt = shader("fx_grid");
     mt.set_render_priority(1);
     im.set_material_override(&mt);
     root.add_child(&im);
     let mut cam = Camera3D::new_alloc();
     // вузький кут: поле лишається прямокутником, а не звужується вдалину
-    cam.set_fov(30.0);
+    cam.set_fov(FOV);
     // м'яке світло від глядача: спини загонів не зливаються в чорне
     let mut fill = DirectionalLight3D::new_alloc();
     fill.set_color(rgb(0.8, 0.88, 1.0));
@@ -391,6 +410,8 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
         l.set_param(light_3d::Param::ENERGY, 0.7);
         root.add_child(&l);
     }
+    let land = ground().land;
+    let fx = fx::Fx::new(&root, if id == "c_stairs" { 0.24 } else { 0.07 }, matches!(land, Land::Snow | Land::Sand));
     let mut x = Battle {
         hud: Hud::new(),
         root,
@@ -398,7 +419,7 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
         def,
         pos,
         yaw,
-        land: ground().land,
+        land,
         cells: vec![],
         stacks: vec![],
         cur: None,
@@ -442,10 +463,14 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
         mate: None,
         pup: None,
         done: None,
+        fx,
+        cine: None,
+        moved: false,
     };
     x.len = if def.enemies.len() > 4 || def.enemies.iter().any(|q| db::unit(&q.0).boss) { 11 } else if def.enemies.len() == 4 { 10 } else { 9 };
     x.off = (ROWS - x.len) / 2;
     x.grid();
+    x.dress();
     let mut mine: g::Squads = vec![Squad("hero".into(), 1, 0, 0)];
     mine.extend(if def.drill { g::squads(&def.army) } else { g().army.clone() });
     x.place(&mine, 0);
@@ -488,7 +513,7 @@ impl Battle {
     fn grid(&mut self) {
         let t = ground();
         let ww = 3f32.sqrt() * R;
-        let lift = if self.id == "c_stairs" { 0.24 } else { 0.07 };
+        let lift = self.lift();
         let near: Vec<[f32; 3]> = world::w().blockers.iter().filter(|q| dist2(q[0], q[1], self.pos.x, self.pos.z) < 40.0).copied().collect();
         for i in 0..COLS * ROWS {
             let (c, r) = ((i % COLS) as f32, (i / COLS) as f32);
@@ -615,7 +640,14 @@ impl Battle {
         o.set_position(p);
         self.root.add_child(&o);
     }
+    /// Край поля: тонка лінія, від якої назовні тане сяйво.
     fn border(&mut self) {
+        let (line, glow) = match self.land {
+            Land::Snow => (rgba(0.16, 0.36, 0.62, 0.85), rgba(0.1, 0.28, 0.55, 0.38)),
+            Land::Sand => (rgba(0.45, 0.2, 0.05, 0.85), rgba(0.42, 0.18, 0.05, 0.36)),
+            _ => (rgba(1.0, 0.83, 0.48, 0.85), rgba(0.95, 0.66, 0.25, 0.3)),
+        };
+        let lift = self.lift();
         let mut st = SurfaceTool::new_gd();
         st.begin(PrimitiveType::TRIANGLES);
         for i in 0..self.cells.len() as i32 {
@@ -628,23 +660,133 @@ impl Battle {
                 if j >= 0 && self.cells[j as usize].inb {
                     continue;
                 }
-                let k0 = (d * 2 - 2).rem_euclid(12) as usize;
-                for s in 0..2 {
-                    let k = (k0 + s) % 12;
-                    let q = (k + 1) % 12;
-                    let (a, z) = (&c.ring[2], &c.ring[3]);
-                    for v in [a[k], z[k], a[q], a[q], z[k], z[q]] {
-                        st.add_vertex(v + v3(0.0, 0.03, 0.0));
+                for (k, q) in rim(d) {
+                    let out = |k: usize, m: f32| {
+                        let p = c.pos + (c.ring[3][k] - c.pos) * m;
+                        v3(p.x, y(p.x, p.z) + lift + 0.02, p.z)
+                    };
+                    for (a, b, ca, cb) in [(0.965, 1.0, line, line), (1.0, 1.24, glow, glow.with_alpha(0.0))] {
+                        for (v, col) in [(out(k, a), ca), (out(k, b), cb), (out(q, a), ca), (out(q, a), ca), (out(k, b), cb), (out(q, b), cb)] {
+                            st.set_color(col);
+                            st.set_uv(Vector2::ZERO);
+                            st.add_vertex(v);
+                        }
                     }
                 }
             }
         }
-        let mut m = sprite_mat(None, rgb(1.3, 0.85, 0.2), false, BillboardMode::DISABLED);
-        m.set_cull_mode(CullMode::DISABLED);
-        st.set_material(&m);
+        st.set_material(&shader("fx_grid"));
         let mut i = mi(&st.commit().unwrap());
         no_shadow(&mut i);
         self.root.add_child(&i);
+    }
+    fn lift(&self) -> f32 {
+        if self.id == "c_stairs" { 0.24 } else { 0.07 }
+    }
+    /// Оздоба довкола поля: каміння, зілля, уламки й два стяги. Високе стоїть лише за полем, щоб не заступати клітинок.
+    fn dress(&mut self) {
+        let q = cfg().quality.clamp(0, 2) as usize;
+        let mut rng = seeded((self.pos.x * 13.0 + self.pos.z * 29.0) as i64 as u64 ^ 77);
+        let ash = self.id == "farm" || self.id == "fort";
+        let inside = self.id.starts_with("c_");
+        let (wx, wz) = (3.5 * 3f32.sqrt() * R, self.len as f32 * 0.75 * R);
+        let near: Vec<[f32; 3]> = world::w().blockers.iter().filter(|q| dist2(q[0], q[1], self.pos.x, self.pos.z) < 40.0).copied().collect();
+        let field: Vec<Vector3> = self.cells.iter().filter(|c| c.inb).map(|c| c.pos).collect();
+        let mates = [self.local(2.4, wz + 1.6), self.local(-2.4, wz + 1.6)];
+        let (land, mid) = (self.land, self.pos.y);
+        let free = |p: Vector3, r: f32| {
+            (p.y - mid).abs() < 2.2
+                && !(matches!(land, Land::Home | Land::Bog) && p.y < WATER + 0.25)
+                && ground().normal(p.x, p.z).y > 0.82
+                && field.iter().all(|c| dist2(c.x, c.z, p.x, p.z) > R + r + 0.12)
+                && near.iter().all(|q| dist2(q[0], q[1], p.x, p.z) > q[2] + r)
+                && mates.iter().all(|c| dist2(c.x, c.z, p.x, p.z) > 1.5 + r)
+        };
+        // назва, розмір, радіус
+        type Kit = &'static [(&'static str, f32, f32)];
+        let (low, tall): (Kit, Kit) = match land {
+            _ if ash => (&[("nature/Rock_Medium_1", 0.3, 0.5), ("props/Shield_Wooden", 1.0, 0.4), ("village/Prop_Brick2", 1.0, 0.4), ("nature/Rock_Medium_3", 0.22, 0.4)], &[("nature/DeadTree_2", 0.42, 0.8), ("nature/Rock_Medium_2", 0.9, 1.3), ("village/Prop_WoodenFence_Single", 1.0, 1.0), ("nature/DeadTree_4", 0.36, 0.8)]),
+            Land::Home => (&[("nature/Rock_Medium_1", 0.28, 0.5), ("nature/Rock_Medium_3", 0.2, 0.4), ("nature/Mushroom_Common", 1.0, 0.3)], &[("nature/Rock_Medium_2", 1.0, 1.5), ("nature/Rock_Medium_1", 0.75, 1.2), ("village/Prop_WoodenFence_Single", 1.0, 1.0), ("props/WeaponStand", 1.0, 0.8)]),
+            Land::City => (&[("village/Prop_Brick1", 1.0, 0.4), ("village/Prop_Brick3", 1.0, 0.4), ("props/Barrel", 0.6, 0.4)], &[("village/Prop_Crate", 1.0, 0.8), ("props/Barrel", 1.0, 0.6), ("props/WeaponStand", 1.0, 0.8), ("props/Barrel_Apples", 1.0, 0.6)]),
+            Land::Crypt => (&[("village/Prop_Brick1", 1.0, 0.4), ("village/Prop_Brick4", 1.0, 0.4), ("nature/Rock_Medium_3", 0.2, 0.4)], &[("nature/Rock_Medium_2", 0.6, 1.0), ("village/Prop_Brick2", 1.6, 0.6)]),
+            Land::Snow => (&[("nature/Rock_Medium_1", 0.3, 0.5), ("nature/Rock_Medium_2", 0.22, 0.4)], &[("nature/Rock_Medium_3", 1.0, 1.4), ("nature/DeadTree_1", 0.4, 0.8), ("nature/Rock_Medium_1", 0.7, 1.1), ("nature/DeadTree_3", 0.36, 0.8)]),
+            Land::Bog => (&[("nature/Mushroom_Laetiporus", 1.0, 0.3), ("nature/Rock_Medium_3", 0.24, 0.4), ("nature/Mushroom_Common", 1.4, 0.3)], &[("nature/DeadTree_5", 0.42, 0.8), ("nature/Rock_Medium_2", 0.8, 1.2), ("nature/DeadTree_2", 0.36, 0.8)]),
+            Land::Sand => (&[("nature/Rock_Medium_1", 0.3, 0.5), ("nature/Rock_Medium_3", 0.22, 0.4)], &[("nature/Rock_Medium_2", 1.0, 1.5), ("nature/Rock_Medium_1", 0.7, 1.1), ("nature/DeadTree_4", 0.34, 0.8)]),
+        };
+        let tone = match land {
+            _ if ash => rgb(0.5, 0.46, 0.46),
+            _ if inside => rgb(0.55, 0.6, 0.72),
+            Land::Sand => rgb(1.25, 0.9, 0.62),
+            Land::Snow => rgb(0.85, 0.95, 1.1),
+            Land::Bog => rgb(0.7, 0.75, 0.62),
+            _ => Color::WHITE,
+        };
+        let mut parts = vec![];
+        let mut took: Vec<(Vector3, f32)> = vec![];
+        for i in 0..[26, 44, 64][q] {
+            // кожна третя річ висока, і місце їй лише за дальнім краєм
+            let high = i % 3 == 0;
+            let l = if high { tall } else { low };
+            let (n, s, r) = l[rng.randi_range(0, l.len() as i32 - 1) as usize];
+            let lx = if high { rng.randf_range(-wx - 5.0, -wx - 0.4) } else { rng.randf_range(-wx - 3.5, wx + 2.5) };
+            let p = self.local(lx, rng.randf_range(-wz - 4.0, wz + 4.0));
+            if !free(p, r) || took.iter().any(|t| dist2(t.0.x, t.0.z, p.x, p.z) < t.1 + r) {
+                continue;
+            }
+            took.push((p, r));
+            let k = s * rng.randf_range(0.8, 1.2);
+            let lay = if n.contains("Shield") { Basis::from_axis_angle(Vector3::RIGHT, PI * 0.5) } else { Basis::IDENTITY };
+            let sink = if n.contains("Rock") { 0.25 * k } else { 0.0 };
+            parts.push(part(n, xform((turn(rng.randf() * 360.0) * lay).scaled(Vector3::ONE * k), p - v3(0.0, sink, 0.0))));
+        }
+        if !parts.is_empty() {
+            let o = merged(&parts, tone);
+            self.root.add_child(&o);
+        }
+        // зілля й трава смугою довкола
+        let green: &[(&str, f32, [f32; 3])] = match land {
+            _ if inside => &[],
+            _ if ash => &[("Grass_Wispy_Short", 0.5, [1.25, 1.0, 0.75])],
+            Land::Home => &[("Grass_Common_Short", 0.9, [1.0; 3]), ("Flower_3_Group", 0.6, [1.0; 3]), ("Fern_1", 0.36, [1.1; 3]), ("Clover_1", 0.9, [1.0; 3])],
+            Land::Bog => &[("Grass_Wispy_Tall", 0.8, [0.75, 0.8, 0.5]), ("Fern_1", 0.6, [0.7, 0.85, 0.6]), ("Plant_7", 0.6, [0.7, 0.85, 0.6])],
+            Land::Sand => &[("Grass_Wispy_Short", 0.8, [1.0, 0.8, 0.45])],
+            Land::Snow => &[("Grass_Wispy_Short", 0.45, [2.3, 1.45, 2.0])],
+            _ => &[],
+        };
+        for (n, s, c) in green {
+            let mut l = vec![];
+            for _ in 0..[100, 220, 380][q] / green.len() {
+                let p = self.local(rng.randf_range(-wx - 5.0, wx + 3.0), rng.randf_range(-wz - 5.0, wz + 5.0));
+                if free(p, 0.15) {
+                    l.push(xform(turn(rng.randf() * 360.0).scaled(Vector3::ONE * *s * rng.randf_range(0.7, 1.25)), p));
+                }
+            }
+            let (m, t) = world::w().mesh_of(n, 0.8, 0.06, rgb(c[0], c[1], c[2]), 0.6);
+            let mut mm = MultiMesh::new_gd();
+            mm.set_transform_format(multi_mesh::TransformFormat::TRANSFORM_3D);
+            mm.set_mesh(&m);
+            mm.set_instance_count(l.len() as i32);
+            for (i, x) in l.iter().enumerate() {
+                mm.set_instance_transform(i as i32, *x * t);
+            }
+            let mut o = MultiMeshInstance3D::new_alloc();
+            o.set_multimesh(&mm);
+            no_shadow(&mut o);
+            self.root.add_child(&o);
+        }
+        // стяги: свій ліворуч, ворожий праворуч
+        for (side, c) in [(1.0, rgb(0.72, 0.08, 0.06)), (-1.0, rgb(0.1, 0.09, 0.12))] {
+            let p = self.local(-wx - 0.9, side * (wz - 1.2));
+            if !free(p, 0.0) {
+                continue;
+            }
+            let mut n = node3();
+            n.set_position(p);
+            cyl(&mut n, 0.06, 0.045, 3.6, 1.8, &paint(rgb(0.4, 0.27, 0.14)));
+            n.add_child(&mi(&art::cloth(None, v3(0.04, 3.5, 0.0), 1.5, 0.9, 0.35, c, 0.12)));
+            n.set_rotation(v3(0.0, self.yaw + PI * 0.5, 0.0));
+            self.root.add_child(&n);
+        }
     }
     pub fn c(&self, i: i32) -> &Cell {
         &self.cells[i as usize]
@@ -869,13 +1011,16 @@ impl Battle {
         }
     }
     pub fn anim(&self, s: usize, n: &str, sp: f32) {
+        // удари йдуть у лад зі швидкістю бою, спокій у кожного трохи свій
+        let k = if n.contains("Idle") || n == "Guard" { rr(0.93, 1.07) } else { self.fast.min(5.0) };
         for f in &self.stacks[s].figs {
-            art::play(f, n, 0.15, sp * rr(0.93, 1.07));
+            art::play(f, n, 0.15 / k, sp * k);
         }
     }
     fn idle(&self, s: usize) {
-        if self.stacks[s].n > 0 {
-            self.anim(s, &self.stacks[s].u.idle, 1.0);
+        let q = &self.stacks[s];
+        if q.n > 0 {
+            self.anim(s, if q.guard && q.figs.first().is_some_and(|f| art::armed(f).is_some()) { "Guard" } else { &q.u.idle }, 1.0);
         }
     }
     fn turn_to(&mut self, s: usize, p: Vector3) {
@@ -1221,7 +1366,7 @@ impl Battle {
                 continue;
             }
             f.reparent(&self.root);
-            art::play(&f, if s.u.beast { "~Death" } else { "Death01" }, 0.1, rr(0.9, 1.15));
+            crate::moves::die(&f, self.fast);
             rt::spawn(async move {
                 rt::sleep(2.6).await;
                 if f.is_instance_valid() {
@@ -1232,11 +1377,16 @@ impl Battle {
                 kill(Some(f));
             });
         }
-        let react = if s.u.beast { s.u.react.map_or("Idle_HitReact1", |r| r.s()) } else { "Hit_Chest" };
+        let part = x as f32 / (t + x).max(1) as f32;
         for f in &s.figs {
-            art::play(f, react, 0.05, 1.0);
+            crate::moves::hurt(f, s.u.react.map_or("Idle_HitReact1", |r| r.s()), part, self.fast);
         }
         let (side, dead) = (s.side, s.n <= 0);
+        let (man, huge) = (!s.u.beast, s.u.big > 0 || s.u.boss);
+        if k > 0 {
+            self.show_fx(|f| f.fell(p, dead, man, huge));
+        }
+        self.finale(d);
         if side == 1 && k > 0 && !self.def.drill {
             crate::deeds::slay(self.stacks[d].id, k, dead);
         }
@@ -1262,6 +1412,7 @@ impl Battle {
     }
     /// Отрута, приголомшення й викрадене здоров'я після удару.
     fn after_hit(&mut self, a: usize, d: usize, n: i32, far: bool) {
+        self.hit_fx(a, d, far);
         let u = self.stacks[a].u;
         let up = self.stacks[d].n > 0;
         let s = &mut self.stacks[a];
@@ -1468,8 +1619,13 @@ impl Battle {
         let magic = matches!(look, Shot::Magic(..));
         match look {
             Shot::Magic(c, r) => {
-                n.add_child(&mi(&ball(r, &mat(c, 0.3, 0.0, 5.0))));
+                n.add_child(&mi(&ball(r * 0.8, &mat(fx::mix(c, Color::WHITE, 0.5), 0.3, 0.0, 5.0))));
                 n.add_child(&lamp(c, 1.5, 4.0, Vector3::ZERO));
+                self.show_fx(|f| f.tail(&n, c, r * 1.5, 22));
+            }
+            Shot::Knife => {
+                n.add_child(&mi(&boxed(v3(0.05, 0.02, 0.62), &mat(rgb(0.9, 0.93, 1.0), 0.25, 0.8, 0.5))));
+                self.show_fx(|f| f.tail(&n, rgb(0.7, 0.85, 1.0), 0.06, 26));
             }
             Shot::Pebble(ash) => {
                 let m = if ash { mat(rgb(1.0, 0.4, 0.1), 0.5, 0.0, 2.5) } else { paint(rgb(0.5, 0.48, 0.45)) };
@@ -1481,10 +1637,17 @@ impl Battle {
                 h.set_rotation(v3(PI / 2.0, 0.0, 0.0));
                 cyl(&mut h, 0.02, 0.012, 0.85, 0.0, &m);
                 n.add_child(&h);
+                // тонкий світлий слід, щоб політ було видно
+                let c = if ash { rgba(1.0, 0.45, 0.15, 0.4) } else { rgba(1.0, 0.97, 0.85, 0.3) };
+                let mut q = mi_at(&boxed(v3(0.035, 0.035, 1.5), &sprite_mat(None, c, true, BillboardMode::DISABLED)), v3(0.0, 0.0, 1.1));
+                no_shadow(&mut q);
+                n.add_child(&q);
             }
         }
         let arc = 0.8 + a.distance_to(z) * if magic { 0.09 } else { 0.17 };
         let t = (t / self.fast) as f64;
+        // котрась зі стріл лишається стирчати поруч
+        let stick = self.fx().filter(|_| matches!(look, Shot::Arrow(_)) && rnd() < 0.6);
         rt::spawn(async move {
             let from = rt::now();
             let mut was = a;
@@ -1500,109 +1663,160 @@ impl Battle {
                 n.set_transform(xform(basis, p));
                 was = p;
             }
+            if let (Shot::Arrow(ash), Some(f)) = (look, stick)
+                && n.is_instance_valid()
+            {
+                f.stuck(z, a, ash);
+            }
             kill(Some(n));
         });
     }
-    /// Блискавка: ламана з яскравих відрізків, що гасне за мить.
-    fn arc(&mut self, a: Vector3, z: Vector3, c: Color) {
-        if self.fast > 5.0 {
-            return;
+    /// Видовища, коли їх видно: під час швидких перевірок їх немає.
+    pub fn fx(&self) -> Option<fx::Fx> {
+        (self.fast <= 5.0).then(|| self.fx.at(self.fast))
+    }
+    fn show_fx(&self, f: impl FnOnce(&fx::Fx)) {
+        if let Some(x) = self.fx() {
+            f(&x);
         }
-        let mut n = node3();
-        self.root.add_child(&n);
-        let k = 9;
-        let mut was = a;
-        for i in 1..=k {
-            let mut p = a.lerp(z, i as f32 / k as f32);
-            if i < k {
-                p += v3(rr(-0.5, 0.5), rr(-0.25, 0.25), rr(-0.5, 0.5));
-            }
-            let d = p - was;
-            for (w, col, al) in [(0.05, Color::WHITE, 1.0), (0.18, c, 0.45)] {
-                let m = sprite_mat(None, times(col, 2.0).with_alpha(al), true, BillboardMode::DISABLED);
-                let mut q = mi(&boxed(v3(w, w, d.length()), &m));
-                no_shadow(&mut q);
-                let up = if d.normalized().y.abs() > 0.98 { Vector3::RIGHT } else { Vector3::UP };
-                q.set_transform(xform(Basis::looking_at_ex(d).up(up).done(), (p + was) * 0.5));
-                n.add_child(&q);
-            }
-            was = p;
-        }
-        rt::spawn(async move {
-            rt::sleep(0.22).await;
-            kill(Some(n));
+    }
+    fn boon_fx(&self, q: usize, c: Color, shell: bool) {
+        self.show_fx(|f| f.boon(self.stacks[q].pos(), c, shell));
+    }
+    fn burst(&self, p: Vector3, c: Color, n: i32, size: f32, up: f32, life: f32) {
+        self.show_fx(|f| {
+            f.dots(p, fx::Dots { n: n * 2 / 3, life, col: [fx::mix(c, Color::WHITE, 0.45), c], size: size * 0.9, speed: [up * 0.4, up], ..Default::default() });
+            f.sparks(p, n / 4, c, up * 1.6);
         });
     }
-    fn burst(&mut self, p: Vector3, c: Color, n: i32, size: f32, up: f32, life: f32) {
-        if self.fast > 5.0 {
+    fn blink(&self, p: Vector3, c: Color) {
+        self.show_fx(|f| f.flash(p + v3(0.0, 0.8, 0.0), c, 6.0, 7.0, 0.7));
+    }
+    /// Помах перед ударом: слід зброї, пазурів або чарів.
+    fn swing_fx(&self, a: usize, d: usize, after: f32) {
+        let (s, z) = (&self.stacks[a], self.stacks[d].pos());
+        let (p, u) = (s.pos(), s.u);
+        let (heavy, col) = (u.big > 0 || u.boss, tone_of(s.id.s()));
+        self.show_fx(|f| f.later(after, move |f| f.swing(p, z, u.beast, heavy, col)));
+    }
+    /// Мить влучання: іскри від криці, бризки чарів.
+    fn hit_fx(&self, a: usize, d: usize, far: bool) {
+        let Some(f) = self.fx() else { return };
+        let (s, q) = (&self.stacks[a], &self.stacks[d]);
+        let (u, big, own) = (s.u, s.u.tier >= 5 || s.u.boss, tone_of(s.id.s()));
+        let shield = q.guard || q.u.is("shield");
+        match shot_of(u, s.side) {
+            Shot::Magic(c, _) if far => f.splash(q.pos(), own.unwrap_or(c), big),
+            _ if far => f.sparks(q.pos() + v3(0.0, 1.1, 0.0), if shield { 20 } else { 8 }, rgb(1.0, 0.8, 0.45), 5.0),
+            _ => f.clash(q.pos(), s.pos(), shield || q.u.is("solid"), u.big > 0 || u.boss, own),
+        }
+    }
+    /// Останній ворог або ватажок падає: камера наближається, час на мить сповільнюється.
+    fn finale(&mut self, d: usize) {
+        let s = &self.stacks[d];
+        let end = s.side == 1 && s.n <= 0 && (s.u.boss || self.alive(1).is_empty());
+        if !end || !cfg().cine || self.fast > 5.0 || (self.auto && self.fast >= 4.0) || self.cine.is_some() {
             return;
         }
-        use cpu_particles_3d::Parameter as P;
-        let mut x = CpuParticles3D::new_alloc();
-        x.set_one_shot(true);
-        x.set_explosiveness_ratio(0.95);
-        x.set_amount(n);
-        x.set_lifetime(life as f64);
-        x.set_direction(Vector3::UP);
-        x.set_spread(70.0);
-        x.set_param_min(P::INITIAL_LINEAR_VELOCITY, up * 0.4);
-        x.set_param_max(P::INITIAL_LINEAR_VELOCITY, up);
-        x.set_gravity(v3(0.0, -5.0, 0.0));
-        x.set_param_min(P::SCALE, 0.5);
-        x.set_param_max(P::SCALE, 1.2);
-        let mut q = QuadMesh::new_gd();
-        q.set_size(v2(size, size) * 2.0);
-        q.set_material(&sprite_mat(Some(&art::blob()), times(c, 1.6).with_alpha(1.0), c.r > 0.75 || c.b > 0.75, BillboardMode::PARTICLES));
-        x.set_mesh(&q);
-        x.set_position(p);
-        self.root.add_child(&x);
-        x.set_emitting(true);
-        rt::spawn(async move {
-            rt::sleep(life as f64 * 2.0 + 0.2).await;
-            kill(Some(x));
-        });
+        self.cine = Some(Cine { at: s.pos() + v3(0.0, 1.2, 0.0), t: 0.0, was: Engine::singleton().get_time_scale() });
     }
-    fn blink(&mut self, p: Vector3, c: Color) {
-        let l = lamp(c, 6.0, 7.0, p + v3(0.0, 0.8, 0.0));
-        self.root.add_child(&l);
-        slide(&l, "light_energy", 0.0f32, 0.7);
-        rt::spawn(async move {
-            rt::sleep(0.8).await;
-            kill(Some(l));
-        });
+    /// Дрож і наїзд камери поверх її сталого місця.
+    fn motion(&mut self, dt: f32) {
+        let mut e = Engine::singleton();
+        let real = (dt / e.get_time_scale().max(0.01) as f32).min(0.1);
+        let shake = self.fx.shake.get();
+        if self.cine.is_none() && shake < 0.004 {
+            if std::mem::take(&mut self.moved) {
+                self.cam.set_fov(FOV);
+                self.show();
+            }
+            return;
+        }
+        self.moved = true;
+        self.fx.shake.set(shake * (-real * 6.5 * self.fast).exp());
+        let b = Basis::from_axis_angle(Vector3::UP, self.yaw + self.c_yaw) * Basis::from_axis_angle(Vector3::RIGHT, self.c_pitch);
+        let t = (Time::singleton().get_ticks_msec() % 100_000) as f32 * 0.001;
+        let mut o = v3((t * 47.0).sin() + (t * 31.0).sin(), (t * 53.0 + 1.0).sin() + (t * 37.0).sin(), 0.0) * shake * 0.5;
+        if let Some(c) = &mut self.cine {
+            c.t += real;
+            let k = ss(0.0, 0.4, c.t) * (1.0 - ss(1.25, 1.8, c.t));
+            let d = b.transposed() * (c.at - self.c_pos);
+            o += v3(d.x, d.y, 0.0) * (0.72 * k);
+            self.cam.set_fov(FOV * (1.0 - 0.36 * k));
+            let end = c.t >= 1.8;
+            e.set_time_scale(if end { c.was } else { c.was * lerp(0.3, 1.0, ss(0.65, 1.25, c.t)) as f64 });
+            if end {
+                self.cine = None;
+            }
+        }
+        self.cam.set_transform(xform(b, self.c_pos + b * (v3(0.0, 0.0, self.c_dist) + o)));
     }
 
     // ---------- малювання гексів ----------
-    fn fill(&mut self, i: i32, mut c: Color) {
-        if self.land == Land::Snow {
-            c = times(c, 0.75).with_alpha((c.a * 1.5).min(1.0));
-        }
+    fn dot(&mut self, p: Vector3, c: Color, pulse: f32) {
+        self.mesh.surface_set_color(c);
+        self.mesh.surface_set_uv(v2(pulse, 0.0));
+        self.mesh.surface_add_vertex(p);
+    }
+    /// Смуга вздовж кільця від частки `a` до `b` радіуса, кожен край зі своїм кольором.
+    fn band(&mut self, i: i32, seg: &[(usize, usize)], a: (f32, Color), b: (f32, Color), pulse: f32) {
         let q = &self.cells[i as usize];
-        let (r, s, m) = (&q.ring[0], &q.ring[1], q.pos + v3(0.0, 0.07, 0.0));
-        for k in 0..12 {
-            let j = (k + 1) % 12;
-            for v in [m, r[k], r[j], r[k], s[k], r[j], r[j], s[k], s[j]] {
-                self.mesh.surface_set_color(c);
-                self.mesh.surface_add_vertex(v);
+        let (m, l) = (q.pos + v3(0.0, 0.07, 0.0), q.ring);
+        // проміжні радіуси беремо між готовими кільцями
+        let at = |k: usize, r: f32| {
+            let c = [(0.0, m), (0.52, l[0][k]), (0.86, l[1][k]), (0.95, l[2][k]), (1.0, l[3][k])];
+            let j = (1..4).find(|j| r <= c[*j].0).unwrap_or(4);
+            c[j - 1].1.lerp(c[j].1, (r - c[j - 1].0) / (c[j].0 - c[j - 1].0)) + v3(0.0, 0.012, 0.0)
+        };
+        for (k, j) in seg {
+            let (p, r, s, t) = (at(*k, a.0), at(*k, b.0), at(*j, a.0), at(*j, b.0));
+            for (v, c) in [(p, a.1), (r, b.1), (s, a.1), (s, a.1), (r, b.1), (t, b.1)] {
+                self.dot(v, c, pulse);
             }
         }
     }
-    fn edge(&mut self, i: i32, mut c: Color) {
-        if self.land == Land::Snow {
-            c = if c.a < 0.12 { rgba(0.1, 0.2, 0.35, 0.3) } else { times(c, 0.7) };
+    /// На снігу й піску кольори темніші, інакше їх не видно.
+    fn suit(&self, c: Color) -> Color {
+        match self.land {
+            Land::Snow => times(c, 0.62).with_alpha((c.a * 1.75).min(1.0)),
+            Land::Sand => times(c, 0.85).with_alpha((c.a * 1.3).min(1.0)),
+            _ => c,
         }
-        let (r, s) = (&self.cells[i as usize].ring[1], &self.cells[i as usize].ring[2]);
-        for k in 0..12 {
-            let j = (k + 1) % 12;
-            for v in [r[k], s[k], r[j], r[j], s[k], s[j]] {
-                self.mesh.surface_set_color(c);
-                self.mesh.surface_add_vertex(v + v3(0.0, 0.012, 0.0));
+    }
+    /// М'яка заливка: середина прозоріша, край насиченіший.
+    fn fill(&mut self, i: i32, c: Color) {
+        let c = self.suit(c);
+        let half = c.with_alpha(c.a * 0.6);
+        self.band(i, &ALL, (0.0, c.with_alpha(c.a * 0.45)), (0.52, half), 0.0);
+        self.band(i, &ALL, (0.52, half), (0.98, c.with_alpha((c.a * 1.25).min(1.0))), 0.0);
+    }
+    /// Тонке кільце клітинки.
+    fn edge(&mut self, i: i32, c: Color) {
+        let c = self.suit(c);
+        self.band(i, &ALL, (0.94, c), (0.985, c), 0.0);
+    }
+    /// Кільце, що світиться й дихає.
+    fn halo(&mut self, i: i32, c: Color) {
+        let c = self.suit(c);
+        self.band(i, &ALL, (0.66, c.with_alpha(0.0)), (0.9, c.with_alpha(c.a * 0.5)), 1.0);
+        self.band(i, &ALL, (0.9, c), (0.97, c), 1.0);
+    }
+    /// Обвід цілої області: яскравий лише зовнішній край.
+    fn outline(&mut self, has: &[bool], c: Color) {
+        let c = self.suit(c);
+        for i in (0..self.cells.len() as i32).filter(|i| has[*i as usize]) {
+            for d in 0..6 {
+                let j = side_of(i, d);
+                if j < 0 || !has[j as usize] {
+                    self.band(i, &rim(d), (0.74, c.with_alpha(0.0)), (0.95, c.with_alpha(c.a * 0.55)), 0.4);
+                    self.band(i, &rim(d), (0.95, c), (1.0, c), 0.4);
+                }
             }
         }
     }
     fn mark(&mut self, i: i32, c: Color, a: f32) {
         self.fill(i, c.with_alpha(a));
-        self.edge(i, c.with_alpha(0.95));
+        self.halo(i, c.with_alpha(0.95));
     }
     /// Куди дістане ворог під курсором.
     fn threat(&self, s: usize) -> Vec<i32> {
@@ -1624,14 +1838,16 @@ impl Battle {
         self.mesh.clear_surfaces();
         self.mesh.surface_begin(PrimitiveType::TRIANGLES);
         let act = self.player_turn && !self.busy;
+        // сітка — тонка нитка; поки хтось діє, вона ще тихіша
+        let k = if act { 1.0 } else { 0.7 };
+        let thread = match self.land {
+            Land::Snow => rgba(0.07, 0.18, 0.36, 0.42 * k),
+            Land::Sand => rgba(0.28, 0.13, 0.04, 0.42 * k),
+            _ => rgba(0.98, 0.92, 0.8, 0.34 * k),
+        };
         for i in 0..self.cells.len() as i32 {
             if self.c(i).ok {
-                // на світлому снігу й піску сітка темна
-                self.edge(i, match self.land {
-                    Land::Snow => rgba(0.1, 0.2, 0.38, 0.3),
-                    Land::Sand => rgba(0.3, 0.16, 0.06, 0.3),
-                    _ => rgba(0.95, 0.88, 0.75, 0.2),
-                });
+                self.band(i, &ALL, (0.976, thread), (1.0, thread), 0.0);
             }
         }
         if act
@@ -1639,9 +1855,12 @@ impl Battle {
             && let Some(t) = self.target()
             && self.stacks[t].side == 1
         {
+            let mut has = vec![false; self.cells.len()];
             for i in self.threat(t) {
-                self.fill(i, rgba(0.8, 0.07, 0.03, 0.26));
+                has[i as usize] = true;
+                self.fill(i, rgba(0.85, 0.09, 0.04, 0.24));
             }
+            self.outline(&has, rgba(1.0, 0.2, 0.1, 0.8));
         }
         if let Some(c) = self.cur.filter(|c| self.stacks[*c].n > 0) {
             self.mark(self.stacks[c].cell, rgb(0.93, 0.63, 0.11), 0.35);
@@ -1650,12 +1869,14 @@ impl Battle {
             let cur = self.me();
             match self.mode {
                 Mode::Plain => {
-                    for i in 0..self.cells.len() as i32 {
-                        if self.reach[i as usize] > 0 {
-                            self.fill(i, rgba(0.1, 0.62, 0.16, 0.3));
-                            self.edge(i, rgba(0.2, 0.8, 0.25, 0.75));
-                        }
+                    let mut has: Vec<bool> = self.reach.iter().map(|r| *r > 0).collect();
+                    has.resize(self.cells.len(), false);
+                    let thin = rgba(0.45, 0.95, 0.45, 0.4);
+                    for i in (0..self.cells.len() as i32).filter(|i| has[*i as usize]) {
+                        self.fill(i, rgba(0.16, 0.68, 0.22, 0.27));
+                        self.band(i, &ALL, (0.965, thin), (1.0, thin), 0.0);
                     }
+                    self.outline(&has, rgba(0.45, 1.0, 0.4, 0.9));
                     for d in self.alive(1) {
                         if self.can_shoot(cur) || !self.melee_from(d).is_empty() {
                             self.mark(self.stacks[d].cell, rgb(0.9, 0.09, 0.05), 0.45);
@@ -1709,10 +1930,11 @@ impl Battle {
             }
             if self.from_cell >= 0 {
                 self.fill(self.from_cell, rgba(0.3, 0.9, 0.3, 0.55));
-                self.edge(self.from_cell, rgba(0.7, 1.0, 0.7, 1.0));
+                self.halo(self.from_cell, rgba(0.7, 1.0, 0.7, 1.0));
             }
             if self.cursor >= 0 {
-                self.edge(self.cursor, rgba(1.0, 1.0, 1.0, 0.95));
+                self.halo(self.cursor, Color::WHITE);
+                self.edge(self.cursor, Color::WHITE);
             }
         }
         self.mesh.surface_end();
@@ -1792,7 +2014,7 @@ impl Battle {
         }
         self.c_for = see;
         let b = Basis::from_axis_angle(Vector3::UP, self.yaw + self.c_yaw) * Basis::from_axis_angle(Vector3::RIGHT, self.c_pitch);
-        let half = (self.cam.get_fov().to_radians() * 0.5).tan();
+        let half = (FOV.to_radians() * 0.5).tan();
         // точки, які мають бути видні: кути клітинок, голови загонів і місце супутника з помічником
         let mut pts: Vec<Vector3> = self.cells.iter().filter(|c| c.inb).flat_map(|c| c.ring[3].iter().step_by(2).copied().chain([c.pos + v3(0.0, 4.0, 0.0)])).collect();
         let end = (self.len as f32 - 1.0) * 0.75 * R;
@@ -1826,6 +2048,7 @@ impl Battle {
         let b = Basis::from_axis_angle(Vector3::UP, self.yaw + self.c_yaw) * Basis::from_axis_angle(Vector3::RIGHT, self.c_pitch);
         let p = self.c_pos + b * v3(0.0, 0.0, self.c_dist);
         self.cam.set_transform(xform(b, p));
+        self.fx.eye = b * v3(0.0, 0.0, 1.0);
         // дерева й дахи між камерою та полем не малюються
         let edge = self.cells.iter().filter(|c| c.inb).map(|c| -(b.transposed() * (c.pos - p)).z).fold(f32::MAX, f32::min);
         self.cam.set_near((edge - 3.2).max(0.1));
@@ -1848,6 +2071,7 @@ impl Battle {
         self.settle_ground();
         self.tick_pops(dt);
         self.camera();
+        self.motion(dt);
         if screens::busy() || self.book_open() {
             return;
         }
@@ -1890,6 +2114,19 @@ enum Shot {
     Magic(Color, f32),
     Arrow(bool),
     Pebble(bool),
+    Knife,
+}
+/// Барва стихії загону, якщо вона в нього своя.
+fn tone_of(id: &str) -> Option<Color> {
+    Some(match id {
+        "t_sun" => rgb(1.0, 0.8, 0.32),
+        "t_phoenix" | "firebirds" | "drakes" => rgb(1.0, 0.45, 0.1),
+        "t_glass" => rgb(0.45, 0.8, 1.0),
+        "t_storm" => rgb(0.5, 0.62, 1.0),
+        "t_night" => rgb(0.55, 0.2, 1.0),
+        "t_heart" => rgb(0.5, 1.0, 0.4),
+        _ => return None,
+    })
 }
 fn shot_of(u: &Unit, side: i32) -> Shot {
     if u.magic {
@@ -1917,6 +2154,7 @@ fn fill_figs(s: &mut Stack) {
         // гвардія з обраною гілкою трохи більша
         f.set_scale(k * if s.way > 0 { 1.05 } else { 0.95 });
         art::play(&f, &s.u.idle, 0.0, 1.0);
+        crate::moves::warm(&f, s.u);
         s.figs.push(f);
     }
 }
@@ -1980,8 +2218,10 @@ async fn run() {
                 let mut x = bm();
                 x.cur = Some(c);
                 let x_round = x.round;
+                if std::mem::take(&mut x.stacks[c].guard) {
+                    x.idle(c);
+                }
                 let s = &mut x.stacks[c];
-                s.guard = false;
                 s.spears = false;
                 s.ap = s.u.spd + s.wind.0 + if s.side == 0 && c != 0 { g::sk("s_march") + if x_round == 1 { g::sk("s_storm") } else { 0 } } else { 0 };
                 s.ran = 0;
@@ -2010,6 +2250,9 @@ async fn run() {
                     bm().busy = false;
                 }
             }
+            if b().stacks[c].guard {
+                b().idle(c);
+            }
             bm().check_end();
         }
         let mut x = bm();
@@ -2021,6 +2264,7 @@ async fn run() {
         let mut x = bm();
         x.player_turn = false;
         x.draw();
+        x.stacks.iter().filter(|s| s.n > 0).flat_map(|s| &s.figs).for_each(|f| crate::moves::cheer(f, x.fast));
     }
     wait(1.1).await;
     let mut x = bm();
@@ -2393,6 +2637,7 @@ async fn leap(s: usize, t: usize, k: f32, home: bool) {
     {
         let x = b();
         x.anim(s, &x.stacks[s].u.hit, 1.3);
+        x.swing_fx(s, t, 0.2);
     }
     wait(0.35).await;
     snd::play("blade", 0.8);
@@ -2450,6 +2695,7 @@ async fn use_abil(s: usize, t: usize) {
         }
         "dash" => {
             let mut x = bm();
+            x.show_fx(|f| f.gust(p, rgb(0.75, 0.95, 1.0)));
             x.stacks[s].ap += 3;
             x.stacks[s].slip = true;
             drop(x);
@@ -2459,13 +2705,16 @@ async fn use_abil(s: usize, t: usize) {
             let mut x = bm();
             x.stacks[s].guard = true;
             x.stacks[s].spears = true;
+            x.boon_fx(s, blue, true);
             snd::play("wood", 0.7);
         }
         "wall" => {
             let mut x = bm();
             x.stacks[s].guard = true;
+            x.boon_fx(s, blue, true);
             for q in near {
                 x.stacks[q].guard = true;
+                x.boon_fx(q, blue, true);
                 x.pop(q, "Захист", blue);
             }
             snd::play("wood", 0.8);
@@ -2474,6 +2723,11 @@ async fn use_abil(s: usize, t: usize) {
             let mut x = bm();
             x.burst(up(1.2), rgb(1.0, 0.9, 0.5), 40, 0.16, 5.0, 0.7);
             x.blink(up(1.0), rgb(1.0, 0.85, 0.45));
+            x.show_fx(|f| {
+                f.star(up(1.8), rgb(1.0, 0.9, 0.5), 4.5, 0.5);
+                f.pool(p, 3.8, rgb(1.0, 0.85, 0.45), 0.7);
+                f.ring(p, 3.4, rgb(1.0, 0.85, 0.45), 0.5);
+            });
             snd::play("magic", 0.8);
             for q in foes {
                 let e = &mut x.stacks[q];
@@ -2485,7 +2739,7 @@ async fn use_abil(s: usize, t: usize) {
         "rally" => {
             snd::play("horn", 0.5);
             let mut x = bm();
-            x.burst(up(1.4), rgb(1.0, 0.8, 0.35), 34, 0.13, 4.5, 0.7);
+            x.show_fx(|f| f.cry(p, 7.0, rgb(1.0, 0.8, 0.35), false));
             let (r, p, w) = (4 + g::sk("y1"), 25 + g::sk("y2"), g::sk("y3"));
             for q in x.alive(side) {
                 if dist(x.stacks[q].cell, cell) <= r {
@@ -2494,6 +2748,7 @@ async fn use_abil(s: usize, t: usize) {
                     if w > e.stone {
                         (e.stone, e.stone_t) = (w, 1);
                     }
+                    x.boon_fx(q, rgb(1.0, 0.8, 0.35), false);
                     x.pop(q, &format!("Шкода +{p}%"), rgb(1.0, 0.8, 0.4));
                 }
             }
@@ -2502,10 +2757,12 @@ async fn use_abil(s: usize, t: usize) {
             snd::play("magic", 0.8);
             let mut x = bm();
             x.blink(up(1.2), rgb(0.5, 0.7, 1.0));
+            x.show_fx(|f| f.runes(p, 4.2, rgb(0.4, 0.65, 1.0), 1.6));
             let (p, h) = (15 + g::sk("z1"), g::sk("z2"));
             for q in x.alive(side) {
                 let c = x.stacks[q].pos() + v3(0.0, 0.8, 0.0);
                 x.burst(c, rgb(0.45, 0.7, 1.0), 14, 0.1, 2.6, 0.8);
+                x.boon_fx(q, rgb(0.4, 0.65, 1.0), true);
                 let e = &mut x.stacks[q];
                 if p >= e.stone {
                     (e.stone, e.stone_t) = (p, 2);
@@ -2522,7 +2779,7 @@ async fn use_abil(s: usize, t: usize) {
         "roar" => {
             snd::pitched("horn", 0.9, 0.6);
             let mut x = bm();
-            x.burst(up(1.2), rgb(1.0, 0.6, 0.35), 40, 0.16, 5.5, 0.8);
+            x.show_fx(|f| f.cry(p, 7.5, rgb(1.0, 0.5, 0.25), true));
             let (r, p, h) = (3 + g::sk("r1"), 20 + g::sk("r2"), g::sk("r3"));
             for q in x.alive(1 - side) {
                 if dist(x.stacks[q].cell, cell) <= r {
@@ -2578,11 +2835,13 @@ async fn use_abil(s: usize, t: usize) {
         }
         "whirl" => {
             b().anim(s, "Sword_Regular_B", 1.4);
+            b().show_fx(|f| f.later(0.14, move |f| f.whirl(p, 2.7, true)));
             snd::play("blade", 0.9);
             wait(0.35).await;
             let k = g::skp("h_whirl");
             for q in foes {
                 let d = b().damage(s, q, false, false);
+                b().hit_fx(s, q, false);
                 bm().hurt(q, ((roll(d) as f32 * k) as i32).max(1));
             }
             wait(0.6).await;
@@ -2609,6 +2868,7 @@ async fn use_abil(s: usize, t: usize) {
             };
             let c = x.stacks[t].pos() + v3(0.0, 1.0, 0.0);
             x.burst(c, rgb(1.0, 0.55, 0.15), 36, 0.15, 4.5, 0.8);
+            x.show_fx(|f| f.splash(c - v3(0.0, 1.0, 0.0), rgb(1.0, 0.5, 0.15), true));
             let k = (hit as f32 * x.worn(t)) as i32;
             x.hurt(t, k.max(1));
             if id == "m_taras" {
@@ -2637,6 +2897,7 @@ async fn use_abil(s: usize, t: usize) {
                 _ => rgb(0.7, 0.66, 0.6),
             };
             x.burst(c, col, 34, 0.15, 4.0, 0.8);
+            x.show_fx(|f| f.splash(c - v3(0.0, 0.8, 0.0), col, id == "pj_ember"));
             let k = (hit as f32 * x.worn(t)) as i32;
             x.hurt(t, k.max(1));
             if x.stacks[t].n > 0 {
@@ -2673,11 +2934,13 @@ async fn use_abil(s: usize, t: usize) {
                 "pj_rain" => for q in x.alive(1 - side) {
                     let c = x.stacks[q].pos() + v3(0.0, 1.0, 0.0);
                     x.burst(c, rgb(1.0, 0.55, 0.15), 26, 0.14, 3.6, 0.8);
+                    x.show_fx(|f| f.splash(c - v3(0.0, 1.0, 0.0), rgb(1.0, 0.5, 0.15), true));
                     let h = (k as f32 * x.worn(q)) as i32;
                     x.hurt(q, h.max(1));
                 },
                 "pw_howl" => for q in x.alive(side) {
                     x.stacks[q].rage = x.stacks[q].rage.max(k);
+                    x.boon_fx(q, rgb(1.0, 0.5, 0.2), false);
                     x.pop(q, &format!("Шкода +{k}%"), rgb(1.0, 0.7, 0.4));
                 },
                 "pc_shade" => for q in x.alive(side) {
@@ -2688,7 +2951,7 @@ async fn use_abil(s: usize, t: usize) {
                 },
                 "pc_lives" => {
                     let c = x.stacks[t].pos() + v3(0.0, 0.9, 0.0);
-                    x.burst(c, rgb(0.7, 1.0, 0.6), 34, 0.12, 2.8, 1.1);
+                    x.show_fx(|f| f.mend(c - v3(0.0, 0.9, 0.0), rgb(0.6, 1.0, 0.5), true));
                     x.restore(t, k);
                 }
                 "pw_pack" => {
@@ -2725,6 +2988,7 @@ async fn use_abil(s: usize, t: usize) {
             let k = g::mate_power();
             let c = x.stacks[t].pos() + v3(0.0, 1.0, 0.0);
             x.burst(c, rgb(0.45, 0.4, 0.9), 34, 0.14, 2.6, 1.1);
+            x.boon_fx(t, rgb(0.5, 0.45, 1.0), true);
             let e = &mut x.stacks[t];
             (e.stone, e.stone_t) = (e.stone.max(k), 2);
             x.pop(t, &format!("Шкода -{k}%"), rgb(0.7, 0.7, 1.0));
@@ -2745,7 +3009,7 @@ async fn use_abil(s: usize, t: usize) {
                 q.u = Box::leak(Box::new(u));
                 q.top = q.u.hp;
                 let c = q.pos() + v3(0.0, 1.0, 0.0);
-                x.burst(c, rgb(0.9, 0.95, 1.0), 40, 0.16, 4.0, 0.9);
+                x.show_fx(|f| f.spell("wolfcall", c - v3(0.0, 1.0, 0.0), blue));
             }
         }
         "m_kvitka" => {
@@ -2756,7 +3020,7 @@ async fn use_abil(s: usize, t: usize) {
             for q in x.alive(side) {
                 x.stacks[q].poison = (0, 0);
                 let c = x.stacks[q].pos() + v3(0.0, 0.8, 0.0);
-                x.burst(c, rgb(0.6, 1.0, 0.45), 14, 0.1, 2.6, 0.9);
+                x.show_fx(|f| f.mend(c - v3(0.0, 0.8, 0.0), rgb(0.6, 1.0, 0.45), false));
                 if x.stacks[q].total() < x.stacks[q].full() {
                     x.restore(q, k);
                 }
@@ -2765,11 +3029,12 @@ async fn use_abil(s: usize, t: usize) {
         "c_war" => {
             snd::play("horn", 0.7);
             let mut x = bm();
-            x.burst(up(1.4), rgb(1.0, 0.35, 0.2), 40, 0.14, 5.0, 0.8);
+            x.show_fx(|f| f.cry(p, 6.0, rgb(1.0, 0.35, 0.2), true));
             let k = g::sk("kwh2");
             for q in x.alive(side) {
                 if x.stacks[q].u.role("melee") || q == s {
                     x.stacks[q].rage = x.stacks[q].rage.max(k);
+                    x.boon_fx(q, rgb(1.0, 0.5, 0.2), false);
                     x.pop(q, &format!("Шкода +{k}%"), rgb(1.0, 0.7, 0.4));
                 }
             }
@@ -2794,6 +3059,7 @@ async fn use_abil(s: usize, t: usize) {
             for q in x.alive(side) {
                 let c = x.stacks[q].pos() + v3(0.0, 0.9, 0.0);
                 x.burst(c, rgb(0.6, 0.8, 1.0), 16, 0.1, 2.6, 0.9);
+                x.boon_fx(q, blue, true);
                 let e = &mut x.stacks[q];
                 (e.stone, e.stone_t) = (e.stone.max(k), 2);
                 if x.stacks[q].total() < x.stacks[q].full() {
@@ -2808,6 +3074,7 @@ async fn use_abil(s: usize, t: usize) {
             snd::play("magic", 0.9);
             let mut x = bm();
             x.burst(up(1.3), rgb(0.5, 0.7, 1.0), 44, 0.13, 3.6, 1.0);
+            x.show_fx(|f| f.spell("hop", p, blue));
             x.mana = (x.mana + g::sk("kmh2")).min(g::stat("mana_max").max(x.mana));
             x.casts -= 1;
         }
@@ -2820,6 +3087,7 @@ async fn use_abil(s: usize, t: usize) {
                     let e = &mut x.stacks[q];
                     e.rage = e.rage.max(k);
                     e.wind = (e.wind.0.max(2), 1);
+                    x.boon_fx(q, rgb(1.0, 0.7, 0.3), false);
                     x.pop(q, &format!("Хід +2, шкода +{k}%"), rgb(1.0, 0.8, 0.4));
                 }
             }
@@ -2828,15 +3096,17 @@ async fn use_abil(s: usize, t: usize) {
             snd::play("ok", 0.6);
             let mut x = bm();
             let h = x.stacks[s].full() * g::sk("h_breath") / 100;
-            x.burst(up(1.0), rgb(0.7, 1.0, 0.6), 26, 0.12, 3.2, 1.0);
+            x.show_fx(|f| f.mend(p, rgb(0.6, 1.0, 0.5), true));
             x.restore(s, h);
         }
         "flag" => {
             snd::play("horn", 0.6);
             let mut x = bm();
+            x.show_fx(|f| f.banner(p, 9.0));
             for q in x.alive(side) {
                 if dist(x.stacks[q].cell, cell) <= 4 {
                     x.stacks[q].guard = true;
+                    x.boon_fx(q, rgb(1.0, 0.8, 0.45), true);
                     x.pop(q, "Захист", blue);
                 }
             }
@@ -2844,12 +3114,14 @@ async fn use_abil(s: usize, t: usize) {
         "charge" => {
             let mut x = bm();
             x.stacks[s].ap += g::sk("h_charge");
+            x.show_fx(|f| f.gust(p, rgb(1.0, 0.85, 0.5)));
             x.stacks[s].slip = true;
             drop(x);
             snd::play("cloth", 0.6);
         }
         "frenzy" => {
             bm().stacks[s].rage = 50;
+            b().show_fx(|f| f.spell("fury", p, blue));
             snd::pitched("horn", 0.5, 1.5);
         }
         "daze_near" => {
@@ -2863,6 +3135,8 @@ async fn use_abil(s: usize, t: usize) {
             let d = b().damage(s, t, false, false);
             {
                 let mut x = bm();
+                let (z, big) = (x.stacks[t].pos(), x.stacks[s].u.big > 1 || x.stacks[s].u.boss);
+                x.show_fx(|f| f.quake(p, z, big));
                 x.hurt(t, ((roll(d) as f32 * 0.8) as i32).max(1));
                 x.stacks[t].slow = true;
             }
@@ -2872,7 +3146,7 @@ async fn use_abil(s: usize, t: usize) {
         "howl" => {
             snd::pitched("horn", 0.4, 2.2);
             let mut x = bm();
-            x.burst(up(1.0), rgb(0.8, 0.85, 1.0), 26, 0.12, 4.0, 0.7);
+            x.show_fx(|f| f.cry(p, 6.5, rgb(0.6, 0.7, 1.0), false));
             for q in x.alive(1 - side) {
                 if dist(x.stacks[q].cell, cell) <= 3 {
                     x.stacks[q].weak = 25;
@@ -2899,7 +3173,8 @@ async fn use_abil(s: usize, t: usize) {
                 std::iter::once(t).chain(x.around(tc, ts)).collect()
             };
             snd::play("bow", 0.8);
-            wait(0.5).await;
+            let t = crate::moves::release(b().stacks[s].figs.first(), 1.3);
+            wait(t).await;
             volley(s, &hit, true);
             wait(0.75).await;
             snd::play("arrow", 0.8);
@@ -2927,12 +3202,12 @@ async fn use_abil(s: usize, t: usize) {
                     let q = &mut x.stacks[t];
                     (q.poison, q.curse, q.slow) = ((0, 0), (0, 0), false);
                     x.restore(t, k);
-                    x.burst(c, rgb(0.8, 1.0, 0.5), 24, 0.1, 3.0, 1.0);
+                    x.show_fx(|f| f.mend(c - v3(0.0, 1.0, 0.0), rgb(0.7, 1.0, 0.45), false));
                 } else {
                     let q = &mut x.stacks[t];
                     q.stone = q.stone.max(30);
                     q.stone_t = 3;
-                    x.burst(c, rgb(0.4, 0.8, 1.0), 24, 0.1, 3.0, 1.0);
+                    x.boon_fx(t, rgb(0.4, 0.8, 1.0), true);
                     x.pop(t, "Шкода -30%", rgb(0.6, 0.85, 1.0));
                 }
             }
@@ -2945,6 +3220,12 @@ async fn use_abil(s: usize, t: usize) {
                 x.stacks[t].total() * 2 < x.stacks[t].full()
             };
             let k = a.n as f32 / 100.0 * if id == "execute" && weak { 2.0 } else { 1.0 };
+            {
+                let x = b();
+                let (z, me) = (x.stacks[t].pos(), &x.stacks[s]);
+                let (dark, heavy) = (["shadow", "execute", "plague"].contains(&id), me.u.big > 0);
+                x.show_fx(|f| if dark { f.doom(p, z) } else if heavy { f.stampede(p, z) } else { f.gust(p, rgb(0.8, 0.95, 1.0)) });
+            }
             leap(s, t, k, id != "blink").await;
             let mut x = bm();
             if x.stacks[t].n > 0 {
@@ -2977,9 +3258,15 @@ async fn use_abil(s: usize, t: usize) {
                     *q == t || (l > 0.0 && l <= far && (d - dir * l).length() < 1.1)
                 }).collect()
             };
+            let hot = b().stacks[s].u.is("poison");
+            {
+                let x = b();
+                let (z, sun) = (x.stacks[t].pos(), x.stacks[s].id == "t_sun");
+                let far = (z - p).length() + 2.6;
+                x.show_fx(|f| if sun { f.dawn(p, z, far) } else { f.later(0.2, move |f| f.breath(p, z, far, !hot)) });
+            }
             wait(0.35).await;
             snd::play("fire", 0.9);
-            let hot = b().stacks[s].u.is("poison");
             for q in hits {
                 let d = b().damage(s, q, false, false);
                 let mut x = bm();
@@ -2997,10 +3284,10 @@ async fn use_abil(s: usize, t: usize) {
         "coldwave" => {
             snd::pitched("magic", 0.9, 0.7);
             {
-                let mut x = bm();
+                let x = bm();
                 x.anim(s, &x.stacks[s].u.hit, 1.0);
-                x.burst(up(0.9), rgb(0.6, 0.9, 1.0), 60, 0.16, 6.5, 0.9);
-                x.blink(up(1.0), rgb(0.5, 0.8, 1.0));
+                let grand = x.stacks[s].id == "t_glass";
+                x.show_fx(|f| f.later(0.12, move |f| f.silence(p, 5.4, grand)));
             }
             wait(0.35).await;
             let l: Vec<usize> = {
@@ -3043,7 +3330,10 @@ async fn use_abil(s: usize, t: usize) {
                 let mut x = bm();
                 let c = x.stacks[q].pos();
                 if id == "storm" {
-                    x.arc(c + v3(0.0, 9.0, 0.0), c + v3(0.0, 0.8, 0.0), rgb(0.7, 0.85, 1.0));
+                    let k = if x.stacks[s].u.tier < 5 { 0.7 } else if q == t { 1.35 } else { 0.85 };
+                    x.show_fx(|f| f.skysplit(c, k));
+                } else {
+                    x.show_fx(|f| f.splash(c, if id == "hush" { rgb(0.7, 0.3, 1.0) } else { rgb(1.0, 0.85, 0.4) }, true));
                 }
                 x.hurt(q, (roll(d) * a.n / 100).max(1));
                 let e = &mut x.stacks[q];
@@ -3087,7 +3377,7 @@ async fn use_abil(s: usize, t: usize) {
                 let z = x.stacks[t].pos();
                 x.turn_to(s, z);
                 x.anim(s, "Spell_Simple_Shoot", 1.1);
-                x.burst(z + v3(0.0, 1.6, 0.0), rgb(0.7, 0.3, 1.0), 40, 0.12, 2.6, 1.0);
+                x.show_fx(|f| f.spell("curse", z, blue));
                 x.pop(t, "Нестяма", rgb(0.8, 0.5, 1.0));
                 let q = &x.stacks[t];
                 x.around(q.cell, q.side).into_iter().max_by_key(|q| x.stacks[*q].total())
@@ -3107,12 +3397,13 @@ async fn use_abil(s: usize, t: usize) {
             let mut x = bm();
             x.stacks[s].lure = 2;
             x.stacks[s].guard = true;
-            x.burst(up(1.3), rgb(1.0, 0.45, 0.25), 36, 0.13, 4.5, 0.8);
+            x.show_fx(|f| f.cry(p, 5.0, rgb(1.0, 0.45, 0.25), true));
         }
         "brace" => {
             let mut x = bm();
             let q = &mut x.stacks[s];
             (q.stone, q.stone_t) = (q.stone.max(a.n), 2);
+            x.boon_fx(s, blue, true);
             x.pop(s, &format!("Шкода -{}%", a.n), blue);
             snd::play("wood", 0.7);
         }
@@ -3122,14 +3413,16 @@ async fn use_abil(s: usize, t: usize) {
             q.ap += 2;
             q.slow = false;
             (q.stone, q.stone_t) = (q.stone.max(20), 2);
+            x.show_fx(|f| f.gust(p, rgb(1.0, 0.9, 0.65)));
             snd::play("step", 0.8);
         }
         "warcry" => {
             snd::play("horn", 0.7);
             let mut x = bm();
-            x.burst(up(1.3), rgb(1.0, 0.35, 0.15), 36, 0.13, 4.5, 0.8);
+            x.show_fx(|f| f.cry(p, 4.5, rgb(1.0, 0.4, 0.15), true));
             for q in near.into_iter().chain([s]) {
                 x.stacks[q].rage = x.stacks[q].rage.max(a.n);
+                x.boon_fx(q, rgb(1.0, 0.45, 0.15), false);
                 x.pop(q, &format!("Шкода +{}%", a.n), rgb(1.0, 0.7, 0.4));
             }
         }
@@ -3137,8 +3430,13 @@ async fn use_abil(s: usize, t: usize) {
             snd::play("ok", 0.6);
             let mut x = bm();
             let h = x.stacks[s].full() * a.n / 100;
-            x.burst(up(1.0), rgb(0.7, 1.0, 0.8), 40, 0.14, 3.4, 1.0);
+            let (fig, bird) = (x.stacks[s].figs.first().cloned(), x.stacks[s].id == "t_phoenix");
+            x.show_fx(|f| if bird { f.rebirth(p, fig) } else { f.mend(p, rgb(0.5, 1.0, 0.65), true) });
             x.restore(s, h);
+            drop(x);
+            if bird {
+                wait(0.65).await;
+            }
         }
         _ => {}
     }
@@ -3153,7 +3451,7 @@ fn volley(s: usize, hit: &[usize], high: bool) {
     let me = &x.stacks[s];
     let look = shot_of(me.u, me.side);
     let t = me.node.get_transform();
-    let from: Vec<Vector3> = me.figs.iter().map(|f| t * f.get_position() + v3(0.0, 1.4, 0.0)).collect();
+    let from: Vec<Vector3> = me.figs.iter().map(crate::moves::muzzle).collect();
     for q in hit {
         let to = x.stacks[*q].pos();
         let fly = 0.32 + t.origin.distance_to(to) * 0.022;
@@ -3166,14 +3464,17 @@ fn volley(s: usize, hit: &[usize], high: bool) {
 /// Удар навздогін: дві третини звичайної шкоди. Повертає `false`, якщо загін поліг.
 async fn chase(q: usize, s: usize) -> bool {
     let to = b().stacks[s].pos();
-    {
+    let at = {
         let mut x = bm();
         x.stacks[q].snap = true;
         x.turn_to(q, to);
         x.pop(q, "Навздогін!", rgb(1.0, 0.7, 0.4));
-        x.anim(q, &x.stacks[q].u.hit, 1.5);
-    }
-    wait(0.38).await;
+        let (nm, t) = crate::moves::blow(x.stacks[q].figs.first(), &x.stacks[q].u.hit, false, 1.5);
+        x.anim(q, &nm, 1.5);
+        x.swing_fx(q, s, (t - 0.12).max(0.0));
+        t
+    };
+    wait(at).await;
     snd::play("blade", 0.7);
     let r = b().damage(q, s, false, true);
     {
@@ -3251,6 +3552,11 @@ async fn melee(a: usize, d: usize) {
     };
     strike(a, d, false).await;
     if wide > 0.0 {
+        {
+            let x = b();
+            let (p, tree) = (x.stacks[a].pos(), x.stacks[a].id == "t_heart");
+            x.show_fx(|f| if tree { f.boughs(p) } else { f.whirl(p, 2.5, false) });
+        }
         let l = {
             let x = b();
             x.around(x.stacks[a].cell, 1 - x.stacks[a].side)
@@ -3285,14 +3591,17 @@ async fn strike(a: usize, d: usize, back: bool) {
         (x.c(x.stacks[a].cell).pos, pd)
     };
     wait(0.16).await;
-    {
+    let at = {
         let x = b();
-        x.anim(a, &x.stacks[a].u.hit, 1.15);
+        let (nm, t) = crate::moves::blow(x.stacks[a].figs.first(), &x.stacks[a].u.hit, back, 1.15);
+        x.anim(a, &nm, 1.15);
+        x.swing_fx(a, d, (t - 0.14).max(0.0));
         if x.fast <= 5.0 {
-            slide(&x.stacks[a].node, "position", home + (to - home).normalized_or_zero() * 0.75, 0.22 / x.fast);
+            slide(&x.stacks[a].node, "position", home + (to - home).normalized_or_zero() * 0.75, t * 0.6 / x.fast);
         }
-    }
-    wait(0.42).await;
+        t
+    };
+    wait(at).await;
     snd::play("blade", 0.7);
     let r = b().damage(a, d, false, back);
     {
@@ -3326,7 +3635,7 @@ async fn shoot(a: usize, d: usize, k: f32) {
     }
 }
 async fn shot(a: usize, d: usize, k: f32) {
-    let (magic, dur) = {
+    let (magic, dur, at) = {
         let mut x = bm();
         let (pa, pd) = (x.stacks[a].pos(), x.stacks[d].pos());
         x.turn_to(a, pd);
@@ -3336,10 +3645,10 @@ async fn shot(a: usize, d: usize, k: f32) {
         }
         let u = x.stacks[a].u;
         x.anim(a, &u.shoot.unwrap(), 1.3);
-        (u.magic, 0.32 + pa.distance_to(pd) * 0.022)
+        (u.magic, 0.32 + pa.distance_to(pd) * 0.022, crate::moves::release(x.stacks[a].figs.first(), 1.3))
     };
     snd::play(if magic { "magic" } else { "bow" }, 0.6);
-    wait(0.5).await;
+    wait(at).await;
     volley(a, &[d], false);
     wait(dur).await;
     snd::play("arrow", 0.7);
@@ -3360,7 +3669,11 @@ fn hero_shot(s: usize, t: usize, knife: bool) -> f32 {
     let (a, z) = (x.stacks[s].pos() + v3(0.0, 1.5, 0.0), x.stacks[t].pos() + v3(0.0, 1.0, 0.0));
     let d = 0.25 + a.distance_to(z) * 0.018;
     if x.fast <= 5.0 {
-        x.missile(a, z, d, if knife { Shot::Arrow(false) } else { Shot::Magic(rgb(1.0, 0.85, 0.4), 0.07) });
+        if knife {
+            x.missile(a, z, d, Shot::Knife);
+        } else {
+            x.show_fx(|f| f.bird(a, z, d));
+        }
     }
     d
 }
@@ -3398,8 +3711,7 @@ async fn cast(s: Id, t: usize, cell: i32) {
             wait(0.6).await;
             snd::play("fire", 1.0);
             let mut x = bm();
-            x.burst(c, rgb(1.0, 0.4, 0.08), 46, 0.24, 5.0, 0.9);
-            x.blink(c, sp.col);
+            x.show_fx(|f| f.spell("fire", c - v3(0.0, 0.9, 0.0), sp.col));
             let k = x.worn(t);
             x.hurt(t, (p as f32 * k) as i32);
         }
@@ -3418,9 +3730,7 @@ async fn cast(s: Id, t: usize, cell: i32) {
                 {
                     let mut x = bm();
                     let to = x.stacks[q].pos() + v3(0.0, 1.0, 0.0);
-                    x.arc(at, to, sp.col);
-                    x.burst(to, rgb(0.6, 0.75, 1.0), 26, 0.12, 4.5, 0.5);
-                    x.blink(to, sp.col);
+                    x.show_fx(|f| if i == 0 { f.spell("bolt", to - v3(0.0, 1.0, 0.0), sp.col) } else { f.zap(at, to) });
                     let k = x.worn(q) * if i == 0 { 1.0 } else { 0.5 };
                     x.hurt(q, ((p as f32 * k) as i32).max(1));
                     at = to;
@@ -3432,8 +3742,7 @@ async fn cast(s: Id, t: usize, cell: i32) {
         "frost" => {
             snd::pitched("magic", 0.9, 1.5);
             let mut x = bm();
-            x.blink(c, sp.col);
-            x.burst(c, rgb(0.6, 0.85, 1.0), 40, 0.14, 3.0, 1.0);
+            x.show_fx(|f| f.spell("frost", c - v3(0.0, 0.9, 0.0), sp.col));
             let k = x.worn(t);
             x.hurt(t, ((p as f32 * k) as i32).max(1));
             let e = &mut x.stacks[t];
@@ -3446,8 +3755,7 @@ async fn cast(s: Id, t: usize, cell: i32) {
         "wolfcall" => {
             snd::pitched("horn", 0.6, 2.2);
             let mut x = bm();
-            x.blink(c, sp.col);
-            x.burst(c, rgb(0.75, 0.8, 0.9), 40, 0.2, 3.6, 1.0);
+            x.show_fx(|f| f.spell("wolfcall", c - v3(0.0, 0.9, 0.0), sp.col));
             x.summon("wolves".into(), p, cell);
         }
         "icewall" => {
@@ -3459,30 +3767,30 @@ async fn cast(s: Id, t: usize, cell: i32) {
                 x.cells[i as usize].tall = 2.4;
                 let n = ice_node(at, &mut seeded(i as u64 * 7 + 3));
                 x.root.add_child(&n);
-                x.burst(at + v3(0.0, 0.8, 0.0), rgb(0.7, 0.9, 1.0), 20, 0.12, 3.0, 0.8);
+                x.show_fx(|f| {
+                    f.spell("icewall", at, sp.col);
+                    f.sprout(&n, 0.35);
+                });
                 x.walls.push((i, p + g::sk("m_time"), n));
             }
         }
         "hop" => {
             let mut x = bm();
-            x.burst(c, rgb(0.4, 0.55, 1.0), 40, 0.16, 4.0, 0.8);
+            x.show_fx(|f| f.spell("hop", c - v3(0.0, 0.9, 0.0), sp.col));
             let to = x.c(cell).pos;
             x.stacks[t].cell = cell;
             x.stacks[t].node.set_position(to);
-            x.blink(to + v3(0.0, 1.0, 0.0), sp.col);
-            x.burst(to + v3(0.0, 0.8, 0.0), rgb(0.4, 0.55, 1.0), 40, 0.16, 4.0, 0.8);
+            x.show_fx(|f| f.spell("hop", to, sp.col));
             x.settle_ground();
         }
         "heal" => {
             let mut x = bm();
-            x.blink(c, sp.col);
-            x.burst(c, rgb(1.0, 0.85, 0.4), 36, 0.13, 3.4, 1.1);
+            x.show_fx(|f| f.spell("heal", c - v3(0.0, 0.9, 0.0), sp.col));
             x.restore(t, p);
         }
         id => {
             let mut x = bm();
-            x.blink(c, sp.col);
-            x.burst(c, sp.col, 30, 0.14, 2.6, 0.9);
+            x.show_fx(|f| f.spell(id, c - v3(0.0, 0.9, 0.0), sp.col));
             let e = &mut x.stacks[t];
             let note = match id {
                 "curse" => {
@@ -3905,6 +4213,11 @@ pub fn input(e: &Gd<InputEvent>) {
     }
 }
 impl Battle {
+    /// Для перевірок: загін гине одразу.
+    pub fn fell_now(&mut self, d: usize) {
+        let x = self.stacks[d].total();
+        self.hurt(d, x);
+    }
     /// Для перевірок: закляття знову доступні.
     pub fn renew(&mut self) {
         self.casts = 0;

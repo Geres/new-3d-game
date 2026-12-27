@@ -135,7 +135,7 @@ pub fn make_hero() -> Gd<Node3D> {
 }
 /// Ярина в бою: зброя в руці.
 pub fn battle_hero() -> Gd<Node3D> {
-    let held = |m: Id, s: f32| Held { model: m, pos: HAND, rot: if m.starts_with('!') { v3(90.0, 0.0, 0.0) } else if m.contains("Axe") { v3(0.0, -90.0, 0.0) } else { v3(90.0, 0.0, 0.0) }, scale: s };
+    let held = |m: Id, s: f32| Held { model: m, pos: HAND, rot: v3(90.0, 0.0, 0.0), scale: s };
     let Some(w) = eq("weapon").and_then(|i| item(&i).weapon.as_ref()) else {
         return build(Some(held("Sword_Bronze".into(), 0.7)));
     };

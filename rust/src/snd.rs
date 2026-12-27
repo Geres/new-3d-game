@@ -75,6 +75,7 @@ fn set(n: &str) -> &[&str] {
         "chest" => &["creak1"],
         "open" => &["bookOpen"],
         "close" => &["bookClose"],
+        "thunder" => &["thunder"],
         "horn" => &["impactBell_heavy_000"],
         "turn" => &["pluck_001"],
         "cloth" => &["cloth1", "cloth2"],

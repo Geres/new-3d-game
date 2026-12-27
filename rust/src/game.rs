@@ -254,6 +254,7 @@ fn frame(dt: f32) {
     }
     if world::ready() && player::ready() {
         crate::teach::tick(dt);
+        crate::critters::breathe(dt);
     }
     views::tick(dt);
     if battle::on_field() {
@@ -262,6 +263,7 @@ fn frame(dt: f32) {
         pm().process(dt);
         roam(dt);
     }
+    crate::sky::frame(dt);
     if world::ready() && player::ready() {
         with_hud(|h| h.process());
     }

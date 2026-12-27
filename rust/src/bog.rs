@@ -115,14 +115,12 @@ impl World {
             let m = self.mesh_of(&n, 1.0, 0.0, Color::WHITE, 0.0);
             self.scatter(&m, &l, 64.0, 0.0, true, false);
         }
-        for (n, cnt, a, b, tint) in [("Grass_Wispy_Tall", 15000, 0.45, 0.95, rgb(0.8, 0.95, 0.5)), ("Grass_Common_Short", 15000, 0.28, 0.5, rgb(0.75, 0.9, 0.45)), ("Fern_1", 900, 0.5, 0.9, rgb(0.6, 0.85, 0.5)), ("Plant_7", 500, 0.6, 1.1, rgb(0.6, 0.8, 0.5))] {
+        for (n, cnt, a, b, tint) in [("Fern_1", 900, 0.5, 0.9, rgb(0.6, 0.85, 0.5)), ("Plant_7", 500, 0.6, 1.1, rgb(0.6, 0.8, 0.5))] {
             let mut l = vec![];
             for _ in 0..cnt {
                 let (x, z) = (self.rr(-104.0, 104.0), self.rr(-104.0, 104.0));
                 let h = y(x, z);
-                // очерет тримається берега, решта — сухого
-                let ok = if n == "Grass_Wispy_Tall" { (-0.35..0.9).contains(&h) } else { h > 0.35 };
-                if !ok || self.t.road(x, z) < 2.4 || dist2(x, z, -26.0, 56.0) < 15.0 || self.t.normal(x, z).y < 0.82 {
+                if h < 0.35 || self.t.road(x, z) < 2.4 || dist2(x, z, -26.0, 56.0) < 15.0 || self.t.normal(x, z).y < 0.82 {
                     continue;
                 }
                 let s = self.rr(a, b);

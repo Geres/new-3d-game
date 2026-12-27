@@ -2,6 +2,7 @@
 use crate::art::{self, Part, merged, part};
 use crate::db::{Look, Map};
 use crate::g::{self, g};
+use crate::sky::{Tone, v4};
 use crate::terrain::{CITY_STEPS, on, y};
 use crate::util::*;
 use crate::world::{Act, Loader, World, folk, held, noble, particles, ramp};
@@ -34,26 +35,20 @@ impl World {
     fn city_light(&mut self) {
         let (k, e, s) = (&mut self.sky, &mut self.env, &mut self.sun);
         if dawn() {
-            k.set_sky_top_color(rgb(0.25, 0.32, 0.5));
-            k.set_sky_horizon_color(rgb(1.0, 0.68, 0.5));
-            k.set_ground_horizon_color(rgb(0.7, 0.5, 0.45));
+            k.paint(&Tone::free());
             e.set_fog_density(0.007);
             e.set_fog_light_color(rgb(0.85, 0.62, 0.5));
             s.set_rotation_degrees(v3(-14.0, 60.0, 0.0));
+            k.sun = v4(-14.0, 60.0, 1.0);
+            k.fog = 0.007;
             return;
         }
-        k.set_sky_top_color(rgb(0.012, 0.025, 0.065));
-        k.set_sky_horizon_color(rgb(0.09, 0.16, 0.24));
-        k.set_ground_horizon_color(rgb(0.06, 0.1, 0.15));
-        k.set_ground_bottom_color(rgb(0.02, 0.03, 0.05));
-        k.set_sun_angle_max(4.0);
-        k.set_sky_energy_multiplier(1.4);
+        k.paint(&Tone::dusk());
         e.set_ambient_source(AmbientSource::COLOR);
         e.set_ambient_light_color(rgb(0.32, 0.45, 0.65));
         e.set_ambient_light_energy(0.62);
         e.set_fog_density(0.017);
         e.set_fog_light_color(rgb(0.12, 0.2, 0.28));
-        e.set_fog_sky_affect(0.55);
         e.set_fog_sun_scatter(0.0);
         e.set_fog_aerial_perspective(0.0);
         e.set_fog_height(5.5);
@@ -63,6 +58,9 @@ impl World {
         s.set_color(rgb(0.55, 0.72, 1.0));
         s.set_param(Param::ENERGY, 0.75);
         s.set_rotation_degrees(v3(-38.0, 40.0, 0.0));
+        k.sun = v4(-38.0, 40.0, 0.0);
+        k.moon = v4(-24.0, 40.0, 0.7);
+        k.fog = 0.017;
     }
     fn buildings(&mut self) {
         for (x, z, ry, w, d, f, open) in [
@@ -161,17 +159,6 @@ impl World {
             let m = self.mesh_of(&n, 7.0, 0.05, rgb(0.5, 0.62, 0.72), 0.3);
             self.scatter(&m, &l, 64.0, 0.0, true, false);
         }
-        let mut gr = vec![];
-        for _ in 0..9000 {
-            let (x, z) = (self.rr(-70.0, 70.0), self.rr(-90.0, 86.0));
-            if self.t.road(x, z) < 3.2 || self.t.normal(x, z).y < 0.9 {
-                continue;
-            }
-            let s = self.rr(0.25, 0.5);
-            gr.push(self.plant(x, z, s, 0.0, 0.0));
-        }
-        let m = self.mesh_of("Grass_Wispy_Short", 1.4, 0.1, rgb(0.55, 0.7, 0.75), 1.0);
-        self.scatter(&m, &gr, 16.0, 40.0, false, true);
         self.quality();
     }
     fn lantern(&mut self, x: f32, z: f32, lit: bool) {
@@ -187,7 +174,7 @@ impl World {
         n.add_child(&mi_at(&ball(0.17, &m), v3(0.0, 3.3, 0.0)));
         if lit {
             self.far_lamp(rgb(1.0, 0.68, 0.36), 2.4, 11.0, p + v3(0.0, 3.2, 0.0), 48.0);
-            self.glow(p + v3(0.0, 3.3, 0.0), rgb(1.0, 0.6, 0.25), 2.4);
+            self.halo(p + v3(0.0, 3.3, 0.0), 1.5);
         }
         self.solid(x, z, 0.2, 3.0);
     }

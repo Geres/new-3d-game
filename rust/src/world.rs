@@ -8,7 +8,7 @@ use crate::util::*;
 use crate::rt;
 use godot::classes::base_material_3d::{BillboardMode, Flags, TextureParam, Transparency};
 use godot::classes::control::{GrowDirection, LayoutPreset};
-use godot::classes::environment::{AmbientSource, BgMode, ToneMapper};
+use godot::classes::environment::{AmbientSource, ToneMapper};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::light_3d::Param;
 use godot::classes::particle_process_material::{EmissionShape, Parameter};
@@ -125,7 +125,7 @@ pub struct World {
     pub uses: Vec<Use>,
     pub sites: Map<Site>,
     pub env: Gd<Environment>,
-    pub sky: Gd<ProceduralSkyMaterial>,
+    pub sky: crate::sky::Sky,
     pub sun: Gd<DirectionalLight3D>,
     shaded: (i32, f32),
     /// Стовпи світла над цілями завдань.
@@ -139,6 +139,9 @@ pub struct World {
     /// Мешканці, що ходять і працюють, і ті, з ким розмовляють.
     pub souls: Vec<crate::life::Soul>,
     pub hosts: Vec<crate::life::Host>,
+    pub hour: f32,
+    pub night: crate::night::Night,
+    pub critters: crate::critters::Critters,
     pub crypt: Option<crate::crypt::Crypt>,
     pub snow: Option<crate::snow::Snow>,
     pub bog: Option<crate::bog::Bog>,
@@ -292,7 +295,7 @@ impl World {
             uses: vec![],
             sites: Map::new(),
             env: Environment::new_gd(),
-            sky: ProceduralSkyMaterial::new_gd(),
+            sky: crate::sky::Sky::new(land),
             sun: DirectionalLight3D::new_alloc(),
             shaded: (-1, 0.0),
             beams: Default::default(),
@@ -303,6 +306,9 @@ impl World {
             blockers: vec![],
             souls: vec![],
             hosts: vec![],
+            hour: -1.0,
+            night: Default::default(),
+            critters: Default::default(),
             crypt: None,
             snow: None,
             bog: None,
@@ -652,6 +658,8 @@ impl World {
     /// Щокадру: час доби, нічні вороги, пастки землі. Повертає місце, якщо Ярину кудись перенесло.
     pub fn tick(&mut self, dt: f32, p: Vector3) -> Option<Vector3> {
         self.live(dt, p);
+        self.nightfall(dt, p);
+        self.wildlife(dt, p);
         self.follow(p, false);
         self.beam_in -= dt;
         if self.beam_in <= 0.0 {
@@ -675,14 +683,8 @@ impl World {
         if self.crypt.is_some() {
             return self.tick_crypt(p);
         }
-        if let Some(s) = &mut self.snow {
-            s.flakes.set_position(p + v3(0.0, 9.0, 0.0));
-        }
         if let Some(s) = &mut self.bog {
             s.motes.set_position(p + v3(0.0, 2.0, 0.0));
-        }
-        if let Some(s) = &mut self.sand {
-            s.dust.set_position(p + v3(0.0, 2.4, 0.0));
         }
         if self.def.cycle {
             self.day(dt, p);
@@ -715,56 +717,6 @@ impl World {
     /// 0 удень, 1 уночі.
     pub fn dark(&self) -> f32 {
         if self.def.cycle { 1.0 - ss(-0.14, 0.12, sun_height()) } else { 1.0 }
-    }
-    fn sun_pos(&mut self) {
-        let e = sun_height();
-        let c = g().clock;
-        self.sun.set_rotation_degrees(if e > -0.05 { v3(-lerp(8.0, 52.0, e.clamp(0.0, 1.0)), lerp(118.0, -58.0, ((c - 0.25) / 0.5).clamp(0.0, 1.0)), 0.0) } else { v3(-42.0, 28.0, 0.0) });
-    }
-    /// Кольори неба, сонця й туману для поточної години.
-    pub fn daylight(&mut self) {
-        let e = sun_height();
-        let d = self.dark();
-        let warm = ss(0.62, 0.02, e) * (1.0 - d);
-        self.sun_pos();
-        let mix = |a: Color, b: Color, c: Color| a.lerp(b, warm as f64).lerp(c, d as f64);
-        let snow = self.land == Land::Snow;
-        let bog = self.land == Land::Bog;
-        let sand = self.land == Land::Sand;
-        let (top, hor, fog) = if sand { (rgb(0.27, 0.36, 0.48), rgb(0.78, 0.63, 0.44), rgb(0.7, 0.54, 0.37)) } else if bog { (rgb(0.26, 0.36, 0.38), rgb(0.6, 0.66, 0.54), rgb(0.5, 0.58, 0.46)) } else if snow { (rgb(0.27, 0.36, 0.5), rgb(0.66, 0.71, 0.77), rgb(0.62, 0.68, 0.75)) } else { (rgb(0.2, 0.28, 0.4), rgb(0.62, 0.62, 0.6), rgb(0.55, 0.55, 0.53)) };
-        self.sun.set_color(mix(rgb(1.0, 0.95, 0.88), rgb(1.0, 0.62, 0.36), rgb(0.55, 0.7, 1.0)));
-        let mut sun = lerp(1.5, 1.2, warm) * (1.0 - d) + 0.5 * d;
-        if e.abs() < 0.09 {
-            sun *= 0.35 + e.abs() * 7.0;
-        }
-        let mut amb = if d < 0.5 { lerp(0.84, 0.3, d * 2.0) } else { lerp(0.3, 0.55, d * 2.0 - 1.0) };
-        if snow {
-            sun *= 0.8;
-            amb *= 0.72;
-            self.env.set_fog_density(0.0085);
-            self.env.set_fog_aerial_perspective(0.25);
-        }
-        if sand {
-            sun *= 0.95;
-            amb *= 0.8;
-            self.env.set_fog_density(0.006);
-            self.env.set_fog_aerial_perspective(0.2);
-        }
-        if bog {
-            sun *= 0.72;
-            self.env.set_fog_density(0.016);
-            self.env.set_fog_aerial_perspective(0.2);
-        }
-        self.sun.set_param(Param::ENERGY, sun);
-        let k = &mut self.sky;
-        k.set_sky_top_color(mix(top, rgb(0.2, 0.24, 0.45), rgb(0.012, 0.022, 0.06)));
-        k.set_sky_horizon_color(mix(hor, rgb(0.98, 0.58, 0.36), rgb(0.07, 0.11, 0.19)));
-        k.set_ground_horizon_color(mix(hor, rgb(0.6, 0.4, 0.33), rgb(0.04, 0.06, 0.1)));
-        k.set_ground_bottom_color(rgb(0.2, 0.17, 0.15).lerp(rgb(0.02, 0.025, 0.04), d as f64));
-        self.env.set_fog_light_color(mix(fog, rgb(0.85, 0.55, 0.42), rgb(0.07, 0.11, 0.19)));
-        self.env.set_ambient_source(if d < 0.5 { AmbientSource::SKY } else { AmbientSource::COLOR });
-        self.env.set_ambient_light_color(rgb(0.36, 0.48, 0.72));
-        self.env.set_ambient_light_energy(amb);
     }
     /// Нічні вороги: стоять лише поночі й один раз за ніч.
     fn nights(&mut self, p: Vector3) {
@@ -837,19 +789,7 @@ impl World {
         let mut we = WorldEnvironment::new_alloc();
         let e = &mut self.env;
         we.set_environment(&*e);
-        let mut sky = Sky::new_gd();
-        let k = &mut self.sky;
-        k.set_sky_top_color(rgb(0.2, 0.33, 0.55));
-        k.set_sky_horizon_color(rgb(0.86, 0.66, 0.48));
-        k.set_ground_horizon_color(rgb(0.7, 0.55, 0.42));
-        k.set_ground_bottom_color(rgb(0.2, 0.17, 0.15));
-        k.set_sky_curve(0.11);
-        k.set_sun_angle_max(12.0);
-        k.set_sun_curve(0.08);
-        sky.set_material(&*k);
-        sky.set_radiance_size(sky::RadianceSize::SIZE_128);
-        e.set_background(BgMode::SKY);
-        e.set_sky(&sky);
+        self.sky.raise(e, &mut self.root);
         e.set_ambient_source(AmbientSource::SKY);
         e.set_ambient_light_energy(0.85);
         e.set_tonemapper(ToneMapper::ACES);
@@ -858,7 +798,6 @@ impl World {
         e.set_fog_enabled(true);
         e.set_fog_light_color(rgb(0.78, 0.63, 0.5));
         e.set_fog_density(0.0062);
-        e.set_fog_sky_affect(0.3);
         e.set_fog_aerial_perspective(0.35);
         e.set_fog_sun_scatter(0.25);
         e.set_glow_enabled(true);
@@ -893,9 +832,7 @@ impl World {
         v.set_anisotropic_filtering_level([viewport::AnisotropicFiltering::DISABLED, viewport::AnisotropicFiltering::ANISOTROPY_4X, viewport::AnisotropicFiltering::ANISOTROPY_16X][t]);
         v.set_msaa_3d([viewport::Msaa::DISABLED, viewport::Msaa::MSAA_2X, viewport::Msaa::MSAA_4X][q]);
         v.set_scaling_3d_scale(sharpness());
-        for n in self.grass.get_children().iter_shared() {
-            n.cast::<GeometryInstance3D>().set_visibility_range_end([30.0, 46.0, 70.0][q]);
-        }
+        self.flora_quality(q);
     }
 
     /// Тіні за налаштуванням: повні, прості (одна карта, лише поблизу) або самі плями під ногами.
@@ -931,6 +868,32 @@ impl World {
     pub fn mesh_of(&self, path: &str, h: f32, sway: f32, tint: Color, flat_n: f32) -> MeshPart {
         let (m, t) = art::parts_of(&format!("nature/{path}"))[0].clone();
         let mut m: Gd<Mesh> = m.duplicate_resource().cast();
+        // листяні крони й кущі збираємо наново з пухких купок
+        let leafy = |m: &Gd<Mesh>| (0..m.get_surface_count()).find_map(|i| m.surface_get_material(i).map(|q| q.get_name().to_string()).filter(|n| n == "Leaves_NormalTree" || n == "Leaves_TwistedTree").map(|n| (i, n)));
+        let crown = leafy(&m);
+        if let Some((i, nm)) = &crown {
+            let mut s = shader("crown");
+            let k = if path.starts_with("Bush_Common") && nm.contains("Twisted") {
+                [1.1, 0.86, 0.75]
+            } else if nm.contains("Twisted") {
+                [1.5, 0.62, 0.85]
+            } else {
+                [1.0, 1.0, 1.0]
+            };
+            s.set_shader_parameter("tex", &res::<Texture2D>("res://assets/nature/Crown.png").to_variant());
+            s.set_shader_parameter("height", &(if path.starts_with("Bush") { 1.3 } else { h }).to_variant());
+            s.set_shader_parameter("sway", &sway.to_variant());
+            s.set_shader_parameter("tint", &rgb(tint.r * k[0], tint.g * k[1], tint.b * k[2]).to_variant());
+            let n = if path.starts_with("Bush") { 54 } else if path.starts_with("Tw") { 400 } else { 250 };
+            let mut a: Gd<ArrayMesh> = m.clone().cast();
+            crate::flora::crown(&m, *i, n, path.ends_with("Flowers"), &s, &mut a);
+            a.surface_remove(*i);
+            // цвіт уже на купках
+            if path.ends_with("Flowers") {
+                a.surface_remove(0);
+            }
+            m = a.upcast();
+        }
         for i in 0..m.get_surface_count() {
             let Some(mt) = m.surface_get_material(i).and_then(|x| x.try_cast::<BaseMaterial3D>().ok()) else { continue };
             let nm = mt.get_name().to_string();
@@ -957,6 +920,9 @@ impl World {
     }
     /// Розсипає копії моделі клітинками, щоб невидиме не малювалося.
     pub fn scatter(&mut self, mesh: &MeshPart, xf: &[Transform3D], cell: f32, vis: f32, shadow: bool, grass: bool) -> Vec<Gd<MultiMeshInstance3D>> {
+        if grass {
+            self.bloom(&mesh.0, xf);
+        }
         let mut cells: indexmap::IndexMap<(i32, i32), Vec<Transform3D>> = indexmap::IndexMap::new();
         for x in xf {
             cells.entry(((x.origin.x / cell).floor() as i32, (x.origin.z / cell).floor() as i32)).or_default().push(*x);
@@ -1082,6 +1048,7 @@ impl World {
         m.set_position(v3(x, gy, z));
         m.set_rotation_degrees(v3(0.0, ry, 0.0));
         self.add(&m);
+        self.hearthside(&mut m, &l, roofless);
         self.wall_box(v3(x, gy + top * 0.5, z), v3(w as f32 + 0.3, top, d as f32 + 0.3), ry, true);
     }
     /// Дрібні речі: модель, x, z, поворот, розмір, висота над землею.
@@ -1153,6 +1120,7 @@ impl World {
             self.add(&b);
         }
         self.far_lamp(rgb(1.0, 0.5, 0.18), 1.6 * s, 6.0 * s + 2.0, p + v3(0.0, 0.9, 0.0), 45.0);
+        self.sparks(p, s);
         if !smoke {
             let mut c = CylinderMesh::new_gd();
             c.set_top_radius(0.07);
@@ -1375,7 +1343,7 @@ impl World {
         self.light();
         self.trees();
         ld.step(0.5, "Сію траву").await;
-        self.meadow();
+        self.quality();
         ld.step(0.65, "Будую Вільшанку").await;
         self.village();
         self.bridge();
@@ -1488,22 +1456,6 @@ impl World {
             self.scatter(&m, &l, 32.0, 65.0, false, false);
         }
     }
-    fn meadow(&mut self) {
-        for (k, n, a, b) in [("Grass_Common_Short", 96000, 0.2, 0.4), ("Grass_Wispy_Tall", 14000, 0.28, 0.5), ("Flower_3_Group", 420, 0.35, 0.5), ("Flower_4_Group", 320, 0.3, 0.42), ("Clover_1", 900, 0.3, 0.5)] {
-            let mut l = vec![];
-            for _ in 0..n {
-                let (x, z) = (self.rr(-100.0, 100.0), self.rr(-100.0, 100.0));
-                if self.t.road(x, z) < 2.4 || self.t.river(x, z) < 9.0 || self.t.ash(x, z) > 0.15 || dist2(x, z, -30.0, 22.0) < 17.0 || self.t.normal(x, z).y < 0.84 {
-                    continue;
-                }
-                let s = self.rr(a, b);
-                l.push(self.plant(x, z, s, 0.0, 0.0));
-            }
-            let m = self.mesh_of(k, 1.4, 0.14, if k.starts_with("Grass") { rgb(1.08, 1.05, 0.8) } else { rgb(0.9, 0.95, 0.6) }, 1.0);
-            self.scatter(&m, &l, 16.0, 46.0, false, true);
-        }
-        self.quality();
-    }
     fn village(&mut self) {
         for (x, z, ry, w, d, f, b) in [(-42.0, 12.0, 40.0, 6, 8, 2, true), (-28.0, 6.0, -5.0, 6, 6, 1, false), (-46.0, 30.0, 95.0, 6, 8, 1, true), (-34.0, 42.0, 165.0, 6, 6, 2, true), (-15.0, 38.0, 215.0, 4, 6, 1, false), (-10.0, 21.0, 270.0, 6, 8, 2, true)] {
             self.house(x, z, ry, w, d, f, b, Color::WHITE, false);
@@ -1615,7 +1567,7 @@ impl World {
     }
 }
 
-fn sun_height() -> f32 {
+pub fn sun_height() -> f32 {
     ((g().clock - 0.25) * TAU).sin()
 }
 fn night_no() -> i32 {

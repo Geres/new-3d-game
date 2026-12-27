@@ -91,7 +91,7 @@ pub async fn first(id: &'static str) {
 fn show(id: Id) {
     let t = tip(&id);
     gm().tips.push(id);
-    let mut n = panel(&style(rgba(0.07, 0.06, 0.05, 0.9), GOLD, 1, 8, 14.0));
+    let mut n = panel(&card_box(GOLD, 14.0));
     // підказка висить довго, тож дочитану можна сховати натиском
     n.signals().gui_input().connect(|e| {
         if e.try_cast::<InputEventMouseButton>().is_ok_and(|m| m.is_pressed()) {
@@ -211,6 +211,8 @@ fn roam() {
             ("sets", sets > 1),
             ("store", s.keep.contains_key("store")),
             ("mates2", !s.mates.is_empty()),
+            ("sky", w.sky.now > 0.35),
+            ("cine", wins > 4),
             ("hard", wins > 6),
         ]
     };

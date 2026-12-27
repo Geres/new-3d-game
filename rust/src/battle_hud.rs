@@ -65,7 +65,7 @@ impl Hud {
         dock(&top, LayoutPreset::TOP_WIDE, 5);
 
         let edge = rgba(0.52, 0.38, 0.2, 0.8);
-        let mut hp = panel(&style(rgba(0.06, 0.05, 0.05, 0.75), edge, 1, 8, 8.0));
+        let mut hp = panel(&card_box(edge, 8.0));
         pass(&hp);
         root.add_child(&hp);
         let mut hh = hb(10);
@@ -184,13 +184,15 @@ impl Battle {
                 s.abil().map(|a| (a.id, a, s.cd, self.abil_ready(c))).into_iter().collect()
             };
             let many = lone.len() > 1;
+            // багато вмінь: менші картинки без підписів, назва у спливній підказці й у вікні дій
+            let w = (378.0 / lone.len().max(1) as f32 - 4.0).min(88.0);
             for (k, (id, a, wait, ready)) in lone.into_iter().enumerate() {
                 let idle = a.kind == Kind::Passive;
                 let text = if c == self.hs { g::act_text(&id) } else { a.text.clone() };
                 let tip = format!("{}\n{text}{}", a.name, if a.cd > 0 && !idle { format!("\nВідновлення: {} р.", a.cd) } else { "\nДіє завжди".into() });
                 let d = Tile { key: if k == 0 && !idle { "b_abil" } else { "" }, name: &a.name, tip: &tip, edge: GOLD, on: ready || idle, wait };
                 let hero = c == self.hs;
-                let t = tile(&if hero { act_pic(&id, 58.0, GOLD) } else { icon(&a.icon, 46.0, if idle { DIM } else { GOLD }) }, d, move || {
+                let t = tile(&if hero { act_pic(&id, 58.0, GOLD) } else { abil_pic(a, 58.0, if idle { DIM } else { GOLD }) }, d, move || {
                     if idle || !battle::free_turn() {
                     } else if hero {
                         battle::pick_act(id);
@@ -198,6 +200,9 @@ impl Battle {
                         battle::do_abil();
                     }
                 });
+                if w < 80.0 {
+                    crate::ui::tight(&t, w);
+                }
                 acts.add_child(&t);
                 if k == 0 {
                     self.hud.keys.push(("b_abil", t));
@@ -223,7 +228,7 @@ impl Battle {
             base.add_child(&t);
             self.hud.keys.push((k, t));
         };
-        put("b_book", tile(&icon("book_open", 40.0, rgb(0.6, 0.78, 1.0)), book, battle::do_book));
+        put("b_book", tile(&painted("bt_book", "book_open", 58.0, rgb(0.6, 0.78, 1.0)), book, battle::do_book));
         let l = crate::pet::acts();
         if let Some(id) = g::g().pet.filter(|_| !l.is_empty()) {
             let wait = l.iter().map(|a| self.cds.get(a).copied().unwrap_or(0)).min().unwrap_or(0);
@@ -232,8 +237,8 @@ impl Battle {
             put("b_pet", tile(&pic(&crate::pet::unit_id(&id), 46.0), Tile { key: "b_pet", name: &d.name, tip: &tip, edge: rgb(0.5, 0.85, 0.5), on: free && wait == 0, wait }, battle::do_pet));
         }
         let waited = mine.is_some_and(|c| self.stacks[c].waited);
-        put("b_wait", tile(&icon("hourglass", 38.0, TEXT), Tile { key: "b_wait", name: "Чекати", tip: "Чекати\nЗагін походить наприкінці раунду.", edge: COPPER, on: free && !waited, wait: 0 }, battle::do_wait));
-        put("b_def", tile(&icon("shield", 38.0, TEXT), Tile { key: "b_def", name: "Захист", tip: "Захист\nЗагін закінчує хід і до наступного дістає менше шкоди.", edge: COPPER, on: free, wait: 0 }, battle::do_guard));
+        put("b_wait", tile(&painted("bt_wait", "hourglass", 58.0, TEXT), Tile { key: "b_wait", name: "Чекати", tip: "Чекати\nЗагін походить наприкінці раунду.", edge: COPPER, on: free && !waited, wait: 0 }, battle::do_wait));
+        put("b_def", tile(&painted("bt_guard", "shield", 58.0, TEXT), Tile { key: "b_def", name: "Захист", tip: "Захист\nЗагін закінчує хід і до наступного дістає менше шкоди.", edge: COPPER, on: free, wait: 0 }, battle::do_guard));
     }
     pub fn hover(&mut self) {
         let act = self.player_turn && !self.busy;

@@ -91,11 +91,9 @@ impl Field {
             let col = db().m.branches[d.b].col;
             let r = g::rank_of(t);
             let open = g::can_learn(t);
-            let (bg, edge, w) = if r > 0 { (col.darkened(0.72), col, 2) } else if open { (rgba(0.17, 0.13, 0.1, 0.97), GOLD, 2) } else { (rgba(0.1, 0.085, 0.085, 0.97), rgb(0.3, 0.26, 0.22), 1) };
-            b.add_theme_stylebox_override("normal", &style(bg, edge, w, 7, 4.0));
-            let hot = style(bg.lightened(0.1), Color::WHITE, 3, 7, 4.0);
-            for k in ["hover", "focus", "pressed"] {
-                b.add_theme_stylebox_override(k, &hot);
+            let (edge, wash) = if r > 0 { (col, col.darkened(0.7).with_alpha(0.85)) } else if open { (GOLD, NONE) } else { (rgb(0.3, 0.26, 0.22), rgba(0.07, 0.06, 0.06, 0.75)) };
+            for (k, up) in [("normal", 0.0), ("hover", 0.08), ("pressed", 0.16)] {
+                b.add_theme_stylebox_override(k, &board(edge, wash.lightened(up), 4.0));
             }
             i.set_modulate(if r > 0 { Color::WHITE } else if open { rgb(0.72, 0.7, 0.68) } else { rgb(0.5, 0.5, 0.54) });
             nm.set_modulate(if r > 0 || open { Color::WHITE } else { rgba(1.0, 1.0, 1.0, 0.5) });

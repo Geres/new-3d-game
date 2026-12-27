@@ -33,6 +33,7 @@ thread_local!(static A: RefCell<Cache> = RefCell::new(Cache::default()));
 /// Прибирає кеші, щоб рушій закрився чисто.
 pub fn drop_cache() {
     A.with(|a| *a.borrow_mut() = Cache::default());
+    crate::moves::drop_all();
 }
 
 pub fn scene(p: &str) -> Gd<PackedScene> {
@@ -159,6 +160,7 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
     ap.set_name("AP");
     root.add_child(&ap);
     ap.add_animation_library("", &lib());
+    ap.add_animation_library("own", &crate::moves::shelf(d));
     if let Some(h) = &d.right {
         hold(&mut sk, "hand_r", h);
     }
@@ -180,9 +182,19 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
     root.set_scale(Vector3::ONE * d.size());
     if let Some(k) = crate::grip::kind(d) {
         root.set_meta("grip", &k.to_variant());
-        GRIP.with(|g| g.borrow_mut().insert(root.instance_id(), Look { body: d.body, right: d.right.clone(), left: d.left.clone(), ..Look::default() }));
     }
+    GRIP.with(|g| {
+        let mut g = g.borrow_mut();
+        if g.len() > 600 {
+            g.retain(|i, _| Gd::<Node3D>::try_from_instance_id(*i).is_ok());
+        }
+        g.insert(root.instance_id(), Look { body: d.body, right: d.right.clone(), left: d.left.clone(), ..Look::default() });
+    });
     root
+}
+/// Чим озброєна ця людина; `None` — це не людина.
+pub fn armed(n: &Gd<Node3D>) -> Option<Look> {
+    GRIP.with(|g| g.borrow().get(&n.instance_id()).cloned())
 }
 thread_local!(static GRIP: RefCell<HashMap<InstanceId, Look>> = RefCell::default());
 
@@ -485,10 +497,14 @@ pub fn hold(sk: &mut Gd<Skeleton3D>, bone: &str, h: &Held) {
     let mut b = BoneAttachment3D::new_alloc();
     sk.add_child(&b);
     b.set_bone_name(bone);
+    // сталі назви: рухи постаті ведуть і тятиву, стрілу чи пращу
+    b.set_name(&format!("Hold{}", &bone[4..]));
     let mut o = weapon(&h.model);
+    o.set_name("W");
     b.add_child(&o);
     o.set_position(h.pos);
     o.set_rotation_degrees(h.rot);
+    o.rotate_object_local(Vector3::UP, crate::moves::edge(&h.model));
     o.set_scale(Vector3::ONE * h.scale);
 }
 
@@ -726,17 +742,27 @@ pub fn play(n: &Gd<Node3D>, nm: &str, blend: f32, speed: f32) {
         && let Some(r) = n.find_child_ex("Rider").owned(false).done()
     {
         let r: Gd<Node3D> = r.cast();
-        play(&r, if nm == "Attack" { "RideHit" } else { "RideArms" }, 0.1, 1.0);
+        play(&r, if nm == "Attack" { "RideHit" } else if nm.starts_with("Hurt") || nm == "Cheer" { nm } else { "RideArms" }, 0.1, speed.max(1.0));
     }
     crate::trim::drape(n, Some(if nm.contains("Sprint") { 1.0 } else if nm.contains("Jog") { 0.7 } else if nm.contains("Walk") { 0.25 } else if nm == "RideFast" { 0.8 } else { 0.0 }), Some(if nm.starts_with("Ride") { 1.0 } else { 0.0 }));
     let Some(mut ap) = player_of(n) else { return };
     let mut name = nm.to_owned();
-    if n.has_meta("grip")
-        && let Some(d) = GRIP.with(|g| g.borrow().get(&n.instance_id()).cloned())
+    if let Some(d) = armed(n)
         && let Some(sk) = crate::grip::bones(n)
-        && let Some(x) = crate::grip::name(&n.get_meta("grip").to_string(), &sk, &d, nm)
     {
-        name = x;
+        // удари, відсахи й смерті починаються з тієї стійки, в якій людина стоїть
+        if ["Idle", "Guard", "RideArms"].iter().any(|k| nm.contains(k)) {
+            n.clone().set_meta("rest", &nm.to_variant());
+        }
+        let meta = |m: &str, no: &str| if n.has_meta(m) { n.get_meta(m).to_string() } else { no.to_owned() };
+        let (rest, k) = (meta("rest", "Idle"), meta("grip", ""));
+        if let Some(x) = crate::moves::name(&k, &sk, &d, nm, &rest) {
+            name = x;
+        } else if !k.is_empty()
+            && let Some(x) = crate::grip::name(&k, &sk, &d, nm)
+        {
+            name = x;
+        }
     }
     if !ap.has_animation(&name) {
         // «~Death» шукає будь-яку схожу назву: у кожного набору моделей вона своя
@@ -914,31 +940,9 @@ pub fn noise_tex(size: i32, freq: f32, octaves: i32, ramp: Option<[Color; 2]>) -
 // ---------- речі, побудовані кодом ----------
 fn bow() -> Gd<Node3D> {
     let mut n = node3();
-    let mut st = SurfaceTool::new_gd();
-    st.begin(PrimitiveType::TRIANGLES);
-    let pts: Vec<Vector3> = (0..13)
-        .map(|i| {
-            let t = lerp(-1.0, 1.0, i as f32 / 12.0);
-            // руків'я лука точно в долоні, тятива позаду
-            v3(0.0, t * 0.66, -0.2 * t * t + 0.05 * t.abs().powi(6))
-        })
-        .collect();
-    for i in 0..12 {
-        for k in 0..6 {
-            let (a0, a1) = (TAU * k as f32 / 6.0, TAU * (k + 1) as f32 / 6.0);
-            let r0 = 0.02 * (1.15 - (i as f32 - 6.0).abs() / 8.0);
-            let r1 = 0.02 * (1.15 - (i as f32 - 5.0).abs() / 8.0);
-            let q = [pts[i] + v3(a0.cos(), 0.0, a0.sin()) * r0, pts[i] + v3(a1.cos(), 0.0, a1.sin()) * r0, pts[i + 1] + v3(a1.cos(), 0.0, a1.sin()) * r1, pts[i + 1] + v3(a0.cos(), 0.0, a0.sin()) * r1];
-            for j in [0, 2, 1, 0, 3, 2] {
-                st.add_vertex(q[j]);
-            }
-        }
-    }
-    st.generate_normals();
-    st.set_material(&paint(rgb(0.42, 0.25, 0.12)));
-    n.add_child(&mi(&st.commit().unwrap()));
-    cyl(&mut n, 0.004, 0.004, 1.31, 0.0, &paint(rgb(0.9, 0.88, 0.8))).set_position(v3(0.0, 0.0, -0.15));
+    n.add_child(&crate::moves::bow_mesh());
     cyl(&mut n, 0.026, 0.026, 0.13, 0.0, &paint(rgb(0.2, 0.11, 0.07)));
+    n.add_child(&crate::moves::arrow(0.78, false));
     n
 }
 /// Посох: вузлувате дерево, що тримає кристал.
@@ -971,7 +975,7 @@ fn staff() -> Gd<Node3D> {
     cyl(&mut n, 0.028, 0.02, 0.07, -1.06, &mat(rgb(0.4, 0.38, 0.36), 0.45, 0.8, 0.0));
     n
 }
-fn steel() -> Gd<StandardMaterial3D> {
+pub fn steel() -> Gd<StandardMaterial3D> {
     mat(rgb(0.66, 0.68, 0.72), 0.36, 0.55, 0.0)
 }
 /// Спис: древко, обмотка, листоподібне вістря з ребром.
@@ -1061,17 +1065,9 @@ fn crossbow() -> Gd<Node3D> {
     n.add_child(&bx(v3(0.05, 0.2, 0.1), v3(0.0, -0.3, 0.03), &wood));
     n.add_child(&bx(v3(0.03, 0.05, 0.12), v3(0.0, 0.0, -0.01), &wood));
     n.add_child(&bx(v3(0.052, 0.12, 0.012), v3(0.0, 0.1, 0.078), &steel()));
-    // плечі дугою назад
-    let arc = |t: f32| v3(0.36 * t, 0.52 - 0.15 * t * t, 0.055);
-    for i in 0..12 {
-        let (a, b) = (arc(i as f32 / 6.0 - 1.0), arc((i + 1) as f32 / 6.0 - 1.0));
-        n.add_child(&rod(a, b, 0.016 - 0.006 * ((i as f32 - 5.5) / 6.0).abs(), &steel()));
-    }
-    let nock = v3(0.0, 0.2, 0.085);
-    let cord = paint(rgb(0.88, 0.85, 0.76));
-    n.add_child(&rod(arc(-1.0), nock, 0.004, &cord));
-    n.add_child(&rod(nock, arc(1.0), 0.004, &cord));
-    n.add_child(&rod(nock, v3(0.0, 0.62, 0.085), 0.007, &paint(rgb(0.5, 0.36, 0.2))));
+    // плечі дугою назад, тятива й болт рухаються разом із пострілом
+    n.add_child(&crate::moves::prod_mesh());
+    n.add_child(&crate::moves::arrow(0.44, true));
     // стремено
     for (a, b) in [(v3(-0.05, 0.6, 0.05), v3(-0.05, 0.68, 0.05)), (v3(0.05, 0.6, 0.05), v3(0.05, 0.68, 0.05)), (v3(-0.05, 0.68, 0.05), v3(0.05, 0.68, 0.05))] {
         n.add_child(&rod(a, b, 0.007, &steel()));
@@ -1131,7 +1127,9 @@ fn sling() -> Gd<Node3D> {
     let mut p = mi_at(&ball(0.048, &paint(rgb(0.33, 0.2, 0.11))), v3(0.0, 0.42, 0.0));
     p.set_scale(v3(1.0, 0.7, 0.55));
     n.add_child(&p);
-    n.add_child(&mi_at(&ball(0.03, &mat(rgb(0.45, 0.44, 0.42), 0.9, 0.0, 0.0)), v3(0.0, 0.42, 0.018)));
+    let mut p = mi_at(&ball(0.03, &mat(rgb(0.45, 0.44, 0.42), 0.9, 0.0, 0.0)), v3(0.0, 0.42, 0.018));
+    p.set_name("Arrow");
+    n.add_child(&p);
     n
 }
 pub fn hay() -> Gd<Node3D> {

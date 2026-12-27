@@ -1,6 +1,7 @@
 //! Далекі терени: краєвиди, оселі, святилища, цікаві місця й довантаження всього довкола героїні.
 use crate::art::{self, Part, merged, part};
 use crate::db::{Id, Look, Poi, db};
+use crate::flora::Dice;
 use crate::g::{self, g, toast};
 use crate::terrain::{CHUNKS, EDGE, Land, Terrain, on, y};
 use crate::util::*;
@@ -11,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 /// Далі від середини землі рослини садить цей модуль, а ближче — модуль самої землі.
 const INNER: f32 = 122.0;
-const CELL: f32 = 32.0;
+const CELL: f32 = crate::flora::CELL;
 const NEAR: f32 = 165.0;
 
 #[derive(Default)]
@@ -22,30 +23,14 @@ pub struct Stream {
     bodies: HashMap<(i32, i32), Gd<StaticBody3D>>,
     grass: HashMap<(i32, i32), Vec<Gd<Node3D>>>,
     kinds: Vec<Sprout>,
+    pub turf: Option<crate::flora::Turf>,
 }
-/// Трава: модель, скільки на клітинку, розмір, де росте.
+/// Підлісок: модель, скільки на клітинку, розмір, де росте.
 struct Sprout {
     mesh: crate::world::MeshPart,
     n: usize,
     size: (f32, f32),
     zones: &'static [&'static str],
-    wet: bool,
-}
-/// Власний лічильник випадку: однаковий для тієї самої клітинки.
-struct Dice(u64);
-impl Dice {
-    fn next(&mut self) -> f32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 40) as f32 / 16777216.0
-    }
-    fn range(&mut self, a: f32, b: f32) -> f32 {
-        a + (b - a) * self.next()
-    }
-    fn pick<T: Copy>(&mut self, l: &[T]) -> T {
-        l[(self.next() * l.len() as f32) as usize % l.len()]
-    }
 }
 fn cell(x: f32, z: f32) -> (i32, i32) {
     ((x / CELL).floor() as i32, (z / CELL).floor() as i32)
@@ -227,58 +212,37 @@ impl World {
         }
         self.sprouts();
     }
-    /// Види трави й квітів, що довантажуються.
+    /// Папороть, гриби й кущики, що довантажуються; траву сіє `flora.rs`.
     fn sprouts(&mut self) {
-        type S = (&'static str, usize, (f32, f32), [f32; 3], &'static [&'static str], bool);
+        type S = (&'static str, usize, (f32, f32), [f32; 3], &'static [&'static str]);
         let l: &[S] = match self.land {
             Land::Home => &[
-                ("Grass_Common_Short", 1445, (0.22, 0.42), [1.08, 1.05, 0.8], &["base", "meadow", "birch", "lake", "flowers"], false),
-                ("Grass_Common_Short", 1190, (0.20, 0.39), [1.45, 0.92, 0.5], &["autumn"], false),
-                ("Grass_Wispy_Tall", 442, (0.30, 0.55), [1.2, 1.12, 0.7], &["meadow", "stones", "lake"], false),
-                ("Fern_1", 60, (0.5, 0.95), [0.8, 0.95, 0.6], &["pine", "birch"], false),
-                ("Grass_Common_Short", 442, (0.19, 0.34), [1.0, 1.1, 0.6], &["pine", "stones"], false),
-                ("Flower_3_Group", 90, (0.35, 0.6), [0.9, 0.95, 0.6], &["flowers"], false),
-                ("Flower_4_Group", 80, (0.3, 0.55), [0.9, 0.95, 0.6], &["flowers", "meadow"], false),
-                ("Bush_Common", 9, (0.5, 0.9), [0.6, 0.7, 0.45], &["autumn"], false),
-                ("Mushroom_Common", 14, (0.5, 1.1), [1.0, 1.0, 1.0], &["pine", "autumn"], false),
-                ("Grass_Wispy_Short", 204, (0.21, 0.34), [0.5, 0.45, 0.4], &["burnt"], false),
+                ("Fern_1", 60, (0.5, 0.95), [0.8, 0.95, 0.6], &["pine", "birch"]),
+                ("Bush_Common", 9, (0.5, 0.9), [0.6, 0.7, 0.45], &["autumn"]),
+                ("Mushroom_Common", 14, (0.5, 1.1), [1.0, 1.0, 1.0], &["pine", "autumn"]),
             ],
-            Land::City => &[
-                ("Grass_Wispy_Short", 714, (0.21, 0.42), [0.55, 0.7, 0.75], &["base", "meadow", "stones", "pine", "dead", "quarter"], false),
-                ("Grass_Common_Short", 714, (0.21, 0.38), [0.55, 0.75, 0.7], &["orchard", "meadow"], false),
-                ("Flower_4_Group", 34, (0.3, 0.5), [0.6, 0.7, 0.9], &["orchard", "meadow"], false),
-            ],
+            Land::City => &[],
             Land::Snow => &[
-                ("Grass_Wispy_Short", 102, (0.26, 0.42), [0.85, 0.85, 0.8], &["base", "taiga", "stones", "dead"], false),
-                ("Grass_Common_Short", 884, (0.21, 0.38), [0.95, 1.2, 0.6], &["spring"], false),
-                ("Fern_1", 40, (0.5, 0.9), [0.7, 1.0, 0.6], &["spring"], false),
-                ("Flower_3_Group", 30, (0.3, 0.5), [0.8, 0.95, 0.7], &["spring"], false),
+                ("Fern_1", 40, (0.5, 0.9), [0.7, 1.0, 0.6], &["spring"]),
             ],
             Land::Sand => &[
-                ("Grass_Common_Short", 1054, (0.22, 0.42), [1.0, 1.25, 0.5], &["oasis"], false),
-                ("Fern_1", 50, (0.5, 1.0), [0.75, 1.0, 0.5], &["oasis"], false),
-                ("Flower_3_Group", 60, (0.35, 0.6), [1.0, 0.8, 0.6], &["oasis"], false),
-                ("Plant_7", 30, (0.6, 1.1), [0.8, 1.0, 0.5], &["oasis"], false),
-                ("Grass_Wispy_Short", 102, (0.26, 0.47), [1.6, 1.25, 0.6], &["base", "dunes", "stones", "burnt"], false),
+                ("Fern_1", 50, (0.5, 1.0), [0.75, 1.0, 0.5], &["oasis"]),
+                ("Plant_7", 30, (0.6, 1.1), [0.8, 1.0, 0.5], &["oasis"]),
             ],
             _ => &[
-                ("Grass_Wispy_Tall", 646, (0.38, 0.81), [0.8, 0.95, 0.5], &["base", "reeds", "lake", "moss", "dead"], true),
-                ("Grass_Wispy_Tall", 714, (0.51, 1.02), [1.1, 1.0, 0.5], &["reeds"], false),
-                ("Grass_Common_Short", 714, (0.24, 0.42), [0.75, 0.9, 0.45], &["base", "moss", "flowers", "lake", "shroom"], false),
-                ("Fern_1", 60, (0.6, 1.1), [0.6, 0.85, 0.5], &["moss", "base", "shroom"], false),
-                ("Mushroom_Common", 46, (0.6, 1.8), [0.8, 1.0, 1.1], &["shroom"], false),
-                ("Mushroom_Laetiporus", 10, (0.8, 1.6), [1.0, 1.0, 1.0], &["shroom", "moss"], false),
-                ("Flower_4_Group", 90, (0.35, 0.6), [0.8, 0.95, 0.8], &["flowers"], false),
-                ("Plant_7", 26, (0.6, 1.1), [0.6, 0.8, 0.5], &["base", "flowers"], false),
+                ("Fern_1", 60, (0.6, 1.1), [0.6, 0.85, 0.5], &["moss", "base", "shroom"]),
+                ("Mushroom_Common", 46, (0.6, 1.8), [0.8, 1.0, 1.1], &["shroom"]),
+                ("Mushroom_Laetiporus", 10, (0.8, 1.6), [1.0, 1.0, 1.0], &["shroom", "moss"]),
+                ("Plant_7", 26, (0.6, 1.1), [0.6, 0.8, 0.5], &["base", "flowers"]),
             ],
         };
         for q in l {
             let m = self.mesh_of(q.0, 1.5, 0.13, rgb(q.3[0], q.3[1], q.3[2]), 1.0);
-            self.stream.kinds.push(Sprout { mesh: m, n: q.1, size: q.2, zones: q.4, wet: q.5 });
+            self.stream.kinds.push(Sprout { mesh: m, n: q.1, size: q.2, zones: q.4 });
         }
     }
     fn sow(&mut self, c: (i32, i32)) -> Vec<Gd<Node3D>> {
-        let mut out = vec![];
+        let mut out = self.sow_turf(c);
         let kinds = std::mem::take(&mut self.stream.kinds);
         for (k, s) in kinds.iter().enumerate() {
             let mut d = Dice(((c.0 + 4096) as u64) << 32 | ((c.1 + 4096) as u64) << 8 | (k as u64 + 1));
@@ -294,7 +258,6 @@ impl World {
                 }
                 let h = y(x, z);
                 let ok = match self.land {
-                    Land::Bog if s.wet => (-0.35..0.9).contains(&h),
                     Land::Bog => h > 0.3,
                     Land::Home | Land::Snow | Land::Sand => self.t.river(x, z) > 8.5,
                     _ => true,
@@ -379,6 +342,11 @@ impl World {
         let far: Vec<_> = self.stream.bodies.keys().copied().filter(|k| (k.0 - c.0).abs().max((k.1 - c.1).abs()) > 2).collect();
         for k in far {
             kill(self.stream.bodies.remove(&k));
+        }
+        self.brush(p);
+        if self.stream.turf.is_none() {
+            self.stream.turf = Some(self.turf());
+            self.flora_quality(g::cfg().quality.clamp(0, 2) as usize);
         }
         // трава: одна клітинка за кадр
         let mut budget = if all { usize::MAX } else { 1 };
