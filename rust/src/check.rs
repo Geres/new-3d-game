@@ -3696,7 +3696,8 @@ async fn looks() {
     if on("choose") { window(async { screens::choose().await; }, "l_choose").await; }
     if on("first") { window(async { screens::first_army().await; }, "l_first").await; }
     if on("battle") {
-        for k in db().m.skills.iter().filter(|q| q.1.abil.is_some()).map(|q| *q.0) {
+        // найбільше, що буває в грі: своя дія, дві навички, клас і супутник
+        for k in ["h_knife", "h_charge", "kwh2"].map(Id::new) {
             gm().skills.insert(k, 1);
         }
         game::show_hud(false);

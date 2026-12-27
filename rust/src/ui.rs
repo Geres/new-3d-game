@@ -677,14 +677,16 @@ pub fn niche(edge: Color) -> Gd<StyleBoxTexture> {
 }
 pub const COPPER: Color = Color::from_rgba(0.6, 0.41, 0.22, 0.9);
 
-/// Стискає кнопку рамки до ширини `w` і ховає підпис.
+/// Стискає кнопку рамки до ширини `w`; у зовсім вузької ховає підпис.
 pub fn tight(t: &Gd<Control>, w: f32) {
     min_size(t, w, 0.0);
     if let Some(mut l) = t.get_child(1).and_then(|n| n.try_cast::<Control>().ok()) {
-        l.set_visible(false);
+        l.set_visible(w > 66.0);
+        l.add_theme_font_size_override("font_size", 13);
+        min_size(&l, w, 0.0);
     }
     if let Some(c) = t.get_child(0).and_then(|n| n.get_child(0)).and_then(|n| n.try_cast::<Control>().ok()) {
-        min_size(&c, (w - 8.0).min(66.0), (w - 8.0).min(52.0));
+        min_size(&c, (w - 14.0).min(66.0), (w - 14.0).min(52.0));
     }
 }
 /// Велика кнопка рамки: картинка, клавіша в кутку, підпис під нею.
