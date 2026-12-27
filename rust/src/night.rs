@@ -192,7 +192,7 @@ impl World {
                     st.set_material(&self.night.iron);
                     let mut b = mi(&st.commit().unwrap());
                     no_shadow(&mut b);
-                    b.set_visibility_range_end(60.0);
+                    b.set_visibility_range_end(38.0);
                     house.add_child(&b);
                     let c = self.hue();
                     m.dot(HALO, 0.85, c, p - v3(0.0, 0.17, 0.0));
