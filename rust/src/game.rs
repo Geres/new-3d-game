@@ -254,6 +254,7 @@ fn frame(dt: f32) {
     }
     if world::ready() && player::ready() {
         crate::teach::tick(dt);
+        crate::critters::breathe(dt);
     }
     views::tick(dt);
     if battle::on_field() {

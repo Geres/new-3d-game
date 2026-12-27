@@ -297,11 +297,27 @@ pub async fn run() {
                 go_land(Id::new(&land).s()).await;
             }
             gm().clock = t;
+<<<<<<< HEAD
             // «…_w7» вмикає погоду силою 7 з 9, «…_up» підводить погляд до неба
             crate::sky::force(n.split("_w").nth(1).and_then(|q| q[..1].parse::<f32>().ok()).map(|q| q / 9.0));
             pm().pitch = if n.contains("_up") { 0.16 } else { -0.22 };
             crate::sky::frame(0.0);
             rt::frames(10).await;
+=======
+            {
+                // мандрівка стоїть, тож годину, ліхтарі й живність підганяємо самі
+                let mut w = wm();
+                if w.def.cycle {
+                    w.daylight();
+                }
+                for _ in 0..40 {
+                    w.tick(0.05, on(x, z));
+                }
+            }
+            gm().clock = t;
+            let d = w().dark();
+            pm().lamp(d);
+>>>>>>> w/life
             at(x, z, yaw, &n).await;
         }
     }

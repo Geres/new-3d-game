@@ -30,6 +30,21 @@ pub struct Soul {
     tools: Vec<(&'static str, Gd<Node3D>)>,
     pace: f32,
     awake: bool,
+    /// Шлях від першого місця до найближчих дверей і де саме людина на ньому.
+    door: Vec<Vector3>,
+    inn: Inn,
+    /// Нічний сторож: удень спить, уночі ходить.
+    owl: bool,
+    /// Коли лягає спати, 0 полудень, 0.5 північ.
+    bed: f32,
+}
+/// Удень люди надворі, на ніч розходяться по хатах.
+#[derive(Clone, Copy, PartialEq)]
+enum Inn {
+    Out,
+    Home(usize),
+    In,
+    Back(usize),
 }
 /// Той, з ким розмовляють: лишається на місці, але жестикулює, переступає й дивиться на героя.
 pub struct Host {
@@ -246,7 +261,14 @@ impl World {
         }
         self.add(&n);
         let left = self.rr(2.0, l[0].secs);
-        let mut s = Soul { node: n, jobs: l, ways, at: 0, left, leg: None, tools, pace, awake: true };
+        // пошук дверей не має зсувати решту світу, тож лічильник випадку повертаємо
+        let (dice, first) = (self.rng.get_state(), l[0].p);
+        let mut near: Vec<Vector3> = self.night.doors.iter().copied().filter(|d| d.distance_to(first) < 45.0).collect();
+        near.sort_by(|a, b| a.distance_to(first).total_cmp(&b.distance_to(first)));
+        let door = near.into_iter().take(3).find_map(|d| self.way(first, d)).unwrap_or_default();
+        self.rng.set_state(dice);
+        let bed = 0.285 + (self.souls.len() as f32 * 0.618).fract() * 0.075;
+        let mut s = Soul { node: n, jobs: l, ways, at: 0, left, leg: None, tools, pace, awake: true, door, inn: Inn::Out, owl: false, bed };
         s.node.set_position(s.jobs[0].p);
         s.settle(0.0);
         art::shuffle(&s.node, self.rr(0.0, 1.0));
@@ -254,6 +276,9 @@ impl World {
     }
     /// Люди без імен довкола `c`: ходять, балакають, прибирають, носять.
     pub fn crowd(&mut self, c: Vector3, r: f32, n: i32, tone: Color) {
+        if self.land != crate::terrain::Land::Home || c.x.abs().max(c.z.abs()) > 100.0 {
+            self.plaza(c, r, if r > 10.0 { 4 } else { 2 });
+        }
         let heads = [("Female_Peasant", "Hair_Long"), ("Male_Peasant", "Hair_SlickBack Hair_Moustache"), ("Female_Peasant", "Hair_Bob"), ("Male_Peasant", "Hair_Buzzed Hair_Beard"), ("Male_Peasant", "Hair_Balding"), ("Female_Peasant", "Hair_Long")];
         let hues = [rgb(0.42, 0.24, 0.11), rgb(0.16, 0.1, 0.07), rgb(0.62, 0.45, 0.22), rgb(0.6, 0.6, 0.58), rgb(0.3, 0.14, 0.07)];
         let cloth = [rgb(0.8, 0.62, 0.5), rgb(0.62, 0.72, 0.85), rgb(0.7, 0.8, 0.56), rgb(0.85, 0.78, 0.6), rgb(0.72, 0.56, 0.7)];
@@ -269,7 +294,7 @@ impl World {
                 if !free {
                     continue;
                 }
-                let (anim, tool, secs) = [("Sweep", "broom", 14.0), ("Idle_Talking", "", 9.0), ("Fixing_Kneeling", "", 12.0), ("Idle_FoldArms", "", 7.0), ("Farm_PlantSeed", "", 8.0), ("Idle", "sack", 5.0), ("Farm_Harvest", "", 11.0)][((k + self.rng.randi_range(0, 6)) % 7) as usize];
+                let (anim, tool, secs) = [("Sweep", "broom", 14.0), ("Idle_Talking", "", 9.0), ("Fixing_Kneeling", "", 12.0), ("Idle_FoldArms", "", 7.0), ("Farm_PlantSeed", "", 8.0), ("PickUp_Table", "sack", 4.0), ("Farm_Harvest", "", 11.0)][((k + self.rng.randi_range(0, 6)) % 7) as usize];
                 jobs.push(Job { p, yaw: self.rr(0.0, TAU), anim, tool, secs });
             }
             let (b, h) = heads[(k + self.rng.randi_range(0, 5)) as usize % heads.len()];
@@ -282,6 +307,8 @@ impl World {
     /// Вільшанка: коваль, лісоруб із пилярем, носій, замітальниця й ті, хто ходить у гості.
     pub fn villagers(&mut self) {
         let j = |x: f32, z: f32, yaw: f32, anim: &'static str, tool: &'static str, secs: f32| Job { p: on(x, z), yaw: rad(yaw), anim, tool, secs };
+        // ліхтарі ставимо першими, щоб мешканці обходили стовпи
+        self.posts(&[(-31.6, 21.6, 120.0), (-20.6, 20.0, 230.0), (-24.6, 30.6, 200.0), (-40.6, 21.4, 60.0), (-19.6, 11.6, 200.0), (-37.0, 29.0, 100.0)]);
         // ковадло стоїть на (-37.2, 10.6), верстак поруч
         self.soul(&Look { tint: Some(rgb(0.5, 0.42, 0.36)), ..folk("Male_Peasant", "Hair_Buzzed Hair_Beard", rgb(0.17, 0.1, 0.06)) }, vec![j(-37.2, 11.5, 180.0, "Forge", "hammer", 22.0), j(-35.2, 9.2, 130.0, "Fixing_Kneeling", "", 7.0), j(-34.6, 12.6, 60.0, "Idle_FoldArms", "", 5.0)], 1.0);
         let (x, z) = (-55.5, 40.5);
@@ -292,6 +319,19 @@ impl World {
         self.soul(&Look { tint: Some(rgb(0.72, 0.58, 0.68)), ..folk("Female_Peasant", "Hair_Long", rgb(0.2, 0.12, 0.08)) }, vec![j(-33.0, 23.5, 20.0, "Sweep", "broom", 16.0), j(-36.0, 21.0, 300.0, "Sweep", "broom", 14.0), j(-31.0, 27.5, 200.0, "Idle_Talking", "", 8.0)], 1.0);
         self.soul(&Look { tint: Some(rgb(0.6, 0.72, 0.85)), ..folk("Female_Peasant", "Hair_Bob", rgb(0.5, 0.3, 0.14)) }, vec![j(-24.5, 28.5, 210.0, "Idle_Talking", "", 10.0), j(-22.0, 20.0, 90.0, "Idle_FoldArms", "", 6.0), j(-27.5, 34.0, 10.0, "Farm_Watering", "", 9.0)], 1.0);
         self.crowd(on(-28.0, 24.0), 17.0, 3, Color::WHITE);
+        // городник між грядками, мандрівець на шляху до Косарівки та нічний сторож зі смолоскипом
+        self.soul(&Look { tint: Some(rgb(0.78, 0.7, 0.5)), ..folk("Female_Peasant", "Hair_Long", rgb(0.42, 0.24, 0.11)) }, vec![j(-49.0, 27.0, 250.0, "Farm_Watering", "", 10.0), j(-51.0, 23.0, 200.0, "Farm_PlantSeed", "", 9.0), j(-54.0, 27.5, 90.0, "Farm_Harvest", "", 12.0)], 1.0);
+        self.soul(&Look { tint: Some(rgb(0.62, 0.55, 0.45)), ..folk("Male_Peasant", "Hair_Balding", rgb(0.4, 0.36, 0.3)) }, vec![j(-47.0, 18.6, 100.0, "PickUp_Table", "sack", 4.0), j(-74.0, 23.4, 280.0, "Idle_FoldArms", "", 5.0), j(-98.0, 29.4, 280.0, "Idle", "sack", 6.0)], 1.05);
+        let n = self.souls.len();
+        self.soul(&Look { hide: crate::world::wardrobe("Horns"), right: held("Torch_Metal", 1.2), ..folk("Male_Knight_Cloth", "Hair_Buzzed Hair_Beard", rgb(0.3, 0.2, 0.12)) }, vec![j(-23.0, 24.5, 60.0, "Idle_Torch", "", 9.0), j(-30.0, 17.5, 200.0, "Idle_Torch", "", 8.0), j(-39.0, 21.5, 280.0, "Idle_Torch", "", 9.0), j(-33.0, 27.0, 30.0, "Idle_Torch", "", 7.0)], 0.9);
+        if let Some(s) = self.souls.get_mut(n) {
+            s.owl = true;
+            s.bed = 0.27;
+            let mut l = lamp(rgb(1.0, 0.6, 0.28), 1.7, 8.0, v3(-0.35, 1.9, 0.5));
+            l.set_enable_distance_fade(true);
+            l.set_distance_fade_begin(34.0);
+            s.node.add_child(&l);
+        }
     }
     /// Дровітня: стовбур на пень, колода на козлах і купа дров.
     fn woodyard(&mut self, x: f32, z: f32) {
@@ -337,8 +377,18 @@ impl World {
             let b = self.rng.randf();
             move |k: usize| ((a * 7.0 + b * 3.0 + k as f32 * 0.618) % 1.0, (b * 9.0 + a + k as f32 * 0.317) % 1.0)
         };
+        // після відпочинку чи мандрів година стрибає, і всі одразу там, де мають бути
+        let h = crate::night::hour();
+        let jump = (h - self.hour + 0.5).rem_euclid(1.0) - 0.5;
+        let jump = jump.abs() > 0.01;
+        self.hour = h;
+        let cycle = self.def.cycle;
         for (k, s) in self.souls.iter_mut().enumerate() {
-            s.step(dt, p, dice(k));
+            let late = cycle && (h > s.bed && h < 0.72 + s.bed * 0.1) != s.owl;
+            if s.rest(late, jump, dt, p) {
+                continue;
+            }
+            s.step(dt, p, dice(k), late);
         }
         for (k, h) in self.hosts.iter_mut().enumerate() {
             h.step(dt, p, dice(k + 40));
@@ -377,7 +427,104 @@ impl Soul {
             self.node.set_rotation(r);
         }
     }
-    fn step(&mut self, dt: f32, p: Vector3, dice: (f32, f32)) {
+    /// Нічліг: дорога додому, сон за дверима й дорога назад. Правда, якщо цього кадру більше робити нічого.
+    fn rest(&mut self, late: bool, jump: bool, dt: f32, p: Vector3) -> bool {
+        let at = self.node.get_position();
+        let far = dist2(at.x, at.z, p.x, p.z);
+        if late && self.inn != Inn::In && (jump || far > 60.0 || (self.door.is_empty() && far > 30.0)) {
+            self.hide();
+            return true;
+        }
+        match self.inn {
+            Inn::Out => {
+                if !late || self.at != 0 || self.leg.is_some() || self.door.is_empty() {
+                    return false;
+                }
+                self.inn = Inn::Home(0);
+                self.stroll();
+                true
+            }
+            Inn::In => {
+                if late {
+                    return true;
+                }
+                let door = self.door.last().copied().filter(|d| !jump && dist2(d.x, d.z, p.x, p.z) < 60.0);
+                self.node.set_visible(true);
+                self.at = 0;
+                self.leg = None;
+                if let Some(d) = door {
+                    self.node.set_position(d);
+                    self.inn = Inn::Back(self.door.len() - 1);
+                    self.stroll();
+                } else {
+                    self.node.set_position(self.jobs[0].p);
+                    self.inn = Inn::Out;
+                    self.settle(0.0);
+                }
+                true
+            }
+            Inn::Home(k) => {
+                wake(&self.node, &mut self.awake, far < 55.0, 0.0);
+                if self.walk(dt, p, self.door[k]) {
+                    if k + 1 < self.door.len() {
+                        self.inn = Inn::Home(k + 1);
+                    } else {
+                        self.hide();
+                    }
+                }
+                true
+            }
+            Inn::Back(k) => {
+                wake(&self.node, &mut self.awake, far < 55.0, 0.0);
+                let to = if k == 0 { self.jobs[0].p } else { self.door[k - 1] };
+                if self.walk(dt, p, to) {
+                    if k > 0 {
+                        self.inn = Inn::Back(k - 1);
+                    } else {
+                        self.inn = Inn::Out;
+                        self.settle(0.35);
+                    }
+                }
+                true
+            }
+        }
+    }
+    fn hide(&mut self) {
+        self.inn = Inn::In;
+        self.node.set_visible(false);
+        wake(&self.node, &mut self.awake, false, 0.0);
+    }
+    fn stroll(&mut self) {
+        for (_, t) in &self.tools {
+            t.clone().set_visible(false);
+        }
+        art::play(&self.node, "Walk", 0.35, self.pace);
+    }
+    /// Крок до `to`; правда, коли дійшли.
+    fn walk(&mut self, dt: f32, p: Vector3, to: Vector3) -> bool {
+        let at = self.node.get_position();
+        let d = v3(to.x - at.x, 0.0, to.z - at.z);
+        let l = d.length();
+        let block = v3(p.x - at.x, 0.0, p.z - at.z);
+        let idle = art::player_of(&self.node).is_some_and(|a| a.get_current_animation() == "Idle");
+        if block.length() < 1.3 && block.dot(d) > 0.0 {
+            if !idle {
+                art::play(&self.node, "Idle", 0.25, 1.0);
+            }
+            return false;
+        } else if idle {
+            art::play(&self.node, "Walk", 0.25, self.pace);
+        }
+        turn_yaw(&mut self.node, d.x.atan2(d.z), (dt * 6.0).min(1.0));
+        let s = 1.35 * self.pace * dt;
+        if l <= s {
+            return true;
+        }
+        let q = at + d / l * s;
+        self.node.set_position(on(q.x, q.z));
+        false
+    }
+    fn step(&mut self, dt: f32, p: Vector3, dice: (f32, f32), late: bool) {
         let at = self.node.get_position();
         let far = dist2(at.x, at.z, p.x, p.z);
         if !wake(&self.node, &mut self.awake, far < 55.0, far) {
@@ -385,7 +532,12 @@ impl Soul {
         }
         let Some(leg) = self.leg else {
             let j = &self.jobs[self.at];
-            turn_yaw(&mut self.node, j.yaw, (dt * 5.0).min(1.0));
+            // хто не зайнятий ділом, той обертається до героя
+            let look = if far < 4.5 && j.tool.is_empty() && j.anim.starts_with("Idle") { (p.x - at.x).atan2(p.z - at.z) } else { j.yaw };
+            turn_yaw(&mut self.node, look, (dt * 5.0).min(1.0));
+            if late {
+                self.left = self.left.min(1.5);
+            }
             self.left -= dt;
             if self.left <= 0.0 && self.jobs.len() > 1 {
                 self.leg = Some(0);
