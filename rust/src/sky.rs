@@ -50,7 +50,7 @@ pub struct Tone {
 impl Tone {
     /// Вечірній туман Сутіні: неба майже не видно, лише місяць крізь імлу.
     pub fn dusk() -> Tone {
-        Tone { top: rgb(0.02, 0.036, 0.085), hor: rgb(0.09, 0.16, 0.24), haze: rgb(0.12, 0.2, 0.28), ground: rgb(0.03, 0.05, 0.08), sun: rgb(0.4, 0.5, 0.7), lit: rgb(0.16, 0.24, 0.34), shade: rgb(0.045, 0.075, 0.12), cover: 0.62, veil: 0.3, glow: 0.0, murk: 3.2, warm: 0.0, night: 0.6 }
+        Tone { top: rgb(0.02, 0.036, 0.085), hor: rgb(0.09, 0.16, 0.24), haze: rgb(0.12, 0.2, 0.28), ground: rgb(0.03, 0.05, 0.08), sun: rgb(0.4, 0.5, 0.7), lit: rgb(0.16, 0.24, 0.34), shade: rgb(0.045, 0.075, 0.12), cover: 0.62, veil: 0.3, glow: 0.0, murk: 2.6, warm: 0.0, night: 0.6 }
     }
     /// Перший світанок звільненої Сутіні.
     pub fn free() -> Tone {
@@ -82,16 +82,16 @@ impl Tone {
         }
     }
     fn dark(l: Land) -> Tone {
-        let base = Tone { top: rgb(0.022, 0.036, 0.085), hor: rgb(0.075, 0.12, 0.205), haze: rgb(0.07, 0.11, 0.19), ground: rgb(0.02, 0.025, 0.04), sun: rgb(0.3, 0.35, 0.5), lit: rgb(0.17, 0.22, 0.33), shade: rgb(0.05, 0.075, 0.13), glow: 0.0, murk: 8.0, night: 1.0, warm: 0.0, veil: 0.3, ..Tone::day(l) };
+        let base = Tone { top: rgb(0.05, 0.08, 0.17), hor: rgb(0.12, 0.18, 0.29), haze: rgb(0.085, 0.13, 0.215), ground: rgb(0.02, 0.025, 0.04), sun: rgb(0.3, 0.35, 0.5), lit: rgb(0.25, 0.31, 0.44), shade: rgb(0.085, 0.12, 0.2), glow: 0.0, murk: 8.0, night: 1.0, warm: 0.0, veil: 0.3, ..Tone::day(l) };
         match l {
-            Land::Bog => Tone { top: rgb(0.025, 0.045, 0.065), hor: rgb(0.075, 0.135, 0.15), haze: rgb(0.07, 0.12, 0.13), murk: 4.5, night: 0.7, ..base },
+            Land::Bog => Tone { top: rgb(0.045, 0.08, 0.11), hor: rgb(0.1, 0.17, 0.185), haze: rgb(0.08, 0.135, 0.145), murk: 4.5, night: 0.7, ..base },
             Land::Sand => Tone { hor: rgb(0.12, 0.13, 0.2), haze: rgb(0.105, 0.115, 0.17), ..base },
             _ => base,
         }
     }
     /// Те саме небо в найгіршу погоду; `d` — наскільки темно.
     fn storm(&self, l: Land, d: f32) -> Tone {
-        let k = |c: Color| c.lerp(times(c, 0.2).with_alpha(1.0), d as f64);
+        let k = |c: Color| c.lerp(times(c, 0.32).with_alpha(1.0), d as f64);
         match l {
             Land::Sand => Tone { top: k(rgb(0.52, 0.38, 0.24)), hor: k(rgb(0.68, 0.48, 0.29)), haze: k(rgb(0.66, 0.46, 0.28)), sun: k(rgb(1.0, 0.7, 0.4)), lit: k(rgb(0.74, 0.55, 0.36)), shade: k(rgb(0.46, 0.33, 0.21)), cover: 0.6, murk: 1.6, glow: 0.55, warm: self.warm * 0.3, night: self.night * 0.2, ..self.clone() },
             Land::Snow => Tone { top: k(rgb(0.5, 0.57, 0.66)), hor: k(rgb(0.66, 0.72, 0.79)), haze: k(rgb(0.7, 0.76, 0.83)), lit: k(rgb(0.78, 0.83, 0.89)), shade: k(rgb(0.52, 0.59, 0.68)), cover: 0.92, murk: 2.2, glow: 0.2, warm: self.warm * 0.3, night: self.night * 0.15, ..self.clone() },
@@ -232,7 +232,7 @@ impl Sky {
             Land::City => None,
             Land::Snow => Some(Swarm::new(root, "fall", [450, 900, 1500], v3(24.0, 13.0, 24.0))),
             Land::Sand => Some(Swarm::new(root, "fall", [300, 600, 1000], v3(26.0, 9.0, 26.0))),
-            _ => Some(Swarm::new(root, "fall", [450, 850, 1400], v3(22.0, 13.0, 22.0))),
+            _ => Some(Swarm::new(root, "fall", [700, 1300, 2000], v3(17.0, 11.0, 17.0))),
         };
         if let Some(f) = &mut fall {
             match self.land {
@@ -241,7 +241,7 @@ impl Sky {
                     f.set("size", v2(0.045, 0.045));
                 }
                 Land::Sand => f.set("size", v2(0.016, 0.3)),
-                _ => f.set("size", v2(0.011, 0.6)),
+                _ => f.set("size", v2(0.014, 0.62)),
             }
         }
         self.fall = fall;
@@ -277,7 +277,7 @@ impl Sky {
     }
     /// Погода, якою вона здається: у бою спокійніша, щоб поле читалося.
     fn feel(&self) -> f32 {
-        if self.field { self.now.min(0.4) } else { self.now }
+        if self.field { self.now.min(0.35) } else { self.now }
     }
 }
 
@@ -349,8 +349,9 @@ impl World {
         let grey = rgb(0.86, 0.9, 0.96).lerp(rgb(0.55, 0.7, 1.0), d as f64);
         let tint = if l == Land::Sand { rgb(1.0, 0.74, 0.48) } else { grey };
         self.sun.set_color(mix(rgb(1.0, 0.95, 0.88), rgb(1.0, 0.62, 0.36), rgb(0.55, 0.7, 1.0)).lerp(tint, (w * 0.7) as f64));
-        self.sun.set_param(Param::ENERGY, sun * (1.0 - dim * w));
-        self.sky.fog = fog * (1.0 + thick * w);
+        self.sun.set_param(Param::ENERGY, sun * (1.0 - dim * w * (1.0 - 0.6 * d)));
+        // у бою камера далеко: туман рідшає, щоб поле читалося
+        self.sky.fog = if self.sky.field { fog * 0.6 } else { fog * (1.0 + thick * w) };
         self.sky.amb = amb;
         let v = &mut self.env;
         v.set_fog_density(self.sky.fog);
@@ -441,7 +442,7 @@ impl Sky {
                     (v3(h, -1.3 - 2.2 * w, h * 0.35), 0.28 + 0.72 * w, light(rgba(0.95, 0.97, 1.0, 0.85), rgba(0.55, 0.63, 0.8, 0.75)), 0.35)
                 }
                 Land::Sand => (v3(4.0 + 11.0 * w * gust, -0.25, 1.6 + 4.0 * w * gust), 0.16 + 0.84 * w, light(rgba(0.93, 0.74, 0.5, 0.3 + 0.2 * w), rgba(0.3, 0.27, 0.27, 0.3)), 0.25),
-                _ => (v3(1.6 + 2.4 * w * gust, -16.0, 0.8), ss(0.12, 0.95, w), light(rgba(0.8, 0.86, 0.93, 0.3), rgba(0.36, 0.44, 0.58, 0.32)), 0.0),
+                _ => (v3(1.6 + 2.4 * w * gust, -16.0, 0.8), ss(0.12, 0.95, w), light(rgba(0.84, 0.89, 0.95, 0.4), rgba(0.42, 0.5, 0.64, 0.38)), 0.0),
             };
             f.show(share * on);
             if f.shown > 0 {
@@ -460,7 +461,9 @@ impl Sky {
                 Land::Bog => (v3(0.5, 0.0, 0.25), 0.3 + 0.1 * w),
                 _ => (v3(0.45, 0.0, -0.2), 0.34),
             };
-            m.show(if a > 0.01 { on } else { 0.0 });
+            // у бою хуртовина й пил стелилися б просто на загонах
+            let hush = self.field && matches!(self.land, Land::Snow | Land::Sand);
+            m.show(if a > 0.01 && !hush { on } else { 0.0 });
             if m.shown > 0 {
                 m.blow(go * dt);
                 let c = self.haze.lerp(light(rgb(0.9, 0.93, 0.95), rgb(0.3, 0.38, 0.48)), 0.22);

@@ -58,6 +58,7 @@ impl World {
         s.set_color(rgb(0.55, 0.72, 1.0));
         s.set_param(Param::ENERGY, 0.75);
         s.set_rotation_degrees(v3(-38.0, 40.0, 0.0));
+        k.sun = v4(-38.0, 40.0, 0.0);
         k.moon = v4(-24.0, 40.0, 0.7);
         k.fog = 0.017;
     }

@@ -25,11 +25,11 @@ float h31(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fra
 vec3 h33(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 vec3 stars(vec3 d){
 	vec3 q = d * 74.0; vec3 c = floor(q); float r = h31(c);
-	if (r < 0.945) return vec3(0.0);
+	if (r < 0.9) return vec3(0.0);
 	vec3 o = h33(c + 7.0);
 	float e = length(q - c - 0.25 - o * 0.5);
-	float big = smoothstep(0.945, 1.0, r); big *= big;
-	float s = smoothstep(0.09 + 0.1 * big, 0.0, e) * (0.25 + 2.2 * big);
+	float big = smoothstep(0.9, 1.0, r); big *= big * big;
+	float s = smoothstep(0.09 + 0.1 * big, 0.0, e) * (0.3 + 2.4 * big);
 	return s * mix(vec3(0.72, 0.83, 1.0), vec3(1.0, 0.86, 0.68), step(0.7, o.x));
 }
 // щільність нижнього шару: великі купи, порізані клубами
@@ -46,7 +46,7 @@ void sky(){
 	float side = dot(normalize(d.xz + 0.0001), normalize(sky_sun.xz + 0.0001)) * 0.5 + 0.5;
 	vec3 low = mix(hor.rgb, mix(shade.rgb, hor.rgb, 0.35 + 0.65 * side * side), warm);
 	vec3 hz = mix(haze.rgb, mix(shade.rgb, haze.rgb, 0.45 + 0.55 * side), warm);
-	vec3 c = mix(low, top.rgb, 1.0 - exp(-y * mix(3.4, 4.6, warm)));
+	vec3 c = mix(low, top.rgb, 1.0 - exp(-y * mix(3.4, 3.8, warm)));
 	float fogged = exp(-y * murk);
 	if (AT_CUBEMAP_PASS) {
 		// для світла й відбиттів досить барв без дрібниць
@@ -57,7 +57,7 @@ void sky(){
 	} else {
 		vec3 sun = sun_col.rgb * sky_sun.w;
 		float m = max(mu, 0.0);
-		c += sun * glow * (pow(m, 5.0) * 0.10 + pow(m, 48.0) * 0.22);
+		c += sun * glow * (pow(m, 5.0) * mix(0.10, 0.34, warm) + pow(m, 48.0) * mix(0.22, 0.4, warm));
 		float open = 1.0;
 		if (night > 0.01) {
 			vec3 st = stars(d);
@@ -110,8 +110,8 @@ void sky(){
 		// сам диск: крізь хмари лише жевріє
 		float disc = smoothstep(0.99955, 0.99972, mu);
 		float halo = pow(m, 700.0) * 0.55;
-		c += sun * (disc * 5.0 + halo) * (0.03 + 0.97 * open * open) * (1.0 - fogged * 0.55) * smoothstep(-0.01, 0.015, d.y);
-		vec3 hs = hz + sun * glow * pow(m, 9.0) * 0.2 + vec3(0.2, 0.23, 0.32) * sky_run.w;
+		c += sun * (disc * 5.0 + halo) * mix(0.05, 1.0, open * open) * (1.0 - fogged * 0.55) * smoothstep(-0.01, 0.015, d.y);
+		vec3 hs = hz + sun * glow * pow(m, 9.0) * mix(0.2, 0.45, warm) + vec3(0.2, 0.23, 0.32) * sky_run.w;
 		COLOR = mix(c, hs, d.y > 0.0 ? fogged : 1.0);
 	}
 }
