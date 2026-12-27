@@ -34,7 +34,6 @@ pub struct Hud {
 /// Картка у вікні заклять або дій.
 struct Leaf {
     id: Id,
-    icon: Id,
     col: Color,
     name: String,
     sub: String,
@@ -51,19 +50,19 @@ impl Hud {
         let mut top = vb(4);
         pass(&top);
         root.add_child(&top);
-        let mut round = title("", 24, GOLD);
-        outline(&mut round, 6);
-        center(&mut round);
-        top.add_child(&round);
         let mut order = hb(6);
         order.set_alignment(AlignmentMode::CENTER);
         pass(&order);
         top.add_child(&order);
-        let mut mode = strong("", 24, Color::WHITE);
+        let mut round = title("", 21, GOLD);
+        outline(&mut round, 6);
+        center(&mut round);
+        top.add_child(&round);
+        let mut mode = strong("", 21, Color::WHITE);
         outline(&mut mode, 8);
         center(&mut mode);
         top.add_child(&mode);
-        dock(&top, LayoutPreset::TOP_WIDE, 8);
+        dock(&top, LayoutPreset::TOP_WIDE, 5);
 
         let edge = rgba(0.52, 0.38, 0.2, 0.8);
         let mut hp = panel(&style(rgba(0.06, 0.05, 0.05, 0.75), edge, 1, 8, 8.0));
@@ -191,7 +190,7 @@ impl Battle {
                 let tip = format!("{}\n{text}{}", a.name, if a.cd > 0 && !idle { format!("\nВідновлення: {} р.", a.cd) } else { "\nДіє завжди".into() });
                 let d = Tile { key: if k == 0 && !idle { "b_abil" } else { "" }, name: &a.name, tip: &tip, edge: GOLD, on: ready || idle, wait };
                 let hero = c == self.hs;
-                let t = tile(&icon(&a.icon, 46.0, if idle { DIM } else { GOLD }), d, move || {
+                let t = tile(&if hero { act_pic(&id, 58.0, GOLD) } else { icon(&a.icon, 46.0, if idle { DIM } else { GOLD }) }, d, move || {
                     if idle || !battle::free_turn() {
                     } else if hero {
                         battle::pick_act(id);
@@ -250,6 +249,9 @@ impl Battle {
             _ if act && self.tapped >= 0 && self.tapped == self.cursor && self.intent() != battle::Intent::None => ("Торкнись ще раз, щоб підтвердити".into(), rgb(0.7, 1.0, 0.75)),
             _ => (String::new(), GOLD),
         };
+        // рядок один: або номер раунду, або підказка
+        self.hud.round.set_visible(t.is_empty());
+        self.hud.mode.set_visible(!t.is_empty());
         self.hud.mode.set_text(&t);
         self.hud.mode.set_modulate(c);
         let s = self.target().or(self.cur).filter(|i| self.stacks[*i].n > 0);
@@ -409,7 +411,6 @@ impl Battle {
             .filter(|(id, _)| g::knows(id))
             .map(|(id, d)| Leaf {
                 id: *id,
-                icon: d.icon,
                 col: d.col,
                 name: format!("{} {}", d.name, "I".repeat(spell_level(id) as usize)),
                 sub: format!("{}, мана {}", d.school, spell_cost(id)),
@@ -433,7 +434,7 @@ impl Battle {
             .map(|id| {
                 let a = &db().m.acts[&id];
                 let n = battle::act_wait(self, &id);
-                Leaf { id, icon: a.icon, col: GOLD, name: a.name.clone(), sub: if n > 0 { format!("Буде готове через {n} р.") } else { "Готове".into() }, text: g::act_text(&id), on: n == 0 }
+                Leaf { id, col: GOLD, name: a.name.clone(), sub: if n > 0 { format!("Буде готове через {n} р.") } else { "Готове".into() }, text: g::act_text(&id), on: n == 0 }
             })
             .collect();
         self.sheet("Уміння героїні", "", "", l, |id| {
@@ -448,7 +449,7 @@ impl Battle {
             .map(|id| {
                 let a = &db().m.acts[&id];
                 let n = battle::act_wait(self, &id);
-                Leaf { id, icon: a.icon, col: rgb(0.6, 0.95, 0.6), name: a.name.clone(), sub: if n > 0 { format!("Буде готове через {n} р.") } else { "Готове".into() }, text: g::act_text(&id), on: n == 0 }
+                Leaf { id, col: rgb(0.6, 0.95, 0.6), name: a.name.clone(), sub: if n > 0 { format!("Буде готове через {n} р.") } else { "Готове".into() }, text: g::act_text(&id), on: n == 0 }
             })
             .collect();
         let name = g::g().pet.map_or(String::new(), |p| crate::pet::def(&p).name.clone());
@@ -499,12 +500,12 @@ impl Battle {
             bt.add_child(&c);
             dock(&c, LayoutPreset::FULL_RECT, 9);
             pass(&c);
-            c.add_child(&icon(&q.icon, 44.0, q.col));
+            c.add_child(&if db().m.spells.contains_key(&id) { spell_pic(&id, 54.0) } else { act_pic(&id, 54.0, q.col) });
             let mut t = vb(0);
             t.set_alignment(AlignmentMode::CENTER);
             pass(&t);
             c.add_child(&t);
-            t.add_child(&title(&q.name, 20, TEXT));
+            t.add_child(&title(&q.name, 18, TEXT));
             t.add_child(&label(&q.sub, 16, DIM));
             let (mut inf, on) = (info.clone(), q.on);
             now_on(&bt, "focus_entered", move || {

@@ -10,4 +10,8 @@ for d in ('heroes', 'chars', 'village', 'props', 'nature', 'ground', 'animals'):
         for k, v in (('compress/mode', '2'), ('mipmaps/generate', 'true'), ('compress/normal_map', '1' if normal else '0' if 'water' in nm else None), ('detect_3d/compress_to', '1')):
             if v is not None: t = re.sub(rf'^{k}=.*$', f'{k}={v}', t, flags=re.M)
         if t != s: open(f, 'w').write(t); n += 1
+# картинки вмінь лишаються без втрат, але зі зменшеними копіями
+for f in glob.glob(A + 'skills/*.import'):
+    s = open(f).read(); t = s.replace('mipmaps/generate=false', 'mipmaps/generate=true')
+    if t != s: open(f, 'w').write(t); n += 1
 print('виправлено', n)

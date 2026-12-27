@@ -9,7 +9,7 @@ use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 use std::rc::Rc;
 
-const CARD: Vector2 = Vector2::new(180.0, 92.0);
+const CARD: Vector2 = Vector2::new(232.0, 118.0);
 const STEP: Vector2 = Vector2::new(200.0, 134.0);
 
 /// Вміння гілки, доступні обраній героїні.
@@ -26,8 +26,12 @@ pub fn branch_name(b: usize) -> String {
     if n.is_empty() { db().m.acts[&g::hero().act].name.clone() } else { n.clone() }
 }
 fn spot(id: &str) -> Vector2 {
-    let p = db().m.skills[id].p;
-    v2(p[0] as f32 * STEP.x, p[1] as f32 * STEP.y) + v2(6.0, 14.0)
+    // стовпчики гілки стоять посередині поля
+    let d = &db().m.skills[id];
+    let n = of(d.b).iter().map(|q| db().m.skills[q].p[0]).max().unwrap_or(0) as f32 + 1.0;
+    let step = (STEP.x * 4.0 / n).min(CARD.x + 110.0);
+    let left = (STEP.x * 4.0 - (step * (n - 1.0) + CARD.x)) * 0.5;
+    v2(left + d.p[0] as f32 * step, d.p[1] as f32 * STEP.y + 5.0)
 }
 
 pub struct Field {
@@ -54,13 +58,13 @@ impl Field {
             b.add_child(&row);
             dock(&row, LayoutPreset::FULL_RECT, 9);
             pass(&row);
-            let i = icon(&d.icon, 46.0, Color::WHITE);
+            let i = skill_pic(&t, 92.0);
             row.add_child(&i);
             let mut v = vb(0);
             v.set_v_size_flags(SizeFlags::SHRINK_CENTER);
             pass(&v);
             row.add_child(&v);
-            let mut nm = wrap(&d.name, 106.0, 18, TEXT);
+            let mut nm = wrap(&g::call(&d.name), 114.0, 19, TEXT);
             nm.add_theme_font_override("font", &bold());
             nm.add_theme_constant_override("line_spacing", -5);
             let dots = pips(d.vals.len(), GOLD, move || g::rank_of(&t));
@@ -93,7 +97,7 @@ impl Field {
             for k in ["hover", "focus", "pressed"] {
                 b.add_theme_stylebox_override(k, &hot);
             }
-            i.set_modulate(if r > 0 { col.lightened(0.25) } else if open { rgb(0.9, 0.85, 0.75) } else { rgba(1.0, 1.0, 1.0, 0.28) });
+            i.set_modulate(if r > 0 { Color::WHITE } else if open { rgb(0.72, 0.7, 0.68) } else { rgb(0.5, 0.5, 0.54) });
             nm.set_modulate(if r > 0 || open { Color::WHITE } else { rgba(1.0, 1.0, 1.0, 0.5) });
             dots.queue_redraw();
         }

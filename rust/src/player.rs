@@ -76,9 +76,11 @@ impl Player {
         body.set_floor_snap_length(0.6);
         let mut vis = node3();
         body.add_child(&vis);
-        let hero = hero::make_hero();
+        let mut hero = hero::make_hero();
+        crate::art::spot(&mut hero, 0.5);
         vis.add_child(&hero);
         let mut horse = hero::make_horse();
+        crate::art::spot(&mut horse, 1.0);
         host.add_child(&horse);
         // ліхтарик на поясі: тепле світло навколо Ярини вночі й під землею
         let lamps: Vec<_> = [(rgb(1.0, 0.8, 0.55), 1.5, 8.0, v3(0.7, 2.1, 1.3)), (rgb(0.7, 0.8, 1.0), 0.9, 5.0, v3(-0.8, 2.3, -1.6))]
@@ -126,6 +128,7 @@ impl Player {
         let tr = self.hero.get_transform();
         self.hero.queue_free();
         self.hero = hero::make_hero();
+        crate::art::spot(&mut self.hero, 0.5);
         par.add_child(&self.hero);
         self.hero.set_transform(tr);
         if self.mounted {

@@ -87,6 +87,10 @@ pub fn setup() {
     k("b_speed", &[Key::X], Some(JoyButton::LEFT_STICK));
     ax("b_pet", &[Key::G], JoyAxis::TRIGGER_RIGHT, 1.0);
     k("b_info", &[Key::T], Some(JoyButton::BACK));
+    // задні кнопки, якщо Steam передає їх грі
+    for p in [JoyButton::PADDLE1, JoyButton::PADDLE2, JoyButton::PADDLE3, JoyButton::PADDLE4] {
+        k("b_info", &[], Some(p));
+    }
     k("map", &[Key::M], Some(JoyButton::BACK));
     k("talents", &[Key::K], Some(JoyButton::DPAD_UP));
     k("deeds", &[Key::J], Some(JoyButton::DPAD_LEFT));

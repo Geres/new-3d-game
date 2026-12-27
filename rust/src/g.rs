@@ -13,7 +13,7 @@ const CFG: &str = "user://settings.cfg";
 /// Загонів у строю. Героїня окремо: місця не займає.
 pub const SLOTS: usize = 5;
 /// Резерв: 40 загонів, у кожному до 10 воїнів незалежно від лідерства.
-pub const RES: usize = 40;
+pub const RES: usize = 100;
 
 /// Загін: вид, кількість, досвід, гілка гвардії (0 — ще не обрано). Старі збереження мають менше.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -69,7 +69,6 @@ pub struct State {
     pub reserve: Squads,
     pub stock: Map<i32>,
     pub spells: Map<i32>,
-    pub paths: Map<i32>,
     /// Обрана героїня та її вишкіл.
     pub hero: Id,
     pub class: Id,
@@ -91,6 +90,8 @@ pub struct State {
     pub kpoints: i32,
     /// Очки вже видано втричі, як заведено з 2.1.
     pub triple: bool,
+    /// Загони перелічено за чотирма рангами (з 2.9).
+    pub tiers: bool,
     /// Руни на речах.
     pub runes: Map<Vec<Id>>,
     pub stage: i32,
@@ -174,9 +175,8 @@ impl Default for State {
             mana_max: 14,
             army: squads(&[("reapers".into(), 8), ("slingers".into(), 5), ("militia".into(), 4)]),
             reserve: vec![],
-            stock: map(vec![("huskies", 10), ("bulls", 4), ("yetis", 2), ("lampers", 8), ("stags", 6), ("reapers", 30), ("slingers", 24), ("foxes", 20), ("healers", 12), ("militia", 24), ("wolves", 12), ("archers", 14), ("swords", 10), ("runists", 6), ("axemen", 16), ("scouts", 12), ("monks", 12), ("hammers", 8), ("halberds", 10), ("dawnguard", 4), ("crossbows", 8), ("berserks", 7), ("molfars", 6), ("wasps", 14), ("eagles", 8), ("drakes", 3), ("frogs", 9), ("shrooms", 5), ("treants", 2), ("lancers", 12), ("dancers", 9), ("dune_spiders", 8), ("firebirds", 5), ("oathguard", 4)]),
+            stock: Map::new(),
             spells: map(vec![("fire", 1), ("heal", 1), ("stone", 1)]),
-            paths: map(vec![("order", 0), ("power", 0), ("anarchy", 0), ("mastery", 0)]),
             hero: "yaryna".into(),
             class: "general".into(),
             skills: Map::new(),
@@ -189,6 +189,7 @@ impl Default for State {
             hpoints: 3,
             kpoints: 3,
             triple: true,
+            tiers: true,
             runes: Map::new(),
             stage: 0,
             won: vec![],
@@ -252,6 +253,10 @@ pub struct Cfg {
     pub music: f32,
     pub sfx: f32,
     pub quality: i32,
+    /// Тіні: 0 — без них, 1 — прості, 2 — повні.
+    pub shadows: i32,
+    /// Текстури: 0 — легкі, 1 — звичайні, 2 — чіткі.
+    pub tex: i32,
     pub full: bool,
     pub sens: f32,
     pub invert: bool,
@@ -265,7 +270,7 @@ pub struct Cfg {
 
 thread_local! {
     static S: &'static RefCell<State> = Box::leak(Box::new(RefCell::new(State::default())));
-    static C: &'static RefCell<Cfg> = Box::leak(Box::new(RefCell::new(Cfg { music: 0.6, sfx: 0.8, quality: 1, full: true, sens: 1.0, invert: false, bspeed: 1, fps: 0, tips: true })));
+    static C: &'static RefCell<Cfg> = Box::leak(Box::new(RefCell::new(Cfg { music: 0.6, sfx: 0.8, quality: 1, shadows: if crate::inp::deck() { 1 } else { 2 }, tex: if crate::inp::deck() { 1 } else { 2 }, full: true, sens: 1.0, invert: false, bspeed: 1, fps: 0, tips: true })));
     static REV: Cell<u64> = const { Cell::new(1) };
     static WEAR: Cell<u64> = const { Cell::new(1) };
     static TOASTS: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
@@ -316,12 +321,12 @@ pub fn load_cfg() {
     let f = |k: &str, d: f32| c.get_value_ex("main", k).default(&d.to_variant()).done().try_to_relaxed::<f32>().unwrap_or(d);
     let b = |k: &str, d: bool| c.get_value_ex("main", k).default(&d.to_variant()).done().try_to_relaxed::<bool>().unwrap_or(d);
     let o = cfg().clone();
-    *cfg_mut() = Cfg { music: f("music", o.music), sfx: f("sfx", o.sfx), quality: f("quality", o.quality as f32) as i32, full: b("full", o.full), sens: f("sens", o.sens), invert: b("invert", o.invert), bspeed: f("bspeed", o.bspeed as f32) as i32, fps: f("fps", o.fps as f32) as i32, tips: b("tips", o.tips) };
+    *cfg_mut() = Cfg { music: f("music", o.music), sfx: f("sfx", o.sfx), quality: f("quality", o.quality as f32) as i32, shadows: f("shadows", o.shadows as f32) as i32, tex: f("tex", o.tex as f32) as i32, full: b("full", o.full), sens: f("sens", o.sens), invert: b("invert", o.invert), bspeed: f("bspeed", o.bspeed as f32) as i32, fps: f("fps", o.fps as f32) as i32, tips: b("tips", o.tips) };
 }
 pub fn save_cfg() {
     let mut c = ConfigFile::new_gd();
     let o = cfg().clone();
-    for (k, v) in [("music", o.music.to_variant()), ("sfx", o.sfx.to_variant()), ("quality", o.quality.to_variant()), ("full", o.full.to_variant()), ("sens", o.sens.to_variant()), ("invert", o.invert.to_variant()), ("bspeed", o.bspeed.to_variant()), ("fps", o.fps.to_variant()), ("tips", o.tips.to_variant())] {
+    for (k, v) in [("music", o.music.to_variant()), ("sfx", o.sfx.to_variant()), ("quality", o.quality.to_variant()), ("shadows", o.shadows.to_variant()), ("tex", o.tex.to_variant()), ("full", o.full.to_variant()), ("sens", o.sens.to_variant()), ("invert", o.invert.to_variant()), ("bspeed", o.bspeed.to_variant()), ("fps", o.fps.to_variant()), ("tips", o.tips.to_variant())] {
         c.set_value("main", k, &v);
     }
     c.save(CFG);
@@ -347,7 +352,7 @@ pub fn start_with(hero: &str, class: &str, army: &[(Id, i32)]) {
     s.army.extend(h.extra.map(|q| Squad(q.0, q.1, 0, 0)));
     if let Some(a) = c.army {
         match s.army.iter_mut().find(|q| q.0 == a.0) {
-            Some(q) => q.1 = (q.1 + a.1).min(MAX_STACK),
+            Some(q) => q.1 += a.1,
             None => s.army.push(Squad(a.0, a.1, 0, 0)),
         }
     }
@@ -389,9 +394,10 @@ pub fn other_item(id: &str) -> Option<Id> {
 /// Скільки воїнів кожного загону чекає у вербувальників; нові загони з'являються й у старих збереженнях.
 fn fill_stock(s: &mut State) {
     let u = &db().u;
-    for l in [&u.recruits, &u.recruits_city, &u.recruits_snow, &u.recruits_camp, &u.recruits_bog, &u.recruits_sand] {
+    let keep = db().c.hire.iter().map(|q| &q.2);
+    for l in [&u.recruits, &u.recruits_city, &u.recruits_snow, &u.recruits_camp, &u.recruits_bog, &u.recruits_sand].into_iter().chain(keep) {
         for i in l {
-            s.stock.entry(*i).or_insert((360 / db::unit(i).lead).clamp(1, 24));
+            s.stock.entry(*i).or_insert([0, 36, 12, 4, 1][db::unit(i).tier.clamp(0, 4) as usize]);
         }
     }
 }
@@ -506,7 +512,7 @@ pub fn load_text(t: &str) -> bool {
     let known: Vec<String> = v.get("talents").and_then(|t| t.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
     let old16 = v.get("tally").is_none();
     let old18 = v.get("kpoints").is_none();
-    let old20 = v.get("triple").is_none();
+    let old29 = v.get("tiers").is_none();
     let (old10, old12) = (v.get("talents").is_none() && old14, v.get("snow").is_none());
     let s: State = match serde_json::from_value(v) {
         Ok(s) => s,
@@ -570,15 +576,6 @@ pub fn load_text(t: &str) -> bool {
     if old14 {
         migrate_1_4(&known);
     }
-    if old20 && !old14 {
-        // з 2.1 очок утричі більше: видаємо різницю за всі пройдені рівні
-        let mut s = gm();
-        let l = s.level - 1;
-        s.points += 4 + l * (ARMY_POINTS - 3);
-        s.hpoints += 2 + l * (HERO_POINTS - 2);
-        s.kpoints += s.level * (CLASS_POINTS - 1);
-        s.triple = true;
-    }
     if !db().m.heroes.contains_key(&*g().hero) || !db().m.classes.contains_key(&*g().class) {
         let mut s = gm();
         (s.hero, s.class) = ("yaryna".into(), "general".into());
@@ -587,9 +584,32 @@ pub fn load_text(t: &str) -> bool {
         *v = (*v).clamp(1, 3);
         db().m.spells.contains_key(k)
     });
-    if g().army.len() > SLOTS {
-        fit();
+    if old29 {
+        // дерево вмінь у 2.9 менше: усі очки повертаються, розподілити їх можна заново
+        {
+            let mut s = gm();
+            let (a, h, k) = points_at(s.level);
+            s.skills.clear();
+            (s.points, s.hpoints, s.kpoints) = (a, h + db().m.classes[&s.class].hpoints, k);
+        }
+        // сила загону лишається тією самою, змінюється лише число воїнів
+        let turn = |id: &Id, n: i32| {
+            let u = db::unit(id);
+            if u.was > 0.0 { ((n as f32 * u.was / db::might(u, 1)).round() as i32).max(1) } else { n }
+        };
+        let mut s = gm();
+        let s = &mut *s;
+        for a in s.army.iter_mut().chain(s.reserve.iter_mut()) {
+            a.1 = turn(&a.0, a.1);
+        }
+        for (k, n) in s.fallen.iter_mut() {
+            *n = turn(k, *n);
+        }
+        s.stock.clear();
+        fill_stock(s);
+        s.tiers = true;
     }
+    fit();
     sync();
     true
 }
@@ -613,9 +633,6 @@ fn migrate_1_4(known: &[String]) {
     }
     // показники самої Ярини тепер дає її картка героїні
     s.lead -= 8;
-    s.points = 6 + (s.level - 1) * ARMY_POINTS;
-    s.hpoints = 3 + (s.level - 1) * HERO_POINTS;
-    s.kpoints = s.level * CLASS_POINTS;
     s.triple = true;
     if let Some(l) = shops.get("bog") {
         let l = l.iter().copied().filter(|i| !s.items.contains(i)).collect();
@@ -655,12 +672,12 @@ pub fn set_count(set: &str) -> i32 {
     g().eq.values().filter(|i| db::item(i).set.is_some_and(|s| s == *set)).count() as i32
 }
 
-/// Що дає кожне рішення на шляху: шлях, показник, прибавка.
-pub const PATHS: [(&str, &str, i32); 4] = [("order", "lead", 4), ("power", "atk", 1), ("anarchy", "spoils", 8), ("mastery", "mana_max", 3)];
 /// Очки за рівень: військові та героїні.
-pub const ARMY_POINTS: i32 = 9;
-pub const HERO_POINTS: i32 = 6;
-pub const CLASS_POINTS: i32 = 3;
+/// Скільки очок дає сам рівень: (військо й магія, героїня, клас). На 30-му вистачає на все.
+pub fn points_at(level: i32) -> (i32, i32, i32) {
+    let l = level.max(1) - 1;
+    (6 + l + l / 2, 3 + l, 3 + l - l / 2)
+}
 /// Найвищий рівень речі; кузня застави піднімає його.
 pub fn item_max() -> i32 {
     5 + keep("smith")
@@ -788,11 +805,6 @@ pub fn stat(k: &str) -> i32 {
             v += n;
         }
     });
-    for (p, stat, n) in PATHS {
-        if stat == k {
-            v += s.paths.get(p).copied().unwrap_or(0) * n;
-        }
-    }
     for (id, st) in &db().i.sets {
         let n = set_count(id);
         for (need, b) in &st.bonus {
@@ -873,6 +885,18 @@ fn fit() {
     if !late.is_empty() {
         toast(format!("У строю тепер п'ять загонів. У резерв пішли: {}", late.join(", ").to_lowercase()));
     }
+    // другий загін того самого виду чекає в резерві
+    let mut k = 0;
+    while k < g().army.len() {
+        let a = g().army[k];
+        if g().army[..k].iter().any(|q| q.0 == a.0) {
+            gm().army.remove(k);
+            add(a.0, a.1, List::Reserve, a.2, a.3);
+            toast(format!("Один вид стає в стрій одним загоном: {} пішли в резерв", db::unit(&a.0).name.to_lowercase()));
+        } else {
+            k += 1;
+        }
+    }
     let len = g().army.len();
     for i in 0..len {
         let Squad(id, n, x, way) = g().army[i];
@@ -911,7 +935,14 @@ pub fn sk(id: &str) -> i32 {
     let worn: i32 = g().eq.values().filter_map(|i| db::item(i).eff.iter().find(|q| q.0.strip_prefix("sk.") == Some(id)).map(|q| *q.1)).sum();
     // зібрані регалії підсилюють ту, що на героїні
     let kin = if id == "m_flow" { regalia_kin() } else { 0 };
-    worn + kin + if r == 0 { 0 } else { db().m.skills[id].vals[r.min(db().m.skills[id].vals.len()) - 1] }
+    // одне вміння відповідає одразу за кілька прибавок
+    let twin = match id {
+        "d_learn" | "s_vet" => sk("d_school"),
+        "d_find" => sk("d_luck"),
+        "d_trade" => sk("d_luck") / 2,
+        _ => 0,
+    };
+    worn + kin + twin + if r == 0 { 0 } else { db().m.skills[id].vals[r.min(db().m.skills[id].vals.len()) - 1] }
 }
 /// Скільки ще регалій знайдено, крім вдягненої; 0, якщо жодної не вдягнено.
 pub fn regalia_kin() -> i32 {
@@ -934,8 +965,12 @@ pub fn points_in(b: usize) -> i32 {
 }
 /// Усі нерозподілені очки.
 pub fn free_points() -> i32 {
-    let s = g();
-    s.points + s.hpoints + s.kpoints
+    // коли все вивчено, зайві очки вже нікуди не кличуть
+    ["army", "hero", "class"].iter().map(|p| {
+        let l = || (0..db().m.branches.len()).filter(|b| db().m.branches[*b].pool == *p);
+        let left: i32 = l().flat_map(crate::tree::of).map(|i| (db().m.skills[&i].vals.len() - rank_of(&i).min(db().m.skills[&i].vals.len())) as i32).sum();
+        l().next().map_or(0, points_in).min(left)
+    }).sum()
 }
 pub fn can_learn(id: &str) -> bool {
     let d = &db().m.skills[id];
@@ -1113,7 +1148,7 @@ fn list_mut(l: List) -> RefMut<'static, Squads> {
     RefMut::map(gm(), |s| if l == List::Army { &mut s.army } else { &mut s.reserve })
 }
 
-/// Найбільше воїнів у загоні: лідерство діє на кожен загін окремо, але не більше 10.
+/// Найбільше воїнів у загоні: лідерство діє на кожен загін окремо.
 pub fn cap(id: &str) -> i32 {
     (stat("lead") / db::unit(id).lead).clamp(0, MAX_STACK)
 }
@@ -1121,7 +1156,7 @@ pub fn power() -> f32 {
     let t = db::power("hero", 1) + g().army.iter().map(|a| db::might(a.unit(), a.1)).sum::<f32>();
     t * (1.0 + 0.04 * (stat("atk") + stat("def")) as f32) + stat("magic") as f32 * 10.0
 }
-/// Найбільший загін у списку: у війську його обмежує лідерство, у резерві лише правило про 10.
+/// Найбільший загін у списку: у війську його обмежує лідерство, у резерві — ніщо.
 fn top(id: &str, l: List) -> i32 {
     if l == List::Reserve { MAX_STACK } else { cap(id) }
 }
@@ -1133,6 +1168,15 @@ pub fn room(id: &str, l: List) -> i32 {
 fn room_as(id: &str, l: List, way: i32) -> i32 {
     let c = top(id, l);
     let q = list(l);
+    if l == List::Army {
+        // один вид стає в стрій лише одним загоном: усе лідерство йде на нього
+        return match q.iter().find(|a| a.0 == *id) {
+            Some(a) if way == 0 || a.3 == way => (c - a.1).max(0),
+            Some(_) => 0,
+            None if q.len() < SLOTS => c,
+            None => 0,
+        };
+    }
     l.slots().saturating_sub(q.len()) as i32 * c + q.iter().filter(|a| a.0 == *id && (way == 0 || a.3 == way)).map(|a| (c - a.1).max(0)).sum::<i32>()
 }
 fn add(id: Id, mut n: i32, l: List, xp: i32, way: i32) {
@@ -1260,9 +1304,10 @@ pub fn add_xp(n: i32) {
         s.xp -= need;
         s.level += 1;
         s.lead += 12;
-        s.points += ARMY_POINTS;
-        s.hpoints += HERO_POINTS;
-        s.kpoints += CLASS_POINTS;
+        let (a, z) = (points_at(s.level - 1), points_at(s.level));
+        s.points += z.0 - a.0;
+        s.hpoints += z.1 - a.1;
+        s.kpoints += z.2 - a.2;
     }
     sync();
     changed();

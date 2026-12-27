@@ -509,7 +509,10 @@ pub fn hold_node(sk: &mut Gd<Skeleton3D>, bone: &str, n: &Gd<Node3D>) {
     b.add_child(n);
 }
 fn effects(root: &Gd<Node3D>, d: &Look) {
-    if d.ash {
+    if d.ash && d.file.is_some() {
+        // звірі без розгортки: темна вуглина з жаром у тріщинах замість шкіри
+        meshes(root).iter_mut().for_each(|m| crate::beast::barky(m, rgb(0.30, 0.25, 0.23), 0.0, 1.0));
+    } else if d.ash {
         meshes(root).iter_mut().for_each(ashen);
     }
     if d.fog {
@@ -818,6 +821,13 @@ pub fn parts_of(key: &str) -> Vec<(Gd<Mesh>, Transform3D)> {
     n.free();
     if key.contains("Rock") || key.contains("Pebble") {
         l.iter_mut().for_each(|(m, _)| boulder(m));
+    }
+    for (m, _) in &l {
+        for i in 0..m.get_surface_count() {
+            if let Some(mut b) = m.surface_get_material(i).and_then(|x| x.try_cast::<BaseMaterial3D>().ok()) {
+                b.set_texture_filter(base_material_3d::TextureFilter::LINEAR_WITH_MIPMAPS_ANISOTROPIC);
+            }
+        }
     }
     A.with(|a| a.borrow_mut().parts.insert(key.to_owned(), l.clone()));
     l
@@ -1184,33 +1194,133 @@ pub fn monolith() -> Gd<Node3D> {
 /// Намет у смужку: шатро з невисокими стінками та прапорцем.
 pub fn tent(c1: Color, c2: Color, s: f32) -> Gd<Node3D> {
     let mut n = node3();
+    let k = 24usize;
+    let sg = 3; // на один клин припадає два відрізки кола
+    let open = |i: usize| i == 0 || i == k - 1;
+    let put = |rows: &[(f32, f32)], v0: f32, vk: f32, uk: f32, tint: &dyn Fn(usize) -> Color, skip: bool, m: &Gd<StandardMaterial3D>, n: &mut Gd<Node3D>| {
+        let mut st = SurfaceTool::new_gd();
+        st.begin(PrimitiveType::TRIANGLES);
+        let mut run = v0;
+        for q in rows.windows(2) {
+            let (a, b) = (q[0], q[1]);
+            let v1 = run + ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt() * vk;
+            for i in 0..k {
+                if skip && open(i) {
+                    continue;
+                }
+                // тканина трохи провисає між кілочками
+                let pt = |r: f32, y: f32, i: usize| {
+                    let t = TAU * (i % k) as f32 / k as f32;
+                    let r = r * if i % 2 == 1 && r > 0.4 { 0.965 } else { 1.0 };
+                    v3(t.sin() * r, y, t.cos() * r)
+                };
+                let uv = |i: usize, v: f32| v2(i as f32 / k as f32 * uk, v);
+                let (p, u) = ([pt(a.0, a.1, i), pt(b.0, b.1, i), pt(a.0, a.1, i + 1), pt(b.0, b.1, i + 1)], [uv(i, run), uv(i, v1), uv(i + 1, run), uv(i + 1, v1)]);
+                st.set_color(tint(i));
+                for z in [0, 1, 2, 2, 1, 3] {
+                    st.set_uv(u[z]);
+                    st.add_vertex(p[z]);
+                }
+            }
+            run = v1;
+        }
+        st.index();
+        st.generate_normals();
+        st.generate_tangents();
+        st.set_material(m);
+        n.add_child(&mi(&st.commit().unwrap()));
+    };
+    let mut m = canvas(Color::WHITE);
+    m.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
+    m.set_flag(Flags::SRGB_VERTEX_COLOR, true);
+    let tint = |i: usize| if (i / sg) % 2 == 0 { c1 } else { c2 };
+    put(&[(1.72, 1.28), (1.78, 0.6), (1.84, 0.0)], 0.0, 0.42, 4.0, &tint, true, &m, &mut n);
+    put(&[(0.0, 2.95), (0.38, 2.5), (0.86, 2.02), (1.42, 1.56), (1.98, 1.3)], 0.0, 0.42, 4.0, &tint, false, &m, &mut n);
+    // вишита кайма по краю дашка
+    let mut h = canvas(Color::WHITE);
+    h.set_texture(TextureParam::ALBEDO, &res::<Texture2D>("res://assets/props/Canvas_Hem.jpg"));
+    put(&[(1.99, 1.31), (2.0, 1.03)], 0.0, 1.0 / 0.28, 11.0, &|_| Color::WHITE, false, &h, &mut n);
+    // темрява всередині
+    let mut d = mat(rgb(0.05, 0.035, 0.03), 1.0, 0.0, 0.0);
+    d.set_cull_mode(CullMode::DISABLED);
+    put(&[(1.55, 1.3), (1.6, 0.0)], 0.0, 1.0, 1.0, &|_| Color::WHITE, false, &d, &mut n);
+    // відгорнуті поли входу
+    for x in [-1.0f32, 1.0] {
+        let mut q = mi_at(&prism(v3(0.34, 1.25, 0.05), &canvas(c2)), v3(x * 0.47, 0.64, 1.72));
+        q.set_rotation(v3(0.0, x * 0.3, 0.0));
+        n.add_child(&q);
+    }
+    let wood = paint(rgb(0.35, 0.22, 0.12));
+    cyl(&mut n, 0.03, 0.03, 0.95, 3.3, &wood);
+    // кілки й линви тримають дашок
+    let rope = paint(rgb(0.62, 0.52, 0.36));
+    for i in 0..8 {
+        let t = TAU * (i as f32 + 0.5) / 8.0;
+        let (a, b) = (v3(t.sin() * 1.98, 1.28, t.cos() * 1.98), v3(t.sin() * 2.75, 0.08, t.cos() * 2.75));
+        let mut c = CylinderMesh::new_gd();
+        c.set_top_radius(0.012);
+        c.set_bottom_radius(0.012);
+        c.set_height((a - b).length());
+        c.set_radial_segments(4);
+        c.set_rings(0);
+        c.set_material(&rope);
+        let mut o = mi(&c);
+        let up = (a - b).normalized();
+        let sd = up.cross(v3(t.cos(), 0.0, -t.sin())).normalized();
+        o.set_transform(xform(Basis::from_cols(sd.cross(up).normalized() * -1.0, up, sd), (a + b) * 0.5));
+        n.add_child(&o);
+        let mut p = mi_at(&prism(v3(0.07, 0.32, 0.07), &wood), v3(t.sin() * 2.78, 0.1, t.cos() * 2.78));
+        p.set_rotation(v3(0.0, t, 0.0));
+        n.add_child(&p);
+    }
+    let f = cloth(None, v3(0.03, 3.72, 0.0), 0.75, 0.4, 0.2, c1, 0.09);
+    n.add_child(&mi(&f));
+    n.set_scale(Vector3::ONE * s);
+    n
+}
+/// Матеріал лляного полотна.
+pub fn canvas(c: Color) -> Gd<StandardMaterial3D> {
+    let mut m = mat(c, 0.92, 0.0, 0.0);
+    m.set_texture(TextureParam::ALBEDO, &res::<Texture2D>("res://assets/props/Canvas_BaseColor.jpg"));
+    m.set_feature(base_material_3d::Feature::NORMAL_MAPPING, true);
+    m.set_texture(TextureParam::NORMAL, &res::<Texture2D>("res://assets/props/Canvas_Normal.jpg"));
+    m.set_normal_scale(0.9);
+    m.set_texture_filter(base_material_3d::TextureFilter::LINEAR_WITH_MIPMAPS_ANISOTROPIC);
+    m.set_cull_mode(CullMode::DISABLED);
+    m
+}
+/// Полотнище, що майорить: `cut` — глибина вирізу хвоста.
+pub fn cloth(add: Option<Gd<ArrayMesh>>, at: Vector3, w: f32, h: f32, cut: f32, c: Color, amp: f32) -> Gd<ArrayMesh> {
+    let (nx, ny) = (14usize, 4usize);
     let mut st = SurfaceTool::new_gd();
     st.begin(PrimitiveType::TRIANGLES);
-    let k = 12;
-    for i in 0..k {
-        let c = if i == 0 { rgb(0.06, 0.04, 0.03) } else if i % 2 == 1 { c1 } else { c2 };
-        let (a, b) = (TAU * (i as f32 - 0.5) / k as f32, TAU * (i as f32 + 0.5) / k as f32);
-        let p: Vec<[Vector3; 2]> = [(1.75, 0.0), (1.7, 1.25), (1.95, 1.2), (0.75, 2.1), (0.0, 2.9)].iter().map(|&(r, y)| [v3(a.sin() * r, y, a.cos() * r), v3(b.sin() * r, y, b.cos() * r)]).collect();
-        for q in [0, 2, 3] {
-            st.set_color(if q == 0 || i != 0 { c } else { c2 });
-            for v in [p[q][0], p[q + 1][0], p[q][1], p[q][1], p[q + 1][0], p[q + 1][1]] {
-                st.add_vertex(v);
+    let mut put = |i: usize, j: usize| {
+        let (u, v) = (i as f32 / nx as f32, j as f32 / ny as f32);
+        // хвіст із вирізом: середина коротша за краї
+        let len = w - cut * (1.0 - (v * 2.0 - 1.0).abs()) * u;
+        st.set_uv(v2(u, v));
+        st.set_normal(v3(0.0, 0.0, 1.0));
+        st.add_vertex(at + v3(u * len, -v * h, 0.0));
+    };
+    for i in 0..nx {
+        for j in 0..ny {
+            for (a, b) in [(0, 0), (1, 0), (0, 1), (0, 1), (1, 0), (1, 1)] {
+                put(i + a, j + b);
             }
         }
     }
-    st.generate_normals();
-    let mut m = mat(Color::WHITE, 0.9, 0.0, 0.0);
-    m.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
-    m.set_flag(Flags::SRGB_VERTEX_COLOR, true);
-    m.set_cull_mode(CullMode::DISABLED);
+    st.index();
+    let mut m = shader("flag");
+    m.set_shader_parameter("tex", &res::<Texture2D>("res://assets/props/Canvas_BaseColor.jpg").to_variant());
+    m.set_shader_parameter("col", &c.to_variant());
+    m.set_shader_parameter("amp", &amp.to_variant());
     st.set_material(&m);
-    n.add_child(&mi(&st.commit().unwrap()));
-    cyl(&mut n, 0.03, 0.03, 0.9, 3.2, &paint(rgb(0.35, 0.22, 0.12)));
-    let mut f = mi_at(&prism(v3(0.3, 0.6, 0.02), &paint(c1)), v3(0.32, 3.5, 0.0));
-    f.set_rotation(v3(0.0, 0.0, -PI / 2.0));
-    n.add_child(&f);
-    n.set_scale(Vector3::ONE * s);
-    n
+    let mut o = match add {
+        Some(a) => st.commit_ex().existing(&a).done().unwrap(),
+        None => st.commit().unwrap(),
+    };
+    o.set_custom_aabb(Aabb::new(v3(-0.4, 0.0, -0.6), v3(at.x + w + 0.8, at.y + 0.6, 1.2)));
+    o
 }
 /// Портал: кам'яне кільце з вихором (дитина `Swirl`).
 pub fn portal(c: Color, s: f32) -> Gd<Node3D> {
@@ -1239,4 +1349,28 @@ pub fn portal(c: Color, s: f32) -> Gd<Node3D> {
     n.add_child(&l);
     n.set_scale(Vector3::ONE * s);
     n
+}
+
+/// Темна пляма під ногами: видно лише тоді, коли тіні вимкнено.
+pub fn spot(n: &mut Gd<Node3D>, r: f32) {
+    let mut q = QuadMesh::new_gd();
+    q.set_size(v2(r * 2.0, r * 2.0));
+    q.set_orientation(plane_mesh::Orientation::Y);
+    let m = A.with(|a| a.borrow().mats.get("spot").cloned()).unwrap_or_else(|| {
+        let mut m = sprite_mat(Some(&blob()), rgba(0.0, 0.0, 0.0, 0.62), false, base_material_3d::BillboardMode::DISABLED);
+        m.set_render_priority(-1);
+        let m: Gd<Material> = m.upcast();
+        A.with(|a| a.borrow_mut().mats.insert("spot".into(), m.clone()));
+        m
+    });
+    q.set_material(&m);
+    let mut i = mi_at(&q, v3(0.0, 0.05, 0.0));
+    no_shadow(&mut i);
+    i.add_to_group("spots");
+    i.set_visible(crate::g::cfg().shadows == 0);
+    n.add_child(&i);
+}
+pub fn spots(on: bool) {
+    let mut t = root().get_tree();
+    t.set_group("spots", "visible", &on.to_variant());
 }

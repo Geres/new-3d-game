@@ -82,15 +82,17 @@ pub struct UnitView {
     id: Option<Id>,
 }
 impl UnitView {
-    pub fn new(h: f32) -> Self {
+    /// Картка сталого розміру: `w` на `h` разом із рамкою. Довгий опис зменшує шрифт, а не розтягує вікно.
+    pub fn new(w: f32, h: f32) -> Self {
         let mut node = panel(&style(rgba(0.1, 0.08, 0.075, 0.95), EDGE, 1, 6, 12.0));
+        min_size(&node, w, h);
         let mut row = hb(14);
         node.add_child(&row);
-        let (c, st) = stage(230.0, h, 30.0, false, 0.45);
+        let face = (w * 0.34).min(220.0).floor();
+        let (c, st) = stage(face, h - 24.0, 30.0, false, 0.45);
         row.add_child(&c);
-        let col = vb(5);
-        min_size(&col, 330.0, 0.0);
-        row.add_child(&col);
+        let (cell, col) = fixed(w - 24.0 - 14.0 - face, h - 24.0);
+        row.add_child(&cell);
         UnitView { node, st, col, id: None }
     }
     /// Інший підпис під назвою.
@@ -104,76 +106,12 @@ impl UnitView {
     }
     /// Загін із досвідом: показники з урахуванням звання.
     pub fn show_as(&mut self, id: Id, n: i32, xp: i32, way: i32, foe: bool) {
-        clear_kids(&self.col);
-        let rank = db::rank(xp);
-        let own;
-        let u = if foe {
-            db::foe(id, g().diff)
-        } else {
-            own = if id == "hero" { db::unit(&id).clone() } else { g::troop(db::ranked(id, rank, way)) };
-            &own
-        };
-        let full = way;
-        let way = db::branch(way);
-        let v = &mut self.col;
-        let hero = id == "hero";
-        v.add_child(&title(&u.name, 28, if foe { rgb(1.0, 0.55, 0.35) } else { GOLD }));
-        let sub = if hero {
-            format!("Десятий слот, рівень {}", g().level)
-        } else if foe {
-            format!("У загоні {n}")
-        } else {
-            format!("У загоні {n}, найбільше {}", g::cap(&id))
-        };
-        v.add_child(&label(&sub, 20, DIM));
-        if !foe && !hero {
-            let next = db::RANKS.get(rank as usize + 1).map_or(String::new(), |q| format!(", досвід {xp}/{}", q.1));
-            v.add_child(&starred(rank, &format!("{}{next}", db::RANKS[rank as usize].0), 18, if rank > 0 { GOLD } else { DIM }));
-        }
-        let mut gr = grid(4, 12, 2);
-        v.add_child(&gr);
-        let mut st = vec![("Здоров'я", u.hp.to_string()), ("Хід", u.spd.to_string()), ("Атака", u.atk.to_string()), ("Черга", u.init.to_string()), ("Захист", u.def.to_string()), ("Шкода", format!("{}-{}", u.dmg[0], u.dmg[1]))];
-        if u.shots > 0 {
-            st.extend([("Постріли", u.shots.to_string()), ("Дальність", u.range.to_string())]);
-        }
-        if !foe && !hero {
-            st.extend([("Лідерство", u.lead.to_string()), ("Ціна", g::cost(&id).to_string())]);
-        }
-        for (k, x) in st {
-            gr.add_child(&label(k, 19, DIM));
-            gr.add_child(&strong(&x, 20, TEXT));
-        }
-        v.add_child(&strong(&u.trait_name, 20, TEXT));
-        v.add_child(&wrap(&u.trait_text, 330.0, 18, DIM));
-        if way > 0
-            && let Some(w) = u.ways.get(way as usize - 1)
-        {
-            v.add_child(&strong(&format!("Гілка гвардії: {}", w.name), 19, GOLD));
-            v.add_child(&wrap(&w.tell(), 330.0, 17, DIM));
-        } else if rank >= 3 && !foe && !u.ways.is_empty() {
-            v.add_child(&strong("Може обрати гілку", 19, rgb(0.6, 1.0, 0.55)));
-        }
-        for t in db::traits_of(full).into_iter().filter(|t| *t > 0) {
-            if let Some((_, t)) = db::db().gr.traits.get_index(t as usize - 1) {
-                let mut h = hb(8);
-                v.add_child(&h);
-                h.add_child(&icon(&t.icon, 24.0, rgb(0.6, 1.0, 0.55)));
-                h.add_child(&strong(&format!("{}: {}", t.name, t.text.to_lowercase()), 17, TEXT));
-            }
-        }
-        let luck: Vec<String> = [("сильний удар", u.crit), ("блок", u.block), ("менше шкоди", u.res), ("повертає здоров'я", u.drain), ("лікується щораунду", u.mend), ("лікування", u.heal)].into_iter().filter(|q| q.1 > 0).map(|q| format!("{} {}%", q.0, q.1)).chain((u.retal > 0).then(|| format!("відповідей {}", u.retal + 1))).collect();
-        if !luck.is_empty() {
-            v.add_child(&wrap(&format!("Від класу, рис, рун і речей: {}", luck.join(", ")), 330.0, 17, rgb(0.7, 0.85, 1.0)));
-        }
-        if let Some(a) = if hero { Some(&db::db().m.acts[&g::hero().act]) } else { abil(&id) } {
-            let mut h = hb(8);
-            v.add_child(&h);
-            h.add_child(&icon(&a.icon, 30.0, GOLD));
-            let cd = if a.kind == Kind::Passive { String::new() } else { format!(" (раз на {} раунди)", a.cd) };
-            h.add_child(&strong(&format!("{}{cd}", a.name), 20, GOLD));
-            v.add_child(&wrap(&a.text, 330.0, 18, DIM));
-        }
-        if self.id == Some(id) && !hero {
+        let now = Shown { id, n, xp, way, foe };
+        ASKED.set(Some(now));
+        let own = now.unit();
+        let u = &own;
+        fit(&self.col, |k| self.write(u, now, k));
+        if self.id == Some(id) && id != "hero" {
             return;
         }
         self.id = Some(id);
@@ -186,7 +124,188 @@ impl UnitView {
         let (p, t) = frame(u, &m);
         look_from(&mut self.st.cam, p, t);
     }
+    /// Без кнопки «Докладно»: сусід уже все розповідає.
+    pub fn bare(&self) {
+        let n = self.col.get_child_count();
+        if let Some(mut b) = self.col.get_child(n - 1) {
+            self.col.clone().remove_child(&b);
+            b.queue_free();
+        }
+    }
+    /// Коротка картка: хто це, скільки їх і головні числа. Пасивки, гілки й історія — у вікні «Докладно».
+    fn write(&self, u: &db::Unit, now: Shown, k: i32) {
+        clear_kids(&self.col);
+        let (id, foe) = (now.id, now.foe);
+        let hero = id == "hero";
+        let wide = self.col.get_parent().unwrap().cast::<Control>().get_custom_minimum_size().x;
+        let v = &mut self.col.clone();
+        v.add_child(&wrap_title(&u.name, wide, 28 - k, if foe { rgb(1.0, 0.55, 0.35) } else { GOLD }));
+        let sub = if hero {
+            format!("Окрема бойова одиниця, рівень {}", g().level)
+        } else if foe {
+            format!("У загоні {}", now.n)
+        } else {
+            format!("У загоні {}, найбільше {}", now.n, g::cap(&id))
+        };
+        v.add_child(&label(&sub, 19 - k, TEXT));
+        let mut line = hb(8);
+        v.add_child(&line);
+        if u.tier > 0 {
+            line.add_child(&tier_tag(u.tier, 17 - k));
+            line.add_child(&strong(&format!("{} ранг", db::TIERS[u.tier as usize].1), 17 - k, tier_col(u.tier)));
+        }
+        line.add_child(&label(kind_of(u), 17 - k, DIM));
+        let rank = db::rank(now.xp);
+        if !foe && !hero {
+            let next = db::RANKS.get(rank as usize + 1).map_or(String::new(), |q| format!(", досвід {}/{}", now.xp, q.1));
+            v.add_child(&starred(rank, &format!("{}{next}", db::RANKS[rank as usize].0), 17 - k, if rank > 0 { GOLD } else { DIM }));
+        }
+        let mut l: Vec<(&str, &str, String)> = table(u, &id).into_iter().map(|q| (q.0, q.1, q.2)).collect();
+        l.retain(|q| match q.1 {
+            "Постріли" | "Дальність" => u.shots > 0,
+            "Лідерство" | "У загоні" => !foe && !hero,
+            _ => true,
+        });
+        if !foe && !hero {
+            l.retain(|q| q.1 != "У загоні");
+            l.push(("coins", "Ціна", g::cost(&id).to_string()));
+        }
+        let mut gr = grid(2, 14, 5);
+        v.add_child(&gr);
+        for (ic, name, text) in l {
+            let mut q = hb(6);
+            min_size(&q, (wide - 14.0) * 0.5, 0.0);
+            gr.add_child(&q);
+            q.add_child(&icon(ic, 21.0, rgb(0.85, 0.72, 0.5)));
+            let t = label(name, 17 - k, DIM);
+            expand(&t);
+            q.add_child(&t);
+            q.add_child(&strong(&text, 19 - k, TEXT));
+        }
+        // самі лише назви: що вони роблять, пише вікно «Докладно» і спливна підказка
+        for (ic, name, _, col) in skills_of(u, &now).into_iter().take(3) {
+            let mut q = hb(8);
+            v.add_child(&q);
+            q.add_child(&icon(&ic, 23.0, col));
+            q.add_child(&strong(&name, 17 - k, col));
+        }
+        v.add_child(&more_button(now));
+    }
 }
+
+/// Кого саме показує картка.
+#[derive(Clone, Copy)]
+pub struct Shown {
+    pub id: Id,
+    pub n: i32,
+    pub xp: i32,
+    pub way: i32,
+    pub foe: bool,
+}
+impl Shown {
+    fn unit(&self) -> db::Unit {
+        if self.foe {
+            db::foe(self.id, g().diff).clone()
+        } else if self.id == "hero" {
+            db::unit("hero").clone()
+        } else {
+            g::troop(db::ranked(self.id, db::rank(self.xp), self.way))
+        }
+    }
+}
+thread_local! {
+    /// Загін, про якого питає кнопка «Докладно».
+    pub static ASKED: std::cell::Cell<Option<Shown>> = const { std::cell::Cell::new(None) };
+}
+/// Кнопка «Докладно»: під мишею розповідає одразу, від натиску відкриває вікно.
+fn more_button(now: Shown) -> Gd<HBoxContainer> {
+    let mut b = hint("b_info", "Докладно", 17).0;
+    b.set_mouse_filter(godot::classes::control::MouseFilter::STOP);
+    b.set_h_size_flags(godot::classes::control::SizeFlags::SHRINK_BEGIN);
+    let u = now.unit();
+    let tip: Vec<String> = skills_of(&u, &now).into_iter().map(|q| format!("{}: {}", q.1, q.2)).collect();
+    b.set_tooltip_text(&folded(&g::call(&tip.join("\n")), 64));
+    b.signals().gui_input().connect(move |e| {
+        let Ok(m) = e.try_cast::<InputEventMouseButton>() else { return };
+        if m.is_pressed() && m.get_button_index() == godot::global::MouseButton::LEFT {
+            crate::rt::defer(move || {
+                ASKED.set(Some(now));
+                crate::rt::spawn(crate::screens::lore());
+            });
+        }
+    });
+    b
+}
+/// Як загін б'ється, одним-двома словами.
+pub fn kind_of(u: &db::Unit) -> &'static str {
+    match u {
+        u if u.shots > 0 && u.magic => "чари здалеку",
+        u if u.shots > 0 => "дальній бій",
+        u if u.is("fly") => "ближній бій, літає",
+        _ => "ближній бій",
+    }
+}
+/// Усе, що вміє загін: знак, назва, пояснення, колір.
+pub fn skills_of(u: &db::Unit, now: &Shown) -> Vec<(String, String, String, Color)> {
+    let hero = now.id == "hero";
+    let mut l = vec![("star".to_string(), u.trait_name.clone(), u.trait_text.clone(), TEXT)];
+    if let Some(a) = if hero { Some(&db::db().m.acts[&g::hero().act]) } else { abil(&now.id) } {
+        let cd = if a.kind == Kind::Passive { String::new() } else { format!(" (раз на {} р.)", a.cd) };
+        l.push((a.icon.to_string(), format!("{}{cd}", a.name), a.text.clone(), GOLD));
+    }
+    let b = db::branch(now.way);
+    if b > 0
+        && let Some(w) = u.ways.get(b as usize - 1)
+    {
+        l.push(("banner".into(), format!("Гілка гвардії: {}", w.name), w.tell(), GOLD));
+    }
+    for t in db::traits_of(now.way).into_iter().filter(|t| *t > 0) {
+        if let Some((_, t)) = db::db().gr.traits.get_index(t as usize - 1) {
+            l.push((t.icon.to_string(), t.name.clone(), t.text.clone(), rgb(0.6, 1.0, 0.55)));
+        }
+    }
+    let luck: Vec<String> = [("сильний удар", u.crit), ("блок", u.block), ("менше шкоди", u.res), ("повертає здоров'я", u.drain), ("лікується щораунду", u.mend), ("лікування", u.heal)].into_iter().filter(|q| q.1 > 0).map(|q| format!("{} {}%", q.0, q.1)).chain((u.retal > 0).then(|| format!("відповідей {}", u.retal + 1))).collect();
+    if !luck.is_empty() && !now.foe {
+        l.push(("puzzle".into(), "Від класу, рис, рун і речей".into(), luck.join(", "), rgb(0.7, 0.85, 1.0)));
+    }
+    l
+}
+/// Вікно «Докладно»: ранг, пасивки, уміння, гілки, історія й порада.
+pub fn lore_page(now: Shown, w: f32, h: f32) -> Gd<Control> {
+    let u = now.unit();
+    let (cell, col) = fixed(w, h);
+    fit(&col, |k| {
+        clear_kids(&col);
+        let mut v = col.clone();
+        v.add_theme_constant_override("separation", 7 - k);
+        let mut part = |ic: &str, name: &str, text: &str, c: Color| {
+            let mut q = hb(12);
+            v.add_child(&q);
+            q.add_child(&icon(ic, 32.0, c));
+            let mut t = vb(0);
+            q.add_child(&t);
+            t.add_child(&strong(name, 20 - k, c));
+            t.add_child(&wrap(text, w - 46.0, 18 - k, TEXT));
+        };
+        if u.tier > 0 {
+            let q = db::TIERS[u.tier as usize];
+            part("crown_a", &format!("Ранг {}, {}", q.0, q.1), q.2, tier_col(u.tier));
+        }
+        for (ic, name, text, c) in skills_of(&u, &now) {
+            part(&ic, &name, &text, c);
+        }
+        if db::rank(now.xp) >= 3 && !now.foe && db::branch(now.way) == 0 && !u.ways.is_empty() {
+            let l: Vec<String> = u.ways.iter().map(|q| format!("{}: {}", q.name, q.tell())).collect();
+            part("banner", "Може обрати гілку гвардії", &l.join(". "), rgb(0.6, 1.0, 0.55));
+        }
+        if let Some((tale, tip)) = db::about(&now.id) {
+            part("book_open", "Хто вони", tale, rgb(0.86, 0.78, 0.66));
+            part("target2", "Порада", tip, rgb(0.86, 0.78, 0.66));
+        }
+    });
+    cell
+}
+
 /// Звідки дивитися на загін, щоб він став у кадр повністю.
 fn frame(u: &db::Unit, m: &Gd<Node3D>) -> (Vector3, Vector3) {
     let d = &u.looks[0];
@@ -245,11 +364,10 @@ impl HireCard {
         let mut node = panel(&style(rgba(0.1, 0.08, 0.075, 0.95), edge, 1, 6, 10.0));
         let mut v = vb(6);
         node.add_child(&v);
-        let (c, st) = stage(290.0, 150.0, 30.0, true, 0.45);
+        let (c, st) = stage(290.0, 200.0, 30.0, true, 0.45);
         v.add_child(&c);
-        let col = vb(4);
-        min_size(&col, 290.0, 412.0);
-        v.add_child(&col);
+        let (cell, col) = fixed(290.0, 330.0);
+        v.add_child(&cell);
         HireCard { node, st, col, id: None }
     }
     /// Порожня картка: порівнювати ще нема з ким.
@@ -261,15 +379,22 @@ impl HireCard {
     }
     /// `with` — загін, із яким порівнюємо: кращі показники зелені, гірші червоні.
     pub fn show(&mut self, (id, xp, way): (Id, i32, i32), sub: &str, with: Option<(Id, i32, i32)>) {
-        clear_kids(&self.col);
         let troop = |q: (Id, i32, i32)| g::troop(db::ranked(q.0, db::rank(q.1), q.2));
         let u = troop((id, xp, way));
-        let v = &mut self.col;
-        v.add_child(&title(&u.name, 25, GOLD));
+        let now = Shown { id, n: 0, xp, way, foe: false };
+        fit(&self.col, |k| {
+            clear_kids(&self.col);
+        let v = &mut self.col.clone();
+        v.add_child(&title(&u.name, 25 - k, GOLD));
+        let mut tg = hb(8);
+        v.add_child(&tg);
+        tg.add_child(&tier_tag(u.tier, 16 - k));
+        tg.add_child(&strong(&format!("{} ранг", db::TIERS[u.tier.clamp(0, 4) as usize].1), 16 - k, tier_col(u.tier)));
+        tg.add_child(&label(kind_of(&u), 16 - k, DIM));
         let mut h = hb(10);
         v.add_child(&h);
-        h.add_child(&starred(db::rank(xp), db::RANKS[db::rank(xp) as usize].0, 17, if db::rank(xp) > 0 { GOLD } else { DIM }));
-        h.add_child(&label(sub, 17, DIM));
+        h.add_child(&starred(db::rank(xp), db::RANKS[db::rank(xp) as usize].0, 17 - k, if db::rank(xp) > 0 { GOLD } else { DIM }));
+        h.add_child(&label(sub, 17 - k, DIM));
         let other = with.map(|q| table(&troop(q), &q.0));
         let mut gr = grid(2, 10, 2);
         v.add_child(&gr);
@@ -283,25 +408,13 @@ impl HireCard {
             min_size(&q, 139.0, 0.0);
             gr.add_child(&q);
             q.add_child(&icon(ic, 20.0, rgb(0.85, 0.72, 0.5)));
-            let l = label(name, 17, DIM);
+            let l = label(name, 17 - k, DIM);
             expand(&l);
             q.add_child(&l);
-            q.add_child(&strong(&text, 18, col));
+            q.add_child(&strong(&text, 18 - k, col));
         }
-        let mut skill = |ic: &str, name: &str, text: &str, col: Color| {
-            let mut q = hb(8);
-            v.add_child(&q);
-            q.add_child(&icon(ic, 28.0, col));
-            let mut t = vb(-1);
-            q.add_child(&t);
-            t.add_child(&strong(name, 17, col));
-            t.add_child(&wrap(text, 252.0, 16, DIM));
-        };
-        skill("star", &u.trait_name, &u.trait_text, TEXT);
-        if let Some(a) = abil(&id) {
-            let cd = if a.kind == Kind::Passive { String::new() } else { format!(" (раз на {} р.)", a.cd) };
-            skill(&a.icon, &format!("{}{cd}", a.name), &a.text, GOLD);
-        }
+        v.add_child(&more_button(now));
+        });
         if self.id == Some(id) {
             return;
         }

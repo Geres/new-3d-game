@@ -26,7 +26,7 @@ pub fn slay(id: Id, n: i32, dead: bool) {
 /// Скільки треба здолати, щоб вивчити ворога.
 pub fn need(id: &str) -> i32 {
     let u = db::unit(id);
-    if u.boss { 1 } else { db().aw.study[match u.lead { ..=30 => 0, 31..=70 => 1, _ => 2 }] }
+    if u.boss { 1 } else { db().aw.study[match u.tier { ..=1 => 0, 2 => 1, _ => 2 }] }
 }
 pub fn studied(id: &str) -> bool {
     g().beasts.get(id).is_some_and(|n| *n >= need(id))

@@ -222,6 +222,37 @@ pub fn icon(name: &str, s: f32, col: Color) -> Gd<TextureRect> {
     t
 }
 
+/// Мальована картинка з assets/skills; якщо її немає, значок.
+pub fn painted(key: &str, ic: &str, s: f32, col: Color) -> Gd<TextureRect> {
+    let p = format!("res://assets/skills/{key}.png");
+    let own = ResourceLoader::singleton().exists(&p);
+    let mut t = icon(ic, s, if own { Color::WHITE } else { col });
+    if own {
+        t.set_texture(&res::<Texture2D>(&p));
+        t.set_texture_filter(canvas_item::TextureFilter::LINEAR_WITH_MIPMAPS);
+    }
+    t
+}
+pub fn skill_pic(id: &str, s: f32) -> Gd<TextureRect> {
+    painted(id, &crate::db::db().m.skills[id].icon, s, Color::WHITE)
+}
+pub fn spell_pic(id: &str, s: f32) -> Gd<TextureRect> {
+    let d = crate::db::spell(id);
+    painted(&format!("sp_{id}"), &d.icon, s, d.col)
+}
+/// Бойова дія героїні має ту саму картинку, що й уміння, яке її дає.
+pub fn act_pic(id: &str, s: f32, col: Color) -> Gd<TextureRect> {
+    let m = &crate::db::db().m;
+    let key = match id {
+        "rally" => "y2",
+        "falcon" => "u1",
+        "circle" => "z1",
+        "roar" => "r1",
+        _ => m.skills.iter().find(|q| q.1.abil.is_some_and(|a| a == *id)).map_or("", |q| q.0.s()),
+    };
+    painted(key, &m.acts[id].icon, s, col)
+}
+
 /// Картинка речі: зброя й одяг знімаються з моделей, решта — рельєф у кольорі свого матеріалу.
 pub fn item_pic(id: &str, s: f32) -> Gd<TextureRect> {
     let it = crate::db::item(id);
@@ -348,6 +379,13 @@ pub fn card_r(id: &str, n: i32, rank: i32, s: f32, name_on: bool) -> Gd<VBoxCont
             st.add_child(&i);
         }
         p.add_child(&st);
+    }
+    let tier = unit(id).tier;
+    if tier > 0 && s >= 42.0 {
+        let mut t = tier_tag(tier, if s > 60.0 { 13 } else { 11 });
+        t.set_h_size_flags(SizeFlags::SHRINK_BEGIN);
+        t.set_v_size_flags(SizeFlags::SHRINK_END);
+        p.add_child(&t);
     }
     v.add_child(&p);
     if name_on {
@@ -571,7 +609,7 @@ pub fn tile(look: &Gd<TextureRect>, d: Tile, f: impl Fn() + 'static) -> Gd<Contr
     v.upcast()
 }
 /// Ділить довгий підпис на рядки: спливна підказка сама не переносить.
-fn folded(t: &str, w: usize) -> String {
+pub fn folded(t: &str, w: usize) -> String {
     t.split('\n')
         .map(|p| {
             let (mut out, mut n) = (String::new(), 0);
@@ -590,4 +628,66 @@ fn folded(t: &str, w: usize) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Комірка сталого розміру й стовпчик у ній: вміст ніколи не розсуває сусідів.
+pub fn fixed(w: f32, h: f32) -> (Gd<Control>, Gd<VBoxContainer>) {
+    let mut cell = gap(w, h);
+    cell.set_clip_contents(true);
+    let mut col = vb(4);
+    pass(&col);
+    cell.add_child(&col);
+    col.set_size(v2(w, h));
+    (cell, col)
+}
+/// Скільки місця по висоті просить стовпчик, коли рядки перенесено на свою ширину.
+fn asks(n: &Gd<Node>) {
+    if let Ok(mut l) = n.clone().try_cast::<Label>()
+        && l.get_autowrap_mode() != AutowrapMode::OFF
+    {
+        let w = l.get_custom_minimum_size().x;
+        l.set_size(v2(w, 0.0));
+        l.update_minimum_size();
+    }
+    n.get_children().iter_shared().for_each(|c| asks(&c));
+}
+/// Пише вміст щоразу дрібніше, доки він не вміститься в комірку.
+pub fn fit(col: &Gd<VBoxContainer>, write: impl Fn(i32)) {
+    let room = col.get_parent().and_then(|p| p.try_cast::<Control>().ok()).map_or(v2(9999.0, 9999.0), |p| p.get_custom_minimum_size());
+    for k in 0..5 {
+        write(k);
+        asks(&col.clone().upcast());
+        let q = col.get_combined_minimum_size();
+        if q.y <= room.y && q.x <= room.x {
+            break;
+        }
+    }
+    col.clone().set_size(room);
+}
+
+/// Барва рангу: бронза, зелень, блакить, золото.
+pub fn tier_col(t: i32) -> Color {
+    match t {
+        1 => rgb(0.82, 0.68, 0.52),
+        2 => rgb(0.55, 0.85, 0.5),
+        3 => rgb(0.5, 0.75, 1.0),
+        4 => rgb(1.0, 0.8, 0.35),
+        _ => DIM,
+    }
+}
+/// Римська цифра рангу в рамці.
+pub fn tier_tag(t: i32, size: i32) -> Gd<PanelContainer> {
+    let c = tier_col(t);
+    let mut b = style(rgba(0.05, 0.04, 0.035, 0.92), c, 1, 4, 0.0);
+    side_pad(&mut b, 6.0);
+    let mut p = panel(&b);
+    pass(&p);
+    p.set_v_size_flags(SizeFlags::SHRINK_CENTER);
+    p.add_child(&strong(crate::db::TIERS[t.clamp(0, 4) as usize].0, size, c));
+    p
+}
+pub fn wrap_title(t: &str, w: f32, size: i32, c: Color) -> Gd<Label> {
+    let mut l = wrap(t, w, size, c);
+    l.add_theme_font_override("font", &head());
+    l
 }

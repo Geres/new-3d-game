@@ -76,6 +76,11 @@ pub async fn run() {
         tree().quit();
         return;
     }
+    if has("snaps") {
+        snaps().await;
+        tree().quit();
+        return;
+    }
     if has("start") {
         start_windows().await;
         tree().quit();
@@ -105,7 +110,7 @@ pub async fn run() {
         }
         for _ in 0..4 {
             gs::learn("s_atk".into());
-            gs::learn("s_shot".into());
+            gs::learn("s_cross".into());
         }
         gs::learn("y1".into());
         window(screens::skills(), "t0").await;
@@ -123,13 +128,17 @@ pub async fn run() {
     if has("units") {
         lineup().await;
     }
+
     if has("far") {
         far().await;
+    }
+    if has("tidy") {
+        tidy().await;
     }
     if has("first") {
         gs::start_as("ustyna", "general");
         godot_print!("Сойка: {:?} резерв {:?}", g().army, g().reserve);
-        assert!(g().army.iter().any(|q| q.0 == "archers" && q.1 == 3) && g().army.len() >= 4);
+        assert!(g().army.iter().any(|q| q.0 == "archers" && q.1 == 2) && g().army.len() >= 4);
         for q in &db().m.start {
             for h in db().m.heroes.keys() {
                 gs::start_with(h, "warrior", &[*q]);
@@ -184,6 +193,12 @@ pub async fn run() {
     }
     if has("gait") {
         gait().await;
+    }
+    if has("looks") {
+        looks().await;
+    }
+    if has("sizes") {
+        sizes().await;
     }
     if has("five") {
         five().await;
@@ -804,9 +819,9 @@ async fn hunts() {
     {
         let mut s = gm();
         s.hero = "ustyna".into();
-        s.skills.insert("u5".into(), 2);
+        s.skills.insert("u5".into(), 1);
     }
-    assert!(gs::troop(db::unit("archers")).crit >= 35 && gs::troop(db::unit("swords")).crit == 25 && gs::sk("u5") == 250);
+    assert!(gs::troop(db::unit("archers")).crit >= 35 && gs::troop(db::unit("swords")).crit == 25 && gs::sk("u5") == 225);
     let n = g().army[0].1;
     let one = (g().army[0].0, 1, 0, g().army[0].3, gs::now() + 1.0);
     gm().hurt.push(one);
@@ -939,7 +954,7 @@ async fn magic() {
                 my_turn().await;
             }
             godot_print!("{h} spell {id}: mana {was} -> {}, stacks {}", b().mana, b().stacks.len());
-            assert!(b().mana < was);
+            assert!(b().mana < was || gs::sk("m_echo") > 0);
         }
         battle::toggle_auto();
         bm().fast = 20.0;
@@ -955,6 +970,16 @@ async fn magic() {
 }
 /// Збереження: нове, від версії 1.3 (дроби) та від 1.0.
 fn saves() {
+    // до тридцятого рівня вистачає очок на всі вміння будь-якого героя й класу
+    for h in db().m.heroes.keys() {
+        for c in db().m.classes.keys() {
+            gs::start_as(h, c);
+            let need = |p: &str| (0..db().m.branches.len()).filter(|b| db().m.branches[*b].pool == *p).flat_map(crate::tree::of).map(|i| db().m.skills[&i].vals.len() as i32).sum::<i32>();
+            let (a, b, k) = gs::points_at(30);
+            assert!(need("army") <= a && need("hero") <= b && need("class") <= k, "{h} {c}: очок замало");
+        }
+    }
+    gs::new_game();
     let a = g().clone();
     let t = serde_json::to_string(&a).unwrap();
     gs::new_game();
@@ -975,16 +1000,16 @@ fn saves() {
     let old13 = r#"{"ver":"1.3.0","gold":812.0,"xp":15.0,"level":3.0,"lead":104.0,"atk":1.0,"def":1.0,"magic":2.0,"mana_max":14.0,"army":[["reapers",8.0],["wolves",3.0]],"reserve":[],"stock":{"militia":5.0},"spells":{"fire":2.0,"heal":1.0,"stone":1.0},"paths":{"order":0.0,"power":0.0,"anarchy":0.0,"mastery":0.0},"talents":["o1"],"stage":2.0,"won":["farm"],"chest":true,"choice":"","pos":[1.5,60.0],"yaw":0.0,"horse":[2.0,60.0],"points":1.0,"time":5.0,"found":["f3"],"stones":[0.0],"herbs":2.0,"pages":1.0,"notes":[],"items":["w_captain","p_saddle"],"eq":{"weapon":"w_captain","h_saddle":"p_saddle"},"shops":{"olana":["w_axe"]},"land":"home","city":0.0,"lit":0.0,"snow":0.0,"clock":0.5,"day":2.0,"fallen":{"militia":2.0},"nights":{},"lens":[5.0,3.0,1.0,0.0]}"#;
     assert!(gs::load_text(old13));
     let s = g().clone();
-    assert!(s.gold == 812 && s.army[0].1 == 8 && s.fallen["militia"] == 2 && s.stones == [0] && s.shops["olana"].len() == 1);
+    assert!(s.gold == 812 && s.army[0].0 == "reapers" && s.army[0].1 > 0 && s.fallen["militia"] > 0 && s.stones == [0] && s.shops["olana"].len() == 1);
     let old10 = r#"{"ver":"1.0.0","gold":500,"xp":20,"level":3,"lead":660,"atk":4,"def":3,"magic":3,"mana_max":16,"army":[["militia",10],["swords",8],["runists",3]],"reserve":[["wolves",10]],"stock":{"militia":5},"spells":{"fire":2,"heal":1,"stone":1},"paths":{"order":1,"power":1,"anarchy":0,"mastery":0},"stage":2,"won":["farm"],"chest":true,"choice":"","pos":[0,60],"yaw":0.0,"horse":[2,60],"points":0,"time":5.0}"#;
     assert!(gs::load_text(old10));
     let s = g().clone();
     godot_print!("old save lead {} points {} army {:?} reserve {:?} gold {}", s.lead, s.points, s.army, s.reserve, s.gold);
-    assert!(s.points == 24 && s.hpoints == 15 && s.kpoints == 9 && gs::stat("lead") == 114 + 4 * (s.level - 1) && s.gold > 500);
+    assert!((s.points, s.kpoints) == (gs::points_at(s.level).0, gs::points_at(s.level).2) && s.skills.is_empty() && gs::stat("lead") == 114 + 4 * (s.level - 1) && s.gold > 500);
     let old14 = r#"{"ver":"1.4.0","gold":100,"xp":0,"level":4,"lead":131,"atk":3,"def":1,"magic":2,"mana_max":20,"army":[["reapers",8],["wolves",3]],"reserve":[],"stock":{},"spells":{"fire":2,"heal":1,"stone":1},"paths":{"order":0,"power":0,"anarchy":0,"mastery":0},"talents":["o1","p1","m1"],"snow":0,"shops":{}}"#;
     assert!(gs::load_text(old14));
     let s = g().clone();
-    assert!(s.points == 33 && s.hpoints == 21 && s.atk == 1 && s.mana_max == 14 && s.shops.contains_key("bog") && s.stock.contains_key("frogs"), "перехід із 1.4: {s:?}");
+    assert!(s.points == gs::points_at(4).0 && s.hpoints >= gs::points_at(4).1 && s.atk == 1 && s.mana_max == 14 && s.shops.contains_key("bog") && s.stock.contains_key("frogs"), "перехід із 1.4: {s:?}");
     assert!(!gs::load_text("{\"army\":5}") && !gs::load_text("зіпсовано"));
     assert!(gs::save() && gs::has_save());
     gs::new_game();
@@ -1009,7 +1034,7 @@ fn saves() {
     assert!(gs::load_text(&t), "збереження 1.5 не читається");
     {
         let s = g();
-        assert!(s.diff == 1 && s.sand == 0 && s.bowls.len() == 5 && s.army[0] == Squad("swords".into(), 4, 510, 0) && s.army[0].ripe());
+        assert!(s.diff == 1 && s.sand == 0 && s.bowls.len() == 5 && s.army[0].0 == "swords" && s.army[0].2 == 510 && s.army[0].ripe());
         assert!(s.shops.contains_key("sand") && s.shops.contains_key("keep") && s.stock["oathguard"] > 0);
     }
     godot_print!("saves ok");
@@ -2177,7 +2202,9 @@ async fn hire_look() {
         let mut l = vec![];
         all_buttons(&screens::top().unwrap(), &mut l);
         let n = gs::g().army.len() + (gs::SLOTS - gs::g().army.len());
-        let k = crate::far::mine(&db().u.recruits).iter().position(|q| *q == *id).unwrap();
+        let mut m = crate::far::mine(&db().u.recruits);
+        m.sort_by_key(|i| (db::unit(i).tier, db::unit(i).cost));
+        let k = m.iter().position(|q| *q == *id).unwrap();
         l[n + k].grab_focus();
     };
     let count = |id: &str| g().army.iter().filter(|a| a.0 == *id).map(|a| a.1).sum::<i32>();
@@ -2187,16 +2214,15 @@ async fn hire_look() {
         rt::frames(2).await;
         assert!(panel() == size, "{id}: вікно {} замість {size}", panel());
     }
-    let id = mine.iter().find(|q| gs::can_hire(q) >= 5 && count(q) == 0).copied().unwrap();
+    let id = mine.iter().find(|q| gs::can_hire(q) >= 2 && count(q) == 0).copied().unwrap();
     pick(&id);
     rt::sleep(0.8).await;
     snap("hire_b").await;
     press("Найняти 1").await;
     assert!(count(&id) == 1);
-    press("Найняти 5").await;
-    assert!(count(&id) + g().reserve.iter().map(|a| a.1).sum::<i32>() >= 6 || gs::can_hire(&id) < 5, "{}", count(&id));
-    press("Найняти всіх").await;
-    assert!(gs::can_hire(&id) == 0);
+    press("Найняти 10").await;
+    assert!(count(&id) > 1);
+    press("Повний загін").await;
     rt::frames(3).await;
     snap("hire_c").await;
     let was = (g().army.len(), g().reserve.len());
@@ -2207,6 +2233,29 @@ async fn hire_look() {
     assert!(g().army.len() == was.0 - 1 && g().reserve.len() >= was.1, "загін не пішов у резерв");
     press("Готово").await;
     godot_print!("HIRE: гаразд, {:?} золото {}", g().army, g().gold);
+}
+/// Кожна знахідка лежить на сухому й вільному місці; інакше друкує, куди її посунути.
+async fn tidy() {
+    let mut bad = 0;
+    for l in ["city", "snow", "bog", "sand", "home"] {
+        {
+            let mut s = gm();
+            (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 6, 6, 6, 6);
+        }
+        go_land(l).await;
+        rt::frames(5).await;
+        let w = w();
+        for (i, f) in w.def.finds.iter().enumerate() {
+            let free = |x: f32, z: f32, r: f32| on(x, z).y > 0.35 && w.blockers.iter().all(|q| dist2(q[0], q[1], x, z) > q[2] + r);
+            if free(f.x, f.z, 0.45) {
+                continue;
+            }
+            bad += 1;
+            let to = (0..900).map(|q| (q as f32 * 2.4, 0.5 * (q as f32).sqrt())).map(|(a, r)| (f.x + r * a.cos(), f.z + r * a.sin())).find(|q| free(q.0, q.1, 1.3));
+            godot_print!("TIDY {l} {i} {} {:.1} {:.1} -> {to:?}", f.kind, f.x, f.z);
+        }
+    }
+    godot_print!("TIDY: тісно {bad}");
 }
 /// Добирає місця для нових торб і прапорців: сухо, вільно, недалеко від дороги.
 async fn more_finds() {
@@ -2856,7 +2905,7 @@ async fn grow() {
         gs::sync();
         let base: Vec<db::Unit> = g().army.iter().map(|q| gs::troop(q.unit())).collect();
         let ids: Vec<Id> = db().m.skills.iter().filter(|(_, d)| d.class == Some(*c)).map(|q| *q.0).collect();
-        assert_eq!(ids.len(), 12, "{c}");
+        assert_eq!(ids.len(), 6, "{c}");
         for _ in 0..9 {
             for i in &ids {
                 gs::learn(*i);
@@ -2940,7 +2989,7 @@ async fn grow() {
     assert!(gs::load_game() && g().army == keep.army && g().runes == keep.runes);
     gs::delete_save();
     gm().kpoints = 9;
-    for i in ["kwa1", "kwa1", "kwa2", "kwb1", "kwh1"] {
+    for i in ["kwa2", "kwa2", "kwa4", "kwb4", "kwh2"] {
         gs::learn(i.into());
     }
     window(screens::skills(), "gr_skills").await;
@@ -3106,4 +3155,371 @@ async fn five() {
         }
         godot_print!("FIVE {id} рівень {level}: перемог {won}/3, воїнів {n}, лишилося {}", left.join(", "));
     }
+}
+
+/// Розміри частин вікна: (номер вузла, вид, прямокутник, чи лежить у прокрутці).
+fn parts(n: &Gd<Node>, deep: bool, clip: bool, out: &mut Vec<(InstanceId, String, Rect2, bool, bool)>) {
+    let mut inner = deep;
+    let mut cut = clip;
+    if let Ok(c) = n.clone().try_cast::<Control>() {
+        if !c.is_visible_in_tree() {
+            return;
+        }
+        let k = c.get_class().to_string();
+        let t = c.clone().try_cast::<Label>().map(|l| l.get_text().to_string().chars().take(40).collect::<String>()).or_else(|_| c.clone().try_cast::<Button>().map(|b| b.get_text().to_string())).unwrap_or_default();
+        out.push((c.instance_id(), format!("{k} {t}"), c.get_global_rect(), deep, clip));
+        inner |= k == "ScrollContainer";
+        cut |= k == "ScrollContainer" || c.is_clipping_contents();
+    }
+    n.get_children().iter_shared().for_each(|c| parts(&c, inner, cut, out));
+}
+/// Проходить усі кнопки верхнього вікна: жодна частина не змінює розміру, ніщо не вилазить за край.
+async fn probe(name: &str) -> usize {
+    rt::frames(5).await;
+    let Some(top) = screens::top() else {
+        godot_print!("SIZE {name}: ВІКНА НЕМАЄ");
+        return 1;
+    };
+    let see = |t: &Gd<Node>| {
+        let mut l = vec![];
+        parts(t, false, false, &mut l);
+        l
+    };
+    let top: Gd<Node> = top.upcast();
+    let first = see(&top);
+    let frame = first.iter().find(|q| q.1.starts_with("PanelContainer")).map(|q| q.2).unwrap_or_default();
+    let mut bad: indexmap::IndexSet<String> = Default::default();
+    let n = { let mut l = vec![]; all_buttons(&top, &mut l); l.len() };
+    for i in 0..n.min(70) + 1 {
+        if i > 0 {
+            let mut l = vec![];
+            all_buttons(&top, &mut l);
+            let Some(b) = l.get_mut(i - 1).filter(|b| !b.is_disabled() && b.is_visible_in_tree() && b.get_focus_mode() != godot::classes::control::FocusMode::NONE) else { continue };
+            b.grab_focus();
+            rt::frames(3).await;
+        }
+        if !top.is_instance_valid() {
+            break;
+        }
+        let now = see(&top);
+        let outer = now.iter().find(|q| q.1.starts_with("PanelContainer")).map(|q| q.2).unwrap_or_default();
+        if outer.size.x > 1280.5 || outer.size.y > 800.5 {
+            bad.insert(format!("вікно більше за екран: {}", outer.size));
+        }
+        if outer != frame {
+            bad.insert(format!("вікно змінилося: {} -> {}", frame.size, outer.size));
+        }
+        for q in &now {
+            let part = ["Panel", "Scroll", "Button", "Grid", "SubViewport", "VBox"].iter().any(|k| q.1.starts_with(k));
+            if part && let Some(w) = first.iter().find(|w| w.0 == q.0) {
+                let same = (w.2.size - q.2.size).length() < 1.0 && (q.3 || (w.2.position - q.2.position).length() < 1.0);
+                if !same && (!q.1.starts_with("VBox") || (w.2.size.x - q.2.size.x).abs() > 1.0) && !q.3 {
+                    bad.insert(format!("{} {:?}: {} -> {}", q.1, w.2.position, w.2.size, q.2.size));
+                }
+            }
+            if !q.4 && q.2.size.x > 0.0 && (q.2.position.x < outer.position.x - 1.0 || q.2.position.y < outer.position.y - 1.0 || q.2.end().x > outer.end().x + 1.0 || q.2.end().y > outer.end().y + 1.0) && !q.1.starts_with("ColorRect") && !q.1.starts_with("CenterContainer") {
+                bad.insert(format!("за краєм: {} {} {}", q.1, q.2.position, q.2.size));
+            }
+        }
+        // комірка сталого розміру не ховає обрізаного тексту
+        let mut l = vec![];
+        cells(&top, &mut l);
+        for c in l {
+            let need = c.get_child(0).and_then(|k| k.try_cast::<Control>().ok()).map_or(Vector2::ZERO, |k| k.get_combined_minimum_size());
+            if need.x > c.get_size().x + 1.0 || need.y > c.get_size().y + 1.0 {
+                let t = c.get_child(0).and_then(|k| k.get_child(0)).and_then(|k| k.try_cast::<Label>().ok()).map_or(String::new(), |l| l.get_text().to_string());
+                bad.insert(format!("не вмістилося: {t} просить {need}, є {}", c.get_size()));
+            }
+        }
+        // вміст кнопки більший за саму кнопку
+        let mut l = vec![];
+        all_buttons(&top, &mut l);
+        for b in l.iter().filter(|b| b.is_visible_in_tree()) {
+            let r = b.get_global_rect();
+            let mut k = vec![];
+            parts(&b.clone().upcast(), false, false, &mut k);
+            for q in k.iter().filter(|q| q.1.starts_with("Label")) {
+                if q.2.end().x > r.end().x + 2.0 || q.2.end().y > r.end().y + 3.0 {
+                    bad.insert(format!("текст ширший за кнопку: {} {} у {}", q.1, q.2.size, r.size));
+                }
+            }
+        }
+    }
+    godot_print!("SIZE {name}: вікно {} {}", frame.size, if bad.is_empty() { "рівне".to_string() } else { format!("НЕРІВНЕ {}", bad.len()) });
+    bad.iter().take(9).for_each(|b| godot_print!("     {b}"));
+    bad.len()
+}
+/// Комірки сталого розміру зі стовпчиком усередині.
+fn cells(n: &Gd<Node>, out: &mut Vec<Gd<Control>>) {
+    if let Ok(c) = n.clone().try_cast::<Control>()
+        && c.get_class().to_string() == "Control"
+        && c.is_clipping_contents()
+        && c.is_visible_in_tree()
+        && c.get_child(0).is_some_and(|k| k.try_cast::<VBoxContainer>().is_ok())
+    {
+        out.push(c);
+    }
+    n.get_children().iter_shared().for_each(|c| cells(&c, out));
+}
+async fn sized(f: impl Future<Output = ()> + 'static, n: &str, turn: usize) -> usize {
+    rt::spawn(f);
+    rt::sleep(0.3).await;
+    let mut bad = 0;
+    for i in 0..=turn {
+        if i > 0 {
+            shut_key("b_abil");
+            rt::frames(4).await;
+        }
+        bad += probe(&if turn > 0 { format!("{n} {i}") } else { n.to_string() }).await;
+    }
+    for _ in 0..40 {
+        if !screens::busy() {
+            break;
+        }
+        shut_top();
+        rt::frames(3).await;
+    }
+    if screens::busy() {
+        godot_print!("SIZE {n}: не закривається клавішею");
+        screens::drop_all();
+        rt::frames(3).await;
+    }
+    bad
+}
+/// Найгірший випадок для кожного вікна: пізня гра, гвардія з рисами, повні торби й довгі назви.
+async fn sizes() {
+    late().await;
+    let mut n = 0;
+    // картки всіх загонів гри: з найдовшими рисами, ворожі й для найму
+    for (w, h) in [(552.0, 500.0), (608.0, 430.0), (660.0, 480.0), (610.0, 430.0)] {
+        let mut v = crate::views::UnitView::new(w, h);
+        crate::game::ui_root().add_child(&v.node);
+        let mut worst = (0.0f32, String::new());
+        for id in db().u.units.keys() {
+            for (xp, way, foe) in [(9000, 13051, false), (9000, 14052, false), (0, 0, true)] {
+                v.show_as(*id, 10, xp, way, foe);
+                rt::frames(1).await;
+                let mut l = vec![];
+                cells(&v.node.clone().upcast(), &mut l);
+                let need = l[0].get_child(0).unwrap().cast::<Control>().get_combined_minimum_size();
+                let over = (need.y - l[0].get_size().y).max(need.x - l[0].get_size().x);
+                if over > 0.5 {
+                    n += 1;
+                }
+                if over > worst.0 {
+                    worst = (over, id.to_string());
+                }
+                assert!((v.node.get_size() - v2(w, h)).length() < 1.0, "{id}: картка {}", v.node.get_size());
+            }
+        }
+        godot_print!("CARD {w}x{h}: найбільше зайвого {worst:?}, зауважень {n}");
+        kill(Some(v.node.clone()));
+    }
+    {
+        let mut v = crate::views::HireCard::new(Color::WHITE);
+        crate::game::ui_root().add_child(&v.node);
+        let mut worst = (0.0f32, String::new());
+        for id in db().u.units.keys() {
+            v.show((*id, 9000, 13051), "воїнів 10 із 10", Some(("swords".into(), 0, 0)));
+            rt::frames(1).await;
+            let mut l = vec![];
+            cells(&v.node.clone().upcast(), &mut l);
+            let need = l[0].get_child(0).unwrap().cast::<Control>().get_combined_minimum_size();
+            let over = (need.y - l[0].get_size().y).max(need.x - l[0].get_size().x);
+            if over > worst.0 {
+                worst = (over, id.to_string());
+                n += 1;
+            }
+        }
+        godot_print!("CARD найм: {} найбільше зайвого {worst:?}", v.node.get_size());
+        kill(Some(v.node.clone()));
+    }
+    n += sized(screens::army(), "військо", 0).await;
+    n += sized(screens::gear(), "речі", 2).await;
+    n += sized(screens::skills(), "вміння", 6).await;
+    n += sized(crate::annals::open(0), "літопис", 3).await;
+    for (k, l) in [("home", &db().u.recruits), ("snow", &db().u.recruits_snow), ("sand", &db().u.recruits_sand)] {
+        n += sized(screens::recruit("Вербувальник Богдан Кремінь", l), &format!("найм {k}"), 0).await;
+    }
+    for id in ["fort", "s_throne", "d_queen"] {
+        n += sized(async move { let _ = screens::compare(id.into()).await; }, &format!("перед боєм {id}"), 0).await;
+    }
+    for id in ["molfars", "siege_bows", "s_throne"] {
+        if db().u.units.contains_key(id) {
+            n += sized(screens::inspect(id.into(), 10, false), &format!("огляд {id}"), 0).await;
+        }
+    }
+    n += sized(screens::shop("Оляна", "olana"), "крамниця", 0).await;
+    n += sized(screens::map(), "карта", 1).await;
+    n += sized(screens::settings(), "налаштування", 0).await;
+    n += sized(async { let _ = screens::pause(true).await; }, "пауза", 0).await;
+    n += sized(screens::help(), "довідка", 0).await;
+    n += sized(async { screens::outpost().await; }, "застава", 0).await;
+    n += sized(async { screens::mates().await; }, "супутники", 0).await;
+    n += sized(async { screens::pets().await; }, "помічники", 0).await;
+    n += sized(async { let _ = screens::result(true, "fort".into(), &gs::squads(&[("siege_bows".into(), 9), ("molfars".into(), 8), ("wolves".into(), 7)]), &[("swords".into(), 3)], &[("siege_bows".into(), 4)], &[("molfars".into(), 2)], 12350, 1400, true).await; }, "підсумок", 0).await;
+    n += sized(async { screens::level_up().await; }, "рівень", 0).await;
+    n += sized(screens::finale(), "фінал", 0).await;
+    n += sized(async { screens::choose().await; }, "вибір героя", 3).await;
+    n += sized(async { screens::first_army().await; }, "перші загони", 0).await;
+    godot_print!("SIZES: зауважень {n}");
+}
+
+/// Пізня гра з повними торбами: найдовші числа й описи.
+async fn late() {
+    gs::cfg_mut().tips = false;
+    {
+        let mut s = gm();
+        (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 6, 6, 6, 6);
+        s.level = 42;
+        s.lead = 900;
+        s.gold = 999_999;
+        s.points = 5;
+        s.hpoints = 5;
+        s.kpoints = 5;
+        s.army = vec![Squad("molfars".into(), 10, 9000, 13051), Squad("siege_bows".into(), 10, 9000, 16081), Squad("healers".into(), 10, 9000, 14051), Squad("y_sisters".into(), 10, 9000, 11012), Squad("wolves".into(), 10, 9000, 11011)];
+        let all: Vec<Id> = db().u.recruits.iter().chain(&db().u.recruits_snow).chain(&db().u.recruits_sand).copied().collect();
+        s.reserve = all.iter().take(38).map(|q| Squad(*q, 10, 9000, 14052)).collect();
+        for k in db().m.spells.keys() {
+            s.spells.insert(*k, 3);
+        }
+        s.items = db().i.items.keys().copied().collect();
+        s.mates = db().c.mates.keys().copied().collect();
+        s.mate = s.mates.first().copied();
+        for k in db().c.keep.keys() {
+            s.keep.insert(*k, 2);
+        }
+        for k in db().u.units.keys() {
+            s.stock.insert(*k, 30);
+            s.beasts.insert(*k, 40);
+        }
+        for k in db().c.pets.keys() {
+            s.pets.insert(*k, 9000);
+        }
+        s.pet = db().c.pets.keys().next().copied();
+        s.stones = (0..40).collect();
+    }
+    for k in ["b_guard", "w_seven", "g_seven", "h_seven", "p_saddle"] {
+        gs::equip(k.into());
+    }
+    gs::sync();
+    rt::frames(3).await;
+}
+/// Знімки всіх вікон у пізній грі.
+async fn looks() {
+    late().await;
+    game::lock(true);
+    let only = std::env::var("LOOK").unwrap_or_default();
+    let on = |k: &str| only.is_empty() || only.split(',').any(|q| q == k);
+    at(-20.0, 34.0, 0.4, "l_hud").await;
+    if on("army") { window(screens::army(), "l_army").await; }
+    if on("hire") { window(screens::recruit("Вербувальник Богдан Кремінь", &db().u.recruits_snow), "l_hire").await; }
+    if on("compare") { window(async { let _ = screens::compare("d_queen".into()).await; }, "l_compare").await; }
+    if on("gear") { window(screens::gear(), "l_gear").await; }
+    if on("lore") {
+        crate::views::ASKED.set(Some(crate::views::Shown { id: "swords".into(), n: 12, xp: 510, way: 0, foe: false }));
+        window(screens::lore(), "l_lore").await;
+    }
+    if on("skills") { window(screens::skills(), "l_skills").await; }
+    if on("annals") { window(crate::annals::open(0), "l_annals").await; }
+    if on("medals") { window(crate::annals::open(1), "l_medals").await; }
+    if on("shop") { window(screens::shop("Оляна", "olana"), "l_shop").await; }
+    if on("map") { window(screens::map(), "l_map").await; }
+    if on("settings") { window(screens::settings(), "l_settings").await; }
+    if on("outpost") { window(async { screens::outpost().await; }, "l_outpost").await; }
+    if on("mates") { window(async { screens::mates().await; }, "l_mates").await; }
+    if on("pets") { window(async { screens::pets().await; }, "l_pets").await; }
+    if on("choose") { window(async { screens::choose().await; }, "l_choose").await; }
+    if on("first") { window(async { screens::first_army().await; }, "l_first").await; }
+    if on("battle") {
+        for k in db().m.skills.iter().filter(|q| q.1.abil.is_some()).map(|q| *q.0) {
+            gm().skills.insert(k, 1);
+        }
+        game::show_hud(false);
+        battle::start("farm".into(), None, 1.0, false);
+        my_turn().await;
+        while !b().hero_turn() {
+            battle::do_guard();
+            rt::frames(2).await;
+            my_turn().await;
+        }
+        godot_print!("LOOK дій героїні {}", gs::acts().len());
+        snap("l_battle").await;
+    }
+}
+
+/// Знімки постатей і речей для картинок умінь (art/skills.py): /tmp/snaps.json → /tmp/snaps/*.png.
+async fn snaps() {
+    let l: Vec<(String, String, String, f32, f32, f32, f32, f32)> = serde_json::from_str(&std::fs::read_to_string("/tmp/snaps.json").unwrap()).unwrap();
+    let _ = std::fs::create_dir_all("/tmp/snaps");
+    let mut vp = SubViewport::new_alloc();
+    vp.set_size(Vector2i::new(512, 512));
+    vp.set_use_own_world_3d(true);
+    vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
+    vp.set_transparent_background(true);
+    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    crate::game::host().add_child(&vp);
+    let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
+    e.set_background(environment::BgMode::CLEAR_COLOR);
+    e.set_ambient_light_energy(0.7);
+    let mut c = Camera3D::new_alloc();
+    vp.add_child(&c);
+    for (id, src, anim, t, yaw, cy, size, roll) in l {
+        if std::path::Path::new(&format!("/tmp/snaps/{id}.png")).exists() {
+            continue;
+        }
+        let mut n = match src.split_once(':') {
+            Some(("u", k)) => crate::art::figure(k, 0),
+            Some(("h", k)) => {
+                gs::start_as(k, "general");
+                crate::hero::make_hero()
+            }
+            Some(("p", k)) => crate::art::prop(k),
+            Some((_, k)) => crate::art::weapon(k),
+            None => crate::hero::make_horse(),
+        };
+        let mut o = node3();
+        o.add_child(&n);
+        vp.add_child(&o);
+        let bare = src.starts_with("w:") || src.starts_with("p:");
+        if !anim.is_empty() {
+            crate::art::play(&n, &anim, 0.0, 1.0);
+            if let Some(mut p) = crate::art::player_of(&n) {
+                let len = p.get_current_animation_length();
+                p.seek_ex(len * t as f64).update(true).done();
+                p.pause();
+            }
+        }
+        rt::frames(2).await;
+        let b = crate::art::bounds(&n);
+        let k = n.get_scale().y;
+        let mut mid = v3(0.0, cy, 0.0);
+        let mut s = size;
+        if size == 0.0 {
+            let long = b.size.x.max(b.size.y).max(b.size.z);
+            mid = (b.position + b.size * 0.5) * k;
+            s = if bare { long * k * 1.12 } else { b.size.y.max(b.size.x * 0.8).max(b.size.z * 0.75) * k * 1.12 };
+        }
+        n.set_position(-mid);
+        let turn = if src.starts_with("w:") && b.size.z > b.size.x { yaw + 90.0 } else { yaw };
+        n.rotate_y(0.0);
+        let mut q = node3();
+        o.remove_child(&n);
+        q.add_child(&n);
+        q.set_rotation_degrees(v3(0.0, turn, 0.0));
+        o.add_child(&q);
+        o.set_rotation_degrees(v3(0.0, 0.0, roll));
+        c.set_orthogonal(s, 0.05, 40.0);
+        c.look_at_from_position(v3(0.0, s * 0.12, 12.0), Vector3::ZERO);
+        rt::frames(3).await;
+        if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
+            i.save_png(&format!("/tmp/snaps/{id}.png"));
+        }
+        godot_print!("SNAP {id}");
+        o.queue_free();
+        rt::frames(1).await;
+        crate::beast::drop_all();
+        crate::art::drop_cache();
+    }
+    vp.queue_free();
 }

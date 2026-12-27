@@ -43,7 +43,7 @@ fn bar(v: &mut Gd<VBoxContainer>, w: f32, n: i32, of: i32, c: Color) {
 }
 async fn view(tab: usize, all: bool) {
     let mut w = Win::open(0.65);
-    let mut v = w.center(1200.0);
+    let mut v = w.center(1262.0);
     let ch: Chan<Ev> = Chan::new();
     let mut tabs: Vec<Gd<Button>> = vec![];
     if all {
@@ -62,6 +62,9 @@ async fn view(tab: usize, all: bool) {
             let c = ch.clone();
             w.key(k, move || c.send(Ev::Tab(e)));
         }
+        w.key("b_info", || {
+            crate::rt::spawn(crate::screens::lore());
+        });
     } else {
         heading(&mut v, "Порадник");
     }
@@ -174,7 +177,7 @@ async fn view(tab: usize, all: bool) {
                     }
                 }
                 let mut p = panel(&style(rgba(0.1, 0.08, 0.075, 0.95), EDGE, 1, 6, 18.0));
-                min_size(&p, 500.0, 500.0);
+                min_size(&p, 560.0, 500.0);
                 p.add_child(&info);
                 body.add_child(&p);
             }
@@ -208,7 +211,7 @@ async fn view(tab: usize, all: bool) {
                     continue;
                 };
                 if unit.is_none() {
-                    let u = UnitView::new(405.0);
+                    let u = UnitView::new(610.0, 430.0);
                     info.add_child(&u.node);
                     let mut x = vb(4);
                     x.set_name("more");
@@ -236,13 +239,13 @@ async fn view(tab: usize, all: bool) {
                         info.add_child(&q);
                         q.add_child(&icon(&m.icon, 96.0, METAL[n]));
                         q.add_child(&title(&m.name, 30, if n > 0 { METAL[n] } else { TEXT }));
-                        info.add_child(&wrap(&m.text, 460.0, 21, TEXT));
+                        info.add_child(&wrap(&m.text, 520.0, 21, TEXT));
                         for k in 0..3 {
                             let on = n > k;
                             let s = STEPS[k + 1];
                             info.add_child(&strong(&format!("{}: {} +{}", s[..2].to_uppercase() + &s[2..], db().i.stat_names[&m.gives].to_lowercase(), m.bonus[k]), 21, if on { METAL[k + 1] } else { DIM }));
                             info.add_child(&label(&format!("{} із {}", have.min(m.steps[k]), m.steps[k]), 18, DIM));
-                            bar(&mut info, 460.0, have, m.steps[k], if on { METAL[k + 1] } else { rgb(0.5, 0.38, 0.26) });
+                            bar(&mut info, 520.0, have, m.steps[k], if on { METAL[k + 1] } else { rgb(0.5, 0.38, 0.26) });
                         }
                     }
                     2 => {
@@ -250,20 +253,20 @@ async fn view(tab: usize, all: bool) {
                         let got = g().feats.contains(id);
                         info.add_child(&icon(&a.icon, 96.0, if got { GOLD } else { METAL[0] }));
                         info.add_child(&title(&a.name, 30, if got { GOLD } else { TEXT }));
-                        info.add_child(&wrap(&a.text, 460.0, 22, TEXT));
+                        info.add_child(&wrap(&a.text, 520.0, 22, TEXT));
                         if a.gold > 0 {
                             info.add_child(&label(&format!("Нагорода: {} золота", a.gold), 20, DIM));
                         }
                         let n = if got { a.n } else { deeds::count(&a.stat).min(a.n) };
                         info.add_child(&strong(&if got { "Здобуто".into() } else { format!("{n} із {}", a.n) }, 20, if got { GOLD } else { DIM }));
-                        bar(&mut info, 460.0, n, a.n, if got { GOLD } else { rgb(0.5, 0.38, 0.26) });
+                        bar(&mut info, 520.0, n, a.n, if got { GOLD } else { rgb(0.5, 0.38, 0.26) });
                     }
                     _ => {
                         let (c, id) = tips[i];
                         let t = &db().guide[c].tips[&id];
                         info.add_child(&label(&db().guide[c].name, 19, DIM));
                         info.add_child(&title(&t.name, 30, GOLD));
-                        info.add_child(&wrap(&teach::words(&t.text), 460.0, 23, TEXT));
+                        info.add_child(&wrap(&teach::words(&t.text), 520.0, 23, TEXT));
                     }
                 }
             }

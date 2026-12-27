@@ -11,7 +11,16 @@ use std::ops::Deref;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Найбільше воїнів в одному загоні.
-pub const MAX_STACK: i32 = 10;
+/// Скільки воїнів тримає один слот: у строю раніше зупинить лідерство.
+pub const MAX_STACK: i32 = 999;
+/// Чотири ранги військ. Один воїн вищого рангу вартий трьох нижчого: і силою, і лідерством.
+pub const TIERS: [(&str, &str, &str); 5] = [
+    ("", "", ""),
+    ("I", "базовий", "Прості воїни, їх у загоні багато. Кожен займає 10 лідерства."),
+    ("II", "кращий", "Навчені бійці. Один вартий трьох базових і займає 30 лідерства."),
+    ("III", "середній", "Досвідчені майстри. Один вартий трьох із рангу II і займає 90 лідерства."),
+    ("IV", "високий", "Велетні, змії й легенди. Один вартий трьох із рангу III і займає 270 лідерства."),
+];
 
 /// Короткий ідентифікатор: копіюється, як число, а порівнюється, як рядок.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -202,7 +211,13 @@ pub struct Unit {
     /// Скільки здоров'я кожен воїн сам повертає пораненому загонові на початку ходу.
     #[serde(default)]
     pub tend: i32,
-    /// Велика істота: на полі видно не більше двох.
+    /// Ранг 1..4; 0 — ватажки та ті, кого не наймають.
+    #[serde(default)]
+    pub tier: i32,
+    /// Сила одного воїна до появи рангів: потрібна лише старим збереженням.
+    #[serde(default)]
+    pub was: f32,
+    /// Велика істота.
     #[serde(default)]
     pub big: i32,
     #[serde(default)]
@@ -402,12 +417,6 @@ pub struct Spell {
     pub text: String,
 }
 
-#[derive(Deserialize, Debug)]
-pub struct Path {
-    pub name: String,
-    #[serde(deserialize_with = "color")]
-    pub col: Color,
-}
 
 /// Гілка дерева вмінь: `pool` каже, чиї очки вона бере — війська чи героїні.
 #[derive(Deserialize, Debug)]
@@ -700,7 +709,6 @@ pub struct Magic {
     pub own_start: Vec<(Id, i32)>,
     pub start: Vec<(Id, i32)>,
     pub spells: Map<Spell>,
-    pub paths: Map<Path>,
     pub branches: Vec<Branch>,
     pub skills: Map<Skill>,
     /// Бойові дії героїні.
@@ -793,7 +801,6 @@ pub struct Choice {
     pub text: String,
     pub gold: i32,
     pub xp: i32,
-    pub path: Id,
     #[serde(default)]
     pub stat: Map<i32>,
     #[serde(default)]
@@ -1139,4 +1146,12 @@ pub fn rating(mine: f32, theirs: f32) -> (&'static str, Color) {
         r if r < 1.3 => ("Важкий бій", Color::from_rgb(1.0, 0.7, 0.3)),
         _ => ("Смертельна небезпека", Color::from_rgb(1.0, 0.35, 0.25)),
     }
+}
+
+/// Історія загону й порада, як ним битися: `загін|історія|порада`.
+pub fn about(id: &str) -> Option<(&'static str, &'static str)> {
+    include_str!("../data/about.txt").lines().find_map(|l| {
+        let mut q = l.splitn(3, '|');
+        (q.next() == Some(id)).then(|| (q.next().unwrap_or(""), q.next().unwrap_or("")))
+    })
 }

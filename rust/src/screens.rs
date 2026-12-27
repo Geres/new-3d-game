@@ -5,7 +5,7 @@ use crate::rt::Chan;
 use crate::ui::*;
 use crate::util::*;
 use crate::views::{HeroView, HireCard, UnitView};
-use crate::{game, player, snd, tree, world};
+use crate::{game, player, snd, tree, views, world};
 use godot::builtin::Side;
 use godot::classes::box_container::AlignmentMode;
 use godot::classes::control::{FocusMode, GrowDirection, LayoutPreset, LayoutPresetMode, SizeFlags};
@@ -17,6 +17,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 thread_local! {
+    static LORE: Cell<bool> = const { Cell::new(false) };
     static STACK: RefCell<Vec<Gd<ColorRect>>> = const { RefCell::new(Vec::new()) };
     /// Дія на X / Tab у відкритому вікні.
     static ALT: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
@@ -27,6 +28,7 @@ pub fn busy() -> bool {
     STACK.with(|s| !s.borrow().is_empty())
 }
 pub fn drop_all() {
+    LORE.set(false);
     STACK.with(|s| s.borrow_mut().drain(..).for_each(|w| kill(Some(w))));
     ALT.with(|a| *a.borrow_mut() = None);
     KEYS.with(|a| a.borrow_mut().clear());
@@ -95,7 +97,7 @@ pub fn input(e: &Gd<InputEvent>) -> bool {
         let mut l = vec![];
         buttons(&top.upcast(), &mut l);
         let text = |b: &Gd<Button>| b.get_text().to_string();
-        if let Some(b) = l.last_mut().filter(|b| ["Готово", "Закрити", "Далі", "Відступити", "Вийти", "Бувай", "Назад"].contains(&text(b).as_str())) {
+        if let Some(b) = l.last_mut().filter(|b| ["Готово", "Закрити", "Далі", "Відступити", "Вийти", "Бувай", "Назад", "Мандрувати далі"].contains(&text(b).as_str())) {
             b.emit_signal("pressed", &[]);
         } else if let Some(b) = l.first_mut().filter(|b| text(b) == "Продовжити") {
             b.emit_signal("pressed", &[]);
@@ -233,7 +235,9 @@ enum Hire {
 }
 /// Вікно найму: ліворуч своє військо, праворуч новобранці, посередині дві картки поруч.
 pub async fn recruit(who: &str, ids: &'static [Id]) {
-    let ids: &'static [Id] = Box::leak(crate::far::mine(ids).into_boxed_slice());
+    let mut l = crate::far::mine(ids);
+    l.sort_by_key(|i| (unit(i).tier, unit(i).cost));
+    let ids: &'static [Id] = Box::leak(l.into_boxed_slice());
     crate::teach::first("hire").await;
     crate::teach::first("lead").await;
     let mut w = Win::open(0.55);
@@ -313,7 +317,7 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
     f.add_child(&price);
     f.add_child(&spacer());
     let mut take: Vec<(Gd<Button>, i32)> = vec![];
-    for (k, t, n, wd) in [("ui_accept", "Найняти 1", 1, 140.0), ("b_wait", "Найняти 5", 5, 140.0), ("army", "Найняти всіх", 99, 170.0)] {
+    for (k, t, n, wd) in [("ui_accept", "Найняти 1", 1, 140.0), ("b_wait", "Найняти 10", 10, 150.0), ("army", "Повний загін", 99, 170.0)] {
         f.add_child(&hint(k, "", 19).0);
         let c = ch.clone();
         let mut b = button(t, wd, move || c.send(Hire::Take(None, n)));
@@ -328,7 +332,8 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
     let c = ch.clone();
     w.alt(move || c.send(Hire::Take(None, 99)));
     let c = ch.clone();
-    w.key("b_wait", move || c.send(Hire::Take(None, 5)));
+    w.key("b_wait", move || c.send(Hire::Take(None, 10)));
+    lore_key(&w);
     let mut sel = ids[0];
     let mut mate: Option<usize> = None;
     let mut rebuild = true;
@@ -364,6 +369,12 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
         let stock = g().stock.get(&sel).copied().unwrap_or(0);
         let with = own.map(|i| (army[i].0, army[i].2, army[i].3));
         new.show((sel, 0, 0), &format!("у тебе {}", have(&sel)), with);
+        // «Докладно» розповідає про того, на кому стоїть вибір
+        let ask = match mate {
+            Some(i) if i < army.len() => views::Shown { id: army[i].0, n: army[i].1, xp: army[i].2, way: army[i].3, foe: false },
+            _ => views::Shown { id: sel, n: have(&sel), xp: 0, way: 0, foe: false },
+        };
+        views::ASKED.set(Some(ask));
         match with {
             Some(q) => old.show(q, &format!("воїнів {} із {}", army[own.unwrap()].1, g::cap(&q.0)), None),
             None => old.empty("У тебе ще немає жодного загону. Найми перший."),
@@ -378,7 +389,8 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
         } else if can < 1 {
             "Немає місця ні у війську, ні в резерві".into()
         } else {
-            format!("Один: {} зол.    Усі {can}: {} зол.", g::cost(&sel), g::cost(&sel) * can)
+            let n = full(&sel);
+            format!("Один: {} зол.    Повний загін, ще {n}: {} зол.", g::cost(&sel), g::cost(&sel) * n)
         });
         for (b, n) in &mut take {
             b.set_disabled(can < if *n == 99 { 1 } else { *n });
@@ -401,7 +413,7 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
             Hire::Take(id, n) => {
                 sel = id.unwrap_or(sel);
                 let can = g::can_hire(&sel);
-                let n = if n == 99 { can } else { n };
+                let n = if n == 99 { full(&sel) } else { n };
                 if n < 1 || can < n {
                     snd::play("error", 0.5);
                     continue;
@@ -414,6 +426,11 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
         }
     }
     w.close();
+}
+/// Скільки бракує загонові до повного; коли він повний, решту можна брати в резерв.
+fn full(id: &str) -> i32 {
+    let (can, room) = (g::can_hire(id), g::room(id, g::List::Army));
+    if room > 0 { can.min(room) } else { can.min(g::cap(id).max(1)) }
 }
 /// Наймає воїнів і рухає перше завдання.
 pub fn hire(id: Id, n: i32) {
@@ -474,7 +491,7 @@ pub async fn army() {
     }
     let mut body = vb(8);
     left.add_child(&body);
-    let mut view = UnitView::new(400.0);
+    let mut view = UnitView::new(500.0, 480.0);
     h.add_child(&view.node);
     let mut f = hb(24);
     v.add_child(&f);
@@ -488,6 +505,7 @@ pub async fn army() {
     w.alt(move || c.send(Army::Alt));
     let c = ch.clone();
     w.key("b_wait", move || c.send(Army::Way));
+    lore_key(&w);
     let mut hold: Option<i32> = None;
     let mut at = (0usize, -1i32);
     let mut rebuild = true;
@@ -632,18 +650,48 @@ pub async fn ways() {
 
 /// Огляд одного загону просто в бою.
 pub async fn inspect(id: Id, n: i32, foe: bool) {
-    let mut w = Win::open(0.5);
-    let mut v = w.center(0.0);
+    views::ASKED.set(Some(views::Shown { id, n, xp: 0, way: 0, foe }));
+    lore().await;
+}
+/// «Докладно»: повна картка загону поверх будь-якого вікна. Після закриття все під нею працює, як і працювало.
+pub async fn lore() {
+    let Some(now) = views::ASKED.get() else { return };
+    if LORE.replace(true) {
+        return;
+    }
+    let keys = KEYS.with(|k| std::mem::take(&mut *k.borrow_mut()));
+    let alt = ALT.with(|a| a.borrow_mut().take());
+    let was = game::ui_root().get_viewport().and_then(|v| v.gui_get_focus_owner());
+    let mut w = Win::open(0.55);
+    let mut v = w.center(1130.0);
     let ch: Chan<()> = Chan::new();
-    let mut u = UnitView::new(460.0);
-    v.add_child(&u.node);
-    u.show(id, n, foe);
+    let mut h = hb(18);
+    v.add_child(&h);
+    let mut card = UnitView::new(470.0, 570.0);
+    h.add_child(&card.node);
+    card.show_as(now.id, now.n, now.xp, now.way, now.foe);
+    card.bare();
+    h.add_child(&views::lore_page(now, 596.0, 570.0));
     let c = ch.clone();
-    let mut b = button("Закрити", 160.0, move || c.send(()));
+    let mut b = button("Закрити", 170.0, move || c.send(()));
+    b.set_h_size_flags(SizeFlags::SHRINK_END);
     v.add_child(&b);
     b.grab_focus();
+    let c = ch.clone();
+    w.key("b_info", move || c.send(()));
     ch.recv().await;
     w.close();
+    KEYS.with(|k| *k.borrow_mut() = keys);
+    ALT.with(|a| *a.borrow_mut() = alt);
+    if let Some(mut f) = was.filter(|f| f.is_instance_valid() && f.is_inside_tree()) {
+        f.grab_focus();
+    }
+    LORE.set(false);
+}
+fn lore_key(w: &Win) {
+    w.key("b_info", || {
+        crate::rt::spawn(lore());
+    });
 }
 
 // ---------- перед боєм ----------
@@ -671,7 +719,7 @@ pub async fn compare(id: Id) -> bool {
     let mut h = hb(14);
     h.set_alignment(AlignmentMode::CENTER);
     v.add_child(&h);
-    let mut view = UnitView::new(370.0);
+    let mut view = UnitView::new(560.0, 430.0);
     let mut cols = [grid(3, 6, 6), grid(3, 6, 6)];
     for k in 0..2 {
         let mut c = vb(6);
@@ -715,6 +763,7 @@ pub async fn compare(id: Id) -> bool {
     }
     snd::play("horn", 0.5);
     view.show("hero".into(), 1, false);
+    lore_key(&w);
     let mut hold: Option<usize> = None;
     let mut to: Option<usize> = None;
     let mut rebuild = true;
@@ -1212,12 +1261,11 @@ pub async fn gear() {
             }
             if tab == 6 && pick.is_none() {
                 for id in &known {
-                    let d = db::spell(id);
                     let mut b = cell(None, "book", 76.0);
                     clear_kids(&b);
-                    let i = icon(&d.icon, 0.0, d.col);
+                    let i = spell_pic(id, 0.0);
                     b.add_child(&i);
-                    dock(&i, LayoutPreset::FULL_RECT, 13);
+                    dock(&i, LayoutPreset::FULL_RECT, 4);
                     touch(&b, *id, false);
                     bag.add_child(&b);
                     foc.get_or_insert(b);
@@ -1502,7 +1550,7 @@ pub async fn shop(who: &str, key: &'static str) {
                     let d = db::spell(&id);
                     let pr = g::cheap(d.price);
                     let (mut b, mut q) = row_button(430.0, 52.0, 7);
-                    q.add_child(&icon(&d.icon, 36.0, d.col));
+                    q.add_child(&spell_pic(&id, 42.0));
                     let n = title(&format!("Сувій: {}", d.name), 21, d.col.lightened(0.25));
                     expand(&n);
                     q.add_child(&n);
@@ -1679,22 +1727,19 @@ pub async fn skills() {
     let mut r0 = wrap("", 356.0, 20, TEXT);
     let mut r1 = wrap("", 356.0, 20, rgb(0.7, 1.0, 0.6));
     let mut rq = wrap("", 356.0, 19, rgb(1.0, 0.72, 0.5));
-    let pp = wrap("", 356.0, 18, DIM);
+    // опис має сталу висоту, щоб кнопка під ним не стрибала
+    let (cell, mut tell) = fixed(356.0, 350.0);
+    tell.add_theme_constant_override("separation", 8);
+    let mut big = icon("star", 104.0, Color::WHITE);
+    tell.add_child(&big);
+    s.add_child(&cell);
     for l in [&nm, &r0, &r1, &rq] {
-        s.add_child(l);
+        tell.add_child(l);
     }
     let c = ch.clone();
     let mut go = button("Вивчити", 0.0, move || c.send(Skl::Learn));
     go.set_focus_mode(FocusMode::NONE);
     s.add_child(&go);
-    s.add_child(&space_down());
-    s.add_child(&pp);
-    {
-        // рішення в завданнях теж щось дають
-        let names = &db().m.paths;
-        let l: Vec<String> = g::PATHS.iter().filter(|q| g().paths.get(q.0).copied().unwrap_or(0) > 0).map(|q| { let n = g().paths[q.0]; format!("{} {n} ({} +{})", names[q.0].name, db().i.stat_names[q.1], n * q.2) }).collect();
-        pp.clone().set_text(&if l.is_empty() { "Твої рішення в завданнях теж додають сили: Порядок лідерства, Сила атаки, Анархія здобичі, Майстерність мани.".into() } else { format!("Твої рішення: {}", l.join(", ")) });
-    }
     let mut f = hb(20);
     v.add_child(&f);
     f.add_child(&hint("ui_accept", "Вивчити", 19).0);
@@ -1737,6 +1782,7 @@ pub async fn skills() {
         if let Some(t) = sel {
             let d = &db().m.skills[&t];
             let r = g::rank_of(&t);
+            big.set_texture(&skill_pic(&t, 0.0).get_texture().unwrap());
             nm.set_text(&g::call(&d.name));
             nm.set_modulate(db().m.branches[d.b].col.lightened(0.2));
             r0.set_text(&if r > 0 { format!("Зараз ({r} з {}): {}", d.vals.len(), d.tell(r)) } else { format!("Ще не вивчено. Рангів: {}", d.vals.len()) });
@@ -1861,7 +1907,7 @@ pub async fn first_army() -> bool {
     h.add_child(&l);
     let mut gr = grid(6, 6, 10);
     l.add_child(&gr);
-    let mut view = UnitView::new(430.0);
+    let mut view = UnitView::new(560.0, 440.0);
     h.add_child(&view.node);
     let (hero, class, diff) = {
         let s = g();
@@ -1906,6 +1952,7 @@ pub async fn first_army() -> bool {
     f.add_child(&button("Назад", 150.0, move || c.send(First::Back)));
     let c = ch.clone();
     w.alt(move || c.send(First::Go));
+    lore_key(&w);
     bs[on.first().copied().unwrap_or(0)].grab_focus();
     let ok = loop {
         cnt.set_text(&format!("Обрано {} із 3", on.len()));
@@ -2052,7 +2099,7 @@ async fn choose_hero(again: bool) -> bool {
         info.add_child(&wrap(&format!("Перевага: {}", d.perk), 490.0, 20, TEXT));
         let mut q = hb(10);
         info.add_child(&q);
-        q.add_child(&icon(&a.icon, 40.0, GOLD));
+        q.add_child(&act_pic(&d.act, 56.0, GOLD));
         let mut t = vb(0);
         q.add_child(&t);
         t.add_child(&strong(&format!("Бойова навичка: {}", a.name), 20, GOLD));
@@ -2359,17 +2406,17 @@ pub async fn result(win: bool, id: Id, lost: &[Squad], back: &[(Id, i32)], hurt:
 pub async fn level_up() {
     snd::play("magic", 1.0);
     let t = format!("Новий рівень: {}", g().level);
-    say(&t, &format!("Лідерство +12, а очок умінь тепер більше: +9 для війська й магії, +6 для героїні, +3 для класу. Вільних очок для війська й магії: {}, для героїні: {}, для класу: {}. Розподіли їх у дереві вмінь.", g().points, g().hpoints, g().kpoints)).await;
+    say(&t, &format!("Лідерство +12, і нові очки вмінь. Вільних очок для війська й магії: {}, для героїні: {}, для класу: {}. Розподіли їх у дереві вмінь.", g().points, g().hpoints, g().kpoints)).await;
     skills().await;
 }
 
 // ---------- налаштування й довідка ----------
 pub async fn settings() {
     let mut w = Win::open(0.6);
-    let mut v = w.center(700.0);
+    let mut v = w.center(1150.0);
     let ch: Chan<()> = Chan::new();
     v.add_child(&title("Налаштування", 34, GOLD));
-    let mut gr = grid(2, 24, 14);
+    let mut gr = grid(4, 20, 13);
     v.add_child(&gr);
     type Get = fn(&mut g::Cfg) -> &mut f32;
     let sl: [(&str, Get, f32, f32); 3] = [("Музика", |c| &mut c.music, 0.0, 1.0), ("Звуки", |c| &mut c.sfx, 0.0, 1.0), ("Чутливість камери", |c| &mut c.sens, 0.4, 2.0)];
@@ -2380,7 +2427,7 @@ pub async fn settings() {
         s.set_max(b as f64);
         s.set_step(0.05);
         s.set_value(*f(&mut cfg_mut()) as f64);
-        min_size(&s, 360.0, 32.0);
+        min_size(&s, 300.0, 32.0);
         let c = s.clone();
         now_on(&s, "value_changed", move || {
             *f(&mut cfg_mut()) = c.get_value() as f32;
@@ -2402,17 +2449,20 @@ pub async fn settings() {
             },
             3 => yes(cfg().invert).into(),
             4 => yes(cfg().tips).into(),
+            5 => ["Вимкнено", "Прості", "Повні"][cfg().shadows.clamp(0, 2) as usize].into(),
+            6 => ["Легкі", "Звичайні", "Чіткі"][cfg().tex.clamp(0, 2) as usize].into(),
             _ => db::HARD[g().diff.clamp(0, 2) as usize].0.into(),
         }
     };
     // складність змінюється лише в самій грі
     let play = crate::player::ready();
-    for (k, t) in ["Графіка", "На весь екран", "Частота кадрів", "Інвертувати камеру", "Підказки", "Складність боїв"].into_iter().enumerate().take(if play { 6 } else { 5 }) {
+    // графіка стоїть поруч: загальна, тіні, текстури
+    for (k, t) in [(0, "Графіка"), (5, "Тіні"), (6, "Текстури"), (1, "На весь екран"), (2, "Частота кадрів"), (3, "Інвертувати камеру"), (4, "Підказки"), (7, "Складність боїв")].into_iter().filter(|q| q.0 != 7 || play) {
         gr.add_child(&label(t, 22, TEXT));
         let me: Rc<RefCell<Option<Gd<Button>>>> = Rc::default();
         let m = me.clone();
-        let b = button(&read(k), 360.0, move || {
-            if k == 5 {
+        let b = button(&read(k), 300.0, move || {
+            if k == 7 {
                 let mut s = gm();
                 s.diff = (s.diff + 1) % 3;
             } else {
@@ -2429,8 +2479,13 @@ pub async fn settings() {
                         }
                     }
                     3 => c.invert = !c.invert,
+                    5 => c.shadows = (c.shadows + 1) % 3,
+                    6 => c.tex = (c.tex + 1) % 3,
                     _ => c.tips = !c.tips,
                 }
+            }
+            if [0, 5, 6].contains(&k) && world::ready() {
+                world::wm().quality();
             }
             if k == 1 {
                 game::apply_window();

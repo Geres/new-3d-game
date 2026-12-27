@@ -127,6 +127,7 @@ pub struct World {
     pub env: Gd<Environment>,
     pub sky: Gd<ProceduralSkyMaterial>,
     pub sun: Gd<DirectionalLight3D>,
+    shaded: (i32, f32),
     pub body: Gd<StaticBody3D>,
     pub grass: Gd<Node3D>,
     pub chest: Option<Gd<Node3D>>,
@@ -164,6 +165,16 @@ pub fn w() -> Ref<'static, World> {
 }
 pub fn wm() -> RefMut<'static, World> {
     RefMut::map(W.with(|w| *w).borrow_mut(), |w| w.as_mut().expect("світу ще немає"))
+}
+/// Тіні слухаються камери бою; якщо світ саме зайнятий, вистачить і наступного кадру.
+pub fn shade(far: f32) {
+    W.with(|w| {
+        if let Ok(mut w) = w.try_borrow_mut()
+            && let Some(w) = w.as_mut()
+        {
+            w.shade(far);
+        }
+    });
 }
 pub fn put(x: Option<World>) {
     if let Some(o) = W.with(|w| std::mem::replace(&mut *w.borrow_mut(), x)) {
@@ -204,11 +215,6 @@ fn sew() -> Gd<ArrayMesh> {
         st.set_material(&m);
         out = st.commit_ex().existing(&out).done().unwrap();
     };
-    let bx = |x: f32, y: f32, z: f32| {
-        let mut b = BoxMesh::new_gd();
-        b.set_size(v3(x, y, z));
-        b.upcast::<Mesh>()
-    };
     let rod = |a: f32, b: f32, h: f32, y: f32| {
         let mut c = CylinderMesh::new_gd();
         c.set_top_radius(a);
@@ -218,19 +224,9 @@ fn sew() -> Gd<ArrayMesh> {
         c.set_rings(1);
         (c.upcast::<Mesh>(), xform(Basis::IDENTITY, v3(0.0, y, 0.0)))
     };
-    let wave = |k: f32| (k * 1.15).sin() * 0.07;
-    let strip = |k: usize, y: f32, h: f32, d: f32| {
-        let (a, b) = (wave(k as f32), wave(k as f32 + 1.0));
-        let turn = Basis::from_axis_angle(Vector3::UP, -((b - a) / 0.13).atan());
-        (bx(0.15, h, d), xform(turn, v3(0.095 + 0.13 * k as f32, y, (a + b) * 0.5)))
-    };
-    put(vec![rod(0.028, 0.035, 1.7, 0.85)], mat(rgb(0.36, 0.23, 0.13), 0.9, 0.0, 0.0));
-    let mut g = vec![rod(0.0, 0.06, 0.2, 1.79)];
-    g.extend((0..5).map(|k| strip(k, 1.35, 0.07, 0.03)));
-    put(g, mat(rgb(1.0, 0.75, 0.3), 0.35, 0.6, 0.15));
-    // полотнище звужується до хвоста
-    put((0..6).map(|k| strip(k, 1.35, 0.56 - 0.055 * k as f32, 0.018)).collect(), mat(rgb(0.78, 0.13, 0.1), 0.85, 0.0, 0.12));
-    out
+    put(vec![rod(0.028, 0.035, 1.9, 0.95)], mat(rgb(0.36, 0.23, 0.13), 0.9, 0.0, 0.0));
+    put(vec![rod(0.0, 0.06, 0.2, 1.99), rod(0.045, 0.045, 0.05, 1.86), rod(0.045, 0.045, 0.05, 1.2)], mat(rgb(1.0, 0.75, 0.3), 0.35, 0.6, 0.15));
+    art::cloth(Some(out), v3(0.03, 1.83, 0.0), 0.95, 0.6, 0.28, rgb(0.72, 0.08, 0.06), 0.11)
 }
 
 impl World {
@@ -262,6 +258,7 @@ impl World {
             env: Environment::new_gd(),
             sky: ProceduralSkyMaterial::new_gd(),
             sun: DirectionalLight3D::new_alloc(),
+            shaded: (-1, 0.0),
             body,
             grass,
             chest: None,
@@ -739,11 +736,6 @@ impl World {
         s.set_rotation_degrees(v3(-33.0, 52.0, 0.0));
         s.set_color(rgb(1.0, 0.87, 0.7));
         s.set_param(Param::ENERGY, 1.6);
-        s.set_shadow(true);
-        s.set_shadow_mode(directional_light_3d::ShadowMode::PARALLEL_2_SPLITS);
-        s.set_param(Param::SHADOW_SPLIT_1_OFFSET, 0.22);
-        s.set_param(Param::SHADOW_BLUR, 1.2);
-        s.set_param(Param::SHADOW_NORMAL_BIAS, 1.4);
         self.root.add_child(&*s);
         self.quality();
         if self.def.cycle {
@@ -754,13 +746,46 @@ impl World {
     pub fn quality(&mut self) {
         let q = g::cfg().quality.clamp(0, 2) as usize;
         self.env.set_ssao_enabled(q >= 1);
-        self.sun.set_param(Param::SHADOW_MAX_DISTANCE, [40.0, 70.0, 100.0][q]);
+        self.shade([40.0, 70.0, 100.0][q]);
         let mut v = root();
+        // легкі текстури беруть меншу копію картки, чіткі не розпливаються на схилах і дахах
+        let t = g::cfg().tex.clamp(0, 2) as usize;
+        v.set_texture_mipmap_bias([1.0, 0.0, -0.4][t]);
+        v.set_anisotropic_filtering_level([viewport::AnisotropicFiltering::DISABLED, viewport::AnisotropicFiltering::ANISOTROPY_4X, viewport::AnisotropicFiltering::ANISOTROPY_16X][t]);
         v.set_msaa_3d([viewport::Msaa::DISABLED, viewport::Msaa::MSAA_2X, viewport::Msaa::MSAA_4X][q]);
         v.set_scaling_3d_scale(sharpness());
         for n in self.grass.get_children().iter_shared() {
             n.cast::<GeometryInstance3D>().set_visibility_range_end([30.0, 46.0, 70.0][q]);
         }
+    }
+
+    /// Тіні за налаштуванням: повні, прості (одна карта, лише поблизу) або самі плями під ногами.
+    pub fn shade(&mut self, far: f32) {
+        use directional_light_3d::ShadowMode;
+        use rendering_server::ShadowQuality;
+        let q = g::cfg().shadows.clamp(0, 2);
+        // бій кличе сюди щокадру з камерою: перебудовувати карту тіней треба лише після змін
+        let far = far.round();
+        if self.shaded == (q, far) {
+            return;
+        }
+        let same = self.shaded.0 == q;
+        self.shaded = (q, far);
+        let s = &mut self.sun;
+        s.set_param(Param::SHADOW_MAX_DISTANCE, if q == 2 { far } else { far.min(if crate::battle::on_field() { far } else { 34.0 }) });
+        if same {
+            return;
+        }
+        s.set_shadow(q > 0);
+        s.set_shadow_mode(if q == 2 { ShadowMode::PARALLEL_2_SPLITS } else { ShadowMode::ORTHOGONAL });
+        s.set_param(Param::SHADOW_SPLIT_1_OFFSET, 0.22);
+        s.set_param(Param::SHADOW_BLUR, if q == 2 { 1.2 } else { 0.7 });
+        s.set_param(Param::SHADOW_NORMAL_BIAS, if q == 2 { 1.4 } else { 2.2 });
+        let mut r = RenderingServer::singleton();
+        r.directional_shadow_atlas_set_size(if q == 2 { 2048 } else { 1024 }, true);
+        r.directional_soft_shadow_filter_set_quality(if q == 2 { ShadowQuality::SOFT_LOW } else { ShadowQuality::HARD });
+        // без тіней людей і звірів тримає на землі проста темна пляма
+        art::spots(q == 0);
     }
 
     // ---------- рослини ----------
@@ -1028,6 +1053,7 @@ impl World {
         self.add(&n);
         art::play(&n, anim, 0.0, 1.0);
         art::shuffle(&n, self.rng.randf() * 2.0);
+        art::spot(&mut n, 0.5);
         let mut s = CylinderShape3D::new_gd();
         s.set_radius(0.4);
         s.set_height(2.0);

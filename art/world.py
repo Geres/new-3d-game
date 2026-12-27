@@ -93,7 +93,31 @@ def bark(name, mean, seed, fis=70, lich=.4, stretch=.16):
 
 
 def stone():
-    im, h, _ = rock(); mo = ss(.50, .64, fnoise(200, 1.7, 2)) * ss(.35, .55, fnoise(201, 1.0, 10)); im = im * 1.25; im = im * (1 - .55 * mo[..., None]) + np.array([.17, .21, .07], np.float32) * (.6 + .8 * fnoise(202, .9, 20))[..., None] * .55 * mo[..., None]; put('nature/Rocks_Diffuse.jpg', im); put('nature/PathRocks_Diffuse.jpg', im * np.array([1.02, 1., .95], np.float32)); put('nature/Rocks_Normal.jpg', nmap(cv2.GaussianBlur(h, (0, 0), .9), 15), 94); print('rocks', im.mean((0, 1)))
+    """Скеля: світліший камінь із шарами, тріщинами й трохи моху в заглибинах."""
+    im, h, _ = rock(); e, k, _ = vor(34, 77, 40); r = np.random.default_rng(77); face = r.uniform(.80, 1.18, 34)[k].astype(np.float32); face = cv2.GaussianBlur(face, (0, 0), 1.2); cr = ss(5, .6, e); st = fnoise(210, 1.6, 2, 1e9, (.3, 1.)); band = np.abs(((st * 7) % 1) - .5) * 2; f = fnoise(211, 1.0, 20)
+    v = im.mean(-1, keepdims=True); im = v + (im - v) * .8; im = im * 1.62 * face[..., None] * (.88 + .24 * band)[..., None] * (.86 + .30 * f)[..., None] * np.array([1.03, 1.0, .95], np.float32); im = im * (1 - .5 * cr)[..., None]; rim = ss(16, 5, e) * (1 - cr) * .16; im = im * (1 + rim)[..., None]
+    mo = ss(.56, .70, fnoise(200, 1.7, 2)) * ss(.4, .6, fnoise(201, 1.0, 10)) * .42; im = im * (1 - mo[..., None]) + np.array([.27, .32, .13], np.float32) * (.6 + .8 * fnoise(202, .9, 20))[..., None] * mo[..., None]; h = h + face * .35 - cr * .3
+    put('nature/Rocks_Diffuse.jpg', im); put('nature/PathRocks_Diffuse.jpg', im * np.array([1.02, 1., .95], np.float32)); put('nature/Rocks_Normal.jpg', nmap(cv2.GaussianBlur(h, (0, 0), .9), 15), 94); print('rocks', im.mean((0, 1)))
+    d = im.mean(-1, keepdims=True) * np.array([1.38, 1.02, .66], np.float32); cv2.imwrite(A + 'nature/Rocks_Desert_Diffuse.png', (np.clip(d[..., ::-1], 0, 1) * 255).astype(np.uint8))
+
+
+def canvas():
+    """Полотно наметів і наметових дашків: лляне плетиво, шви, складки, вишита кайма."""
+    x, y = xx / S, yy / S; w = (np.sin(x * 2 * np.pi * 128) * np.sin(y * 2 * np.pi * 128) * .5 + .5); th = fnoise(301, .8, 40, 1e9, (.05, 1.)) * .5 + fnoise(302, .8, 40, 1e9, (1., .05)) * .5
+    fold = fnoise(303, 1.7, 1, 12, (.9, 3.2)); st = ss(.58, .78, fnoise(304, 1.6, 2)); seam = np.minimum(np.abs(x - .5), np.minimum(x, 1 - x)) * S; sh = ss(9, 3, seam); stitch = ss(2.4, 1., np.abs(seam - 8)) * (np.sin(y * 2 * np.pi * 46) > -.2)
+    h = w * .10 + th * .25 + fold * 1.3 + sh * .5; v = (.80 + .10 * w + .16 * (th - .5) + .38 * (fold - .5)) * (1 - .22 * ss(14, 8, seam) * (1 - sh)); im = np.array([1., .975, .93], np.float32) * v[..., None]; im = im * (1 - .16 * st[..., None] * np.array([.6, .9, 1.4], np.float32)); im = im * (1 - .4 * stitch)[..., None]
+    put('props/Canvas_BaseColor.jpg', im); put('props/Canvas_Normal.jpg', nmap(cv2.GaussianBlur(h.astype(np.float32), (0, 0), 1.), 9), 92)
+    # кайма: ромби, хрести й зубці, усе власне
+    W, H_ = 1024, 256; b = np.zeros((H_, W, 3), np.float32) + (.86, .80, .68); red = (.60, .09, .07); dk = (.16, .10, .08); n = 8; q = W / n
+    for i in range(n + 1):
+        c = (i * q, H_ / 2)
+        for r, col in ((74, red), (52, (.86, .80, .68)), (34, dk), (17, (.80, .56, .22))): cv2.fillConvexPoly(b, np.array([[c[0], c[1] - r], [c[0] + r * .8, c[1]], [c[0], c[1] + r], [c[0] - r * .8, c[1]]], np.float32).astype(np.int32), col, cv2.LINE_AA)
+        m = (c[0] + q / 2, c[1])
+        for a in (-1, 1): cv2.line(b, (int(m[0] - 16), int(m[1] - 16 * a)), (int(m[0] + 16), int(m[1] + 16 * a)), red, 7, cv2.LINE_AA)
+        for k in range(4):
+            u = c[0] + k * q / 4
+            for yy0, d in ((26, 1), (H_ - 26, -1)): cv2.fillConvexPoly(b, np.array([[u, yy0], [u + q / 4, yy0], [u + q / 8, yy0 + 22 * d]], np.float32).astype(np.int32), red, cv2.LINE_AA)
+    b[8:18] = dk; b[-18:-8] = dk; th2 = cv2.resize(th, (W, H_)); ww = cv2.resize(w, (W, H_)); b = b * (.82 + .18 * ww + .25 * (th2 - .5))[..., None]; put('props/Canvas_Hem.jpg', b); print('canvas', im.mean((0, 1)))
 
 
 # ---------- стіни й дахи ----------
@@ -116,8 +140,15 @@ def wall(folder, name, norm, rough, k=9., sat=.72, wet=0., out=None):
     old = wood * ss(.52, .74, bl) * .42; c = c * (1 - old[..., None]) + (np.array([.47, .44, .40], np.float32) * (.5 + grain)[..., None]) * old[..., None] * 1.
     li = stone_ * ss(.60, .74, fnoise(sd + 8, 1.6, 3)) * ss(.42, .60, f) * (.35 if 'Plaster' not in name else .0); c = c * (1 - li[..., None]) + np.array([.36, .38, .25], np.float32) * (.6 + .6 * f)[..., None] * li[..., None]
     if 'Tiles' in name:
-        cell = (np.floor(ground.xx / 2048 * 6).astype(int) * 7 + np.floor((ground.yy / 2048 + .115) * 4).astype(int) * 13) % 24; rr = np.random.default_rng(4); tn = rr.uniform(.72, 1.18, 24)[cell][..., None]; hu = rr.uniform(-.05, .05, 24)[cell]; c = c * tn * np.stack([1 + hu * .4, 1 + hu, 1 + hu * 1.6], -1).astype(np.float32); so = ss(.5, .72, fnoise(sd + 9, 1.6, 2)); c = c * (1 - .38 * so)[..., None]; c = c * np.array([.98, 1.0, .92], np.float32)
-    if 'Plaster' in name: e, _, _ = vor2(sd); cr = ss(3., .5, e) * ss(.56, .66, fnoise(sd + 11, 1.8, 2)); h = h - cr * .5; c *= (1 - .5 * cr)[..., None]; dr = ss(.55, .75, fnoise(sd + 12, 1.5, 2, 1e9, (1., .16))); c = c * (1 - .16 * dr)[..., None]
+        # черепиця: рівний глиняний тон, кожна трохи інша, край світліший, мох приглушений
+        gm = g(((hue > 44) & (hue < 170) & (st > .3)).astype(np.float32), 5)[..., None]; c = c * (1 - gm) + np.array([.36, .26, .15], np.float32) * (.6 + .7 * f)[..., None] * gm
+        cell = (np.floor(ground.xx / 2048 * 6).astype(int) * 7 + np.floor((ground.yy / 2048 + .115) * 4).astype(int) * 13) % 24; rr = np.random.default_rng(4); tn = cv2.GaussianBlur(rr.uniform(.86, 1.13, 24)[cell].astype(np.float32), (0, 0), 3)[..., None]; hu = rr.uniform(-.04, .05, 24)[cell]; c = c * tn * np.stack([1 + hu * .3, 1 + hu, 1 + hu * 1.6], -1).astype(np.float32)
+        so = ss(.56, .78, fnoise(sd + 9, 1.6, 2)); c = c * (1 - .16 * so)[..., None]; run = ss(.55, .8, fnoise(sd + 13, 1.4, 6, 1e9, (3., .35))); c = c * (1 - .12 * run)[..., None]
+        lip = np.clip((cv2.GaussianBlur(H, (0, 0), 2) - cv2.GaussianBlur(H, (0, 0), 12)) * 3.2, 0, .5); c = c * (1.12 + lip)[..., None] + np.array([.05, .03, .015], np.float32) * lip[..., None]
+    if 'UnevenBrick' in name:
+        # камінь світліший за глину, кожен камінь свого відтінку
+        mo = ss(.10, .2, st)[..., None]; mo = g(mo[..., 0], 2)[..., None]; big = fnoise(sd + 14, 1.8, 3, 14)[..., None]; c = c * (1 - mo) * (1.06 + .55 * (big - .5)) * np.array([1.05, 1.02, .97], np.float32) * 1.22 + c * mo * np.array([1.16, 1.08, .95], np.float32) * 1.05
+    if 'Plaster' in name: e, _, _ = vor2(sd); cr = ss(3., .5, e) * ss(.56, .66, fnoise(sd + 11, 1.8, 2)); h = h - cr * .5; c *= (1 - .32 * cr)[..., None]; dr = ss(.6, .8, fnoise(sd + 12, 1.5, 2, 1e9, (3., .3))); c = c * (1 - .10 * dr)[..., None]; m0 = c.mean((0, 1)); c = m0 + (c - m0) * .62; c = c * np.array([1.24, 1.20, 1.10], np.float32)
     c = c * (.42 + .58 * ao)[..., None]; q = out or f'{folder}/{name}'; put(q + '_BaseColor.jpg', c, 90)
     if norm == name: put(q + '_Normal.jpg', nmap(cv2.GaussianBlur(h.astype(np.float32), (0, 0), .8), k * 2), 92)
     rr = R[..., 1] if 'ORM' in rough else R[..., 0]; rr = np.clip(rr * .5 + .42 + (f - .5) * .15 * stone_ - .10 * wood * grain, .2, 1); small = lambda i: cv2.resize(i, (1024, 1024), interpolation=cv2.INTER_AREA)
@@ -130,13 +161,17 @@ def vor2(sd): return vor(60, sd, 60)
 
 
 if __name__ == '__main__':
-    w = sys.argv[1:] or ['leaves', 'tufts', 'bark', 'stone', 'walls']
+    w = sys.argv[1:] or ['leaves', 'tufts', 'bark', 'stone', 'canvas', 'walls']
     if 'leaves' in w: sprig('Leaves_NormalTree_C', 185, 146, (.37, .47, .11), .10, 1); sprig('Leaves_TwistedTree_C', 260, 104, (.68, .16, .12), .12, 2, 11, .34); pine()
     if 'tufts' in w: tufts()
     if 'bark' in w: bark('Bark_NormalTree', (.52, .36, .27), 31); bark('Bark_DeadTree', cv2.imread(B + 'nature/Bark_DeadTree.png')[..., ::-1].mean((0, 1)) / 255, 32, 60, .25); bark('Bark_TwistedTree', cv2.imread(B + 'nature/Bark_TwistedTree.png')[..., ::-1].mean((0, 1)) / 255, 33, 80, .5, .3)
     if 'stone' in w: stone()
+    if 'canvas' in w: canvas()
+    if 'roofs' in w:
+        for t in ('UnevenBrick', 'RoundTiles'): wall('village', f'T_{t}', f'T_{t}', f'T_{t}_Roughness', sat=.80 if t == 'RoundTiles' else .78)
+        wall('village', 'T_Plaster', 'T_Plaster', 'T_Plaster_ORM')
     if 'walls' in w:
-        for t in ('Brick', 'UnevenBrick', 'RoundTiles', 'WoodTrim'): wall('village', f'T_{t}', f'T_{t}', f'T_{t}_Roughness', sat=.74 if t == 'RoundTiles' else .78)
+        for t in ('Brick', 'UnevenBrick', 'RoundTiles', 'WoodTrim'): wall('village', f'T_{t}', f'T_{t}', f'T_{t}_Roughness', sat=.80 if t == 'RoundTiles' else .78)
         wall('village', 'T_RedBrick', 'T_Brick', 'T_Brick_Roughness', sat=.66)
         for t in ('Plaster', 'RockTrim'): wall('village', f'T_{t}', f'T_{t}', f'T_{t}_ORM')
         for t in ('Furniture', 'Props'): wall('props', f'T_Trim_{t}', f'T_Trim_{t}', f'T_Trim_{t}_ORM')
