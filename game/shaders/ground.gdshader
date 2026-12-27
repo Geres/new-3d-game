@@ -7,6 +7,7 @@ uniform float paved = 0.0;
 uniform float snow = 0.0;
 uniform float bog = 0.0;
 uniform float sand = 0.0;
+global uniform float land_wet;
 varying vec3 wp;
 varying vec3 wn;
 void vertex(){ wp = VERTEX; wn = NORMAL; }
@@ -122,6 +123,10 @@ void fragment(){
 		AO_LIGHT_AFFECT = 0.3;
 		ro = clamp(ro - (rel.z - 0.5) * 0.10 - (paved > 0.5 ? road * 0.25 * rel.z : 0.0), 0.05, 1.0);
 	}
+	// під дощем земля темніша, у западинах блищить
+	float pool = land_wet * smoothstep(0.42, 0.62, b * 0.7 + (1.0 - slope * 6.0) * 0.18);
+	col *= 1.0 - 0.3 * land_wet;
+	ro = mix(ro, 0.22, pool * 0.75);
 	ALBEDO = col;
 	EMISSION = vec3(1.0, 0.25, 0.03) * ember * 1.6 * (0.7 + 0.3 * sin(TIME * 1.3 + p.x));
 	ROUGHNESS = ro;

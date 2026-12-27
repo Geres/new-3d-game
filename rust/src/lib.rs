@@ -14,6 +14,7 @@ mod views;
 mod tree;
 mod terrain;
 mod world;
+mod sky;
 mod life;
 mod city;
 mod crypt;

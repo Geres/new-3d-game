@@ -179,7 +179,7 @@ pub struct Battle {
     pub root: Gd<Node3D>,
     pub id: Id,
     def: &'static BattleDef,
-    pos: Vector3,
+    pub pos: Vector3,
     yaw: f32,
     land: Land,
     pub cells: Vec<Cell>,

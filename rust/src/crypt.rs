@@ -44,7 +44,6 @@ impl World {
         e.set_fog_light_color(rgb(0.03, 0.05, 0.075));
         e.set_fog_aerial_perspective(0.0);
         e.set_fog_sun_scatter(0.0);
-        e.set_fog_sky_affect(0.0);
         e.set_glow_intensity(0.8);
         s.set_param(Param::ENERGY, 0.3);
         s.set_color(rgb(0.5, 0.65, 1.0));

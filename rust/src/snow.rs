@@ -5,9 +5,8 @@ use crate::g::{self, changed, g, gm, toast};
 use crate::snd;
 use crate::terrain::{SNOW_FLATS, on, y};
 use crate::util::*;
-use crate::world::{Act, Loader, World, cell_free, cell_of, folk, held, particles};
+use crate::world::{Act, Loader, World, cell_free, cell_of, folk, held};
 use godot::classes::base_material_3d::{BillboardMode, Feature};
-use godot::classes::particle_process_material::{EmissionShape, Parameter};
 use godot::classes::*;
 use godot::prelude::*;
 use std::collections::HashSet;
@@ -39,7 +38,6 @@ const SRC: [(f32, f32, Ray); 2] = [(-10.0, -5.0, Ray::Red), (-10.0, 8.0, Ray::Bl
 const GOAL: [(f32, f32, Ray); 2] = [(10.0, 5.0, Ray::Red), (-5.0, -10.0, Ray::Violet)];
 
 pub struct Snow {
-    pub flakes: Gd<GpuParticles3D>,
     cap: Gd<ShaderMaterial>,
     lens: Vec<Gd<Node3D>>,
     goals: Vec<Gd<MeshInstance3D>>,
@@ -53,11 +51,9 @@ fn at(x: f32, z: f32, h: f32) -> Vector3 {
 
 impl World {
     pub async fn build_snow(&mut self, ld: &Loader) {
-        let flakes = snowfall();
-        self.add(&flakes);
         let ice = node3();
         self.add(&ice);
-        self.snow = Some(Snow { flakes, cap: shader("snow_cap"), lens: vec![], goals: vec![], beams: None, ice, ice_col: None });
+        self.snow = Some(Snow { cap: shader("snow_cap"), lens: vec![], goals: vec![], beams: None, ice, ice_col: None });
         ld.step(0.35, "Засипаю дороги снігом").await;
         self.light();
         self.forest();
@@ -406,21 +402,4 @@ fn beam(host: &mut Gd<Node3D>, a: Vector2, b: Vector2, c: Color) {
         i.set_rotation(v3(0.0, d.x.atan2(d.z), 0.0));
         host.add_child(&i);
     }
-}
-fn snowfall() -> Gd<GpuParticles3D> {
-    let mut pm = ParticleProcessMaterial::new_gd();
-    pm.set_emission_shape(EmissionShape::BOX);
-    pm.set_emission_box_extents(v3(22.0, 3.0, 22.0));
-    pm.set_direction(v3(0.4, -1.0, 0.1));
-    pm.set_spread(12.0);
-    pm.set_param_min(Parameter::INITIAL_LINEAR_VELOCITY, 1.1);
-    pm.set_param_max(Parameter::INITIAL_LINEAR_VELOCITY, 2.2);
-    pm.set_gravity(Vector3::ZERO);
-    pm.set_turbulence_enabled(true);
-    pm.set_turbulence_noise_strength(0.5);
-    let m = sprite_mat(Some(&art::blob()), rgba(0.92, 0.95, 1.0, 0.85), false, BillboardMode::ENABLED);
-    let mut g = particles(&pm, &m, v2(0.07, 0.07), 700, 7.0, 30);
-    g.set_use_local_coordinates(false);
-    g.set_visibility_aabb(Aabb::new(v3(-30.0, -22.0, -30.0), v3(60.0, 30.0, 60.0)));
-    g
 }
