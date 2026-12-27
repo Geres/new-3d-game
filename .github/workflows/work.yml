@@ -25,15 +25,15 @@ jobs:
           path: |
             ~/.cargo/registry
             rust/target
-          key: dev-${{ hashFiles('rust/Cargo.lock') }}-${{ github.run_id }}
-          restore-keys: dev-
+          key: dev2-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: dev2-
       - uses: actions/cache@v4
         with:
           path: |
             game/.godot
             ~/bin
-          key: devimport-${{ env.GODOT }}-${{ hashFiles('game/assets/**', 'game/shaders/**') }}
-          restore-keys: devimport-${{ env.GODOT }}-
+          key: devimport-${{ env.GODOT }}
+          restore-keys: devimport-${{ env.GODOT }}
       - name: Зібрати
         run: |
           mkdir -p ~/bin game/bin
