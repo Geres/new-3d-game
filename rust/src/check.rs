@@ -311,7 +311,7 @@ pub async fn run() {
                 if w.def.cycle {
                     w.daylight();
                 }
-                for _ in 0..40 {
+                for _ in 0..70 {
                     w.tick(0.05, on(x, z));
                 }
             }
@@ -323,6 +323,7 @@ pub async fn run() {
             pm().pitch = if n.contains("_up") { 0.16 } else { -0.22 };
             crate::sky::frame(0.0);
             rt::frames(10).await;
+            godot_print!("{n}: світлячки, метелики, листя, дерева, квіти {:?}", w().critters.count());
             at(x, z, yaw, &n).await;
         }
     }

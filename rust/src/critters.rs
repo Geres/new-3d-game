@@ -119,6 +119,7 @@ pub struct Critters {
     trees: Vec<(Vector3, bool)>,
     near_blooms: Vec<Vector3>,
     seen_at: Option<Vector3>,
+    fresh: bool,
     scan: f32,
     was: Vector3,
     speed: f32,
@@ -216,12 +217,20 @@ pub fn breathe(dt: f32) {
     }
 }
 
+impl Critters {
+    /// Для перевірок: скільки світлячків, метеликів, листя й квітучих місць поруч.
+    pub fn count(&self) -> [usize; 5] {
+        let n = |s: &Option<Swarm>| s.as_ref().map_or(0, |s| if s.up > 0.0 { s.pts.iter().flatten().count() } else { 0 });
+        [n(&self.flies), n(&self.wings), n(&self.leaves), self.trees.len(), self.near_blooms.len()]
+    }
+}
 impl World {
     /// Запам'ятовує, де посаджено квіти.
     pub fn bloom(&mut self, mesh: &Gd<Mesh>, l: &[Transform3D]) {
         if !mesh.get_name().to_string().contains("Flower") {
             return;
         }
+        self.critters.fresh = true;
         for x in l {
             let p = x.origin;
             let v = self.critters.blooms.entry(((p.x / 16.0).floor() as i32, (p.z / 16.0).floor() as i32)).or_default();
@@ -252,10 +261,10 @@ impl World {
             let s = Swarm::new(self, &mesh, m, [22, 48, 80][q], 25.0);
             self.critters.flies = Some(s);
             let m = mode(1);
-            let s = Swarm::new(self, &quad(0.19, &m), m, [6, 12, 20][q], 18.0);
+            let s = Swarm::new(self, &quad(0.27, &m), m, [6, 12, 20][q], 15.0);
             self.critters.wings = Some(s);
             let m = mode(2);
-            let s = Swarm::new(self, &quad(0.13, &m), m, [30, 70, 120][q], 21.0);
+            let s = Swarm::new(self, &quad(0.23, &m), m, [30, 70, 120][q], 15.0);
             self.critters.leaves = Some(s);
         }
         let m = mode(3);
@@ -322,10 +331,11 @@ impl World {
                     return None;
                 }
                 let q = pick(l);
-                (dist2(q.x, q.z, p.x, p.z) < 18.0).then(|| (q + v3(0.0, rr(0.45, 0.9), 0.0), rr(0.8, 1.2), rgba(rnd(), 1.0, if rnd() < 0.35 { 1.0 } else { 0.0 }, rnd())))
+                (dist2(q.x, q.z, p.x, p.z) < 15.0).then(|| (q + v3(0.0, rr(0.45, 0.9), 0.0), rr(0.8, 1.2), rgba(rnd(), 1.0, if rnd() < 0.35 { 1.0 } else { 0.0 }, rnd())))
             });
         }
         if let Some(s) = c.leaves.as_mut() {
+            s.mat.set_shader_parameter("day", &(1.0 - dark).to_variant());
             let l = &c.trees;
             s.step(p, if l.is_empty() { 0.0 } else { 1.0 }, || {
                 if l.is_empty() {
@@ -333,7 +343,7 @@ impl World {
                 }
                 let (q, gold) = pick(l);
                 // у зеленому лісі падає лише де-не-де листок
-                if (!gold && rnd() < 0.72) || dist2(q.x, q.z, p.x, p.z) > 21.0 {
+                if (!gold && rnd() < 0.72) || dist2(q.x, q.z, p.x, p.z) > 15.0 {
                     return None;
                 }
                 let (a, d) = (rnd() * TAU, rr(0.4, 2.8));
@@ -365,18 +375,18 @@ impl World {
                 d.set_emitting(on);
             }
         }
-        // клітинки, засіяні під час руху, могли додати квітів
-        c.blooms.extend(std::mem::take(&mut self.critters.blooms));
         self.critters = c;
     }
     /// Раз на кілька метрів шукає дерева й квіти довкола.
     fn scan(&self, c: &mut Critters, dt: f32, p: Vector3) {
         c.scan -= dt;
-        if c.scan > 0.0 || c.leaves.is_none() || c.seen_at.is_some_and(|q| q.distance_to(p) < 6.0) {
+        // щойно засіяні клітинки теж рахуються, навіть якщо герой стоїть
+        if c.scan > 0.0 || c.leaves.is_none() || (!c.fresh && c.seen_at.is_some_and(|q| q.distance_to(p) < 6.0)) {
             return;
         }
         c.scan = 1.0;
         c.seen_at = Some(p);
+        c.fresh = false;
         c.trees = self
             .blockers
             .iter()
@@ -393,7 +403,7 @@ impl World {
         let k = ((p.x / 16.0).floor() as i32, (p.z / 16.0).floor() as i32);
         c.near_blooms = (-1..=1).flat_map(|i| (-1..=1).map(move |j| (k.0 + i, k.1 + j))).filter_map(|k| c.blooms.get(&k)).flatten().copied().collect();
         if c.blooms.len() > 1500 {
-            c.blooms.retain(|q, _| (q.0 - k.0).abs().max(q.1 - k.1) < 14);
+            c.blooms.retain(|q, _| (q.0 - k.0).abs().max((q.1 - k.1).abs()) < 14);
         }
     }
     fn perch(&self, p: Vector3, near: f32, far: f32, away: Option<f32>) -> Option<Vector3> {

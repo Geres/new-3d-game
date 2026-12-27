@@ -192,7 +192,7 @@ impl World {
                     st.set_material(&self.night.iron);
                     let mut b = mi(&st.commit().unwrap());
                     no_shadow(&mut b);
-                    b.set_visibility_range_end(60.0);
+                    b.set_visibility_range_end(38.0);
                     house.add_child(&b);
                     let c = self.hue();
                     m.dot(HALO, 0.85, c, p - v3(0.0, 0.17, 0.0));
@@ -222,6 +222,17 @@ impl World {
             m.dot(SPARK, 0.6 + 0.6 * s, c, v3(0.0, 0.25, 0.0));
         }
         if let Some(mut i) = m.done(&self.night.mat, v3(2.5, 4.5, 2.5)) {
+            i.set_position(p);
+            i.set_visibility_range_end(110.0);
+            self.add(&i);
+        }
+    }
+    /// М'який ореол довкола вже поставленого ліхтаря.
+    pub fn halo(&mut self, p: Vector3, size: f32) {
+        let mut m = Glow::new();
+        let c = self.hue();
+        m.dot(HALO, size, c, Vector3::ZERO);
+        if let Some(mut i) = m.done(&self.night.mat, v3(size, size, size)) {
             i.set_position(p);
             i.set_visibility_range_end(110.0);
             self.add(&i);
@@ -294,7 +305,7 @@ impl World {
         m.set_shader_parameter("haze", &haze.to_variant());
         let n = [2, 4, 6][cfg().quality.clamp(0, 2) as usize];
         while self.night.bulbs.len() < n {
-            let mut l = lamp(rgb(1.0, 0.62, 0.3), 0.0, 6.0, p);
+            let mut l = lamp(rgb(1.0, 0.68, 0.34), 0.0, 6.0, p);
             l.set_visible(false);
             self.add(&l);
             self.night.bulbs.push(Bulb { light: l, at: None, k: 0.0 });
