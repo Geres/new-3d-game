@@ -139,6 +139,9 @@ pub struct World {
     /// Мешканці, що ходять і працюють, і ті, з ким розмовляють.
     pub souls: Vec<crate::life::Soul>,
     pub hosts: Vec<crate::life::Host>,
+    pub hour: f32,
+    pub night: crate::night::Night,
+    pub critters: crate::critters::Critters,
     pub crypt: Option<crate::crypt::Crypt>,
     pub snow: Option<crate::snow::Snow>,
     pub bog: Option<crate::bog::Bog>,
@@ -303,6 +306,9 @@ impl World {
             blockers: vec![],
             souls: vec![],
             hosts: vec![],
+            hour: -1.0,
+            night: Default::default(),
+            critters: Default::default(),
             crypt: None,
             snow: None,
             bog: None,
@@ -652,6 +658,8 @@ impl World {
     /// Щокадру: час доби, нічні вороги, пастки землі. Повертає місце, якщо Ярину кудись перенесло.
     pub fn tick(&mut self, dt: f32, p: Vector3) -> Option<Vector3> {
         self.live(dt, p);
+        self.nightfall(dt, p);
+        self.wildlife(dt, p);
         self.follow(p, false);
         self.beam_in -= dt;
         if self.beam_in <= 0.0 {
@@ -957,6 +965,9 @@ impl World {
     }
     /// Розсипає копії моделі клітинками, щоб невидиме не малювалося.
     pub fn scatter(&mut self, mesh: &MeshPart, xf: &[Transform3D], cell: f32, vis: f32, shadow: bool, grass: bool) -> Vec<Gd<MultiMeshInstance3D>> {
+        if grass {
+            self.bloom(&mesh.0, xf);
+        }
         let mut cells: indexmap::IndexMap<(i32, i32), Vec<Transform3D>> = indexmap::IndexMap::new();
         for x in xf {
             cells.entry(((x.origin.x / cell).floor() as i32, (x.origin.z / cell).floor() as i32)).or_default().push(*x);
@@ -1082,6 +1093,7 @@ impl World {
         m.set_position(v3(x, gy, z));
         m.set_rotation_degrees(v3(0.0, ry, 0.0));
         self.add(&m);
+        self.hearthside(&mut m, &l, roofless);
         self.wall_box(v3(x, gy + top * 0.5, z), v3(w as f32 + 0.3, top, d as f32 + 0.3), ry, true);
     }
     /// Дрібні речі: модель, x, z, поворот, розмір, висота над землею.
@@ -1153,6 +1165,7 @@ impl World {
             self.add(&b);
         }
         self.far_lamp(rgb(1.0, 0.5, 0.18), 1.6 * s, 6.0 * s + 2.0, p + v3(0.0, 0.9, 0.0), 45.0);
+        self.sparks(p, s);
         if !smoke {
             let mut c = CylinderMesh::new_gd();
             c.set_top_radius(0.07);

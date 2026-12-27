@@ -15,6 +15,8 @@ mod tree;
 mod terrain;
 mod world;
 mod life;
+mod night;
+mod critters;
 mod city;
 mod crypt;
 mod snow;
