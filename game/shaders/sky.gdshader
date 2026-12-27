@@ -25,11 +25,11 @@ float h31(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fra
 vec3 h33(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 vec3 stars(vec3 d){
 	vec3 q = d * 74.0; vec3 c = floor(q); float r = h31(c);
-	if (r < 0.945) return vec3(0.0);
+	if (r < 0.9) return vec3(0.0);
 	vec3 o = h33(c + 7.0);
 	float e = length(q - c - 0.25 - o * 0.5);
-	float big = smoothstep(0.945, 1.0, r); big *= big;
-	float s = smoothstep(0.09 + 0.1 * big, 0.0, e) * (0.25 + 2.2 * big);
+	float big = smoothstep(0.9, 1.0, r); big *= big * big;
+	float s = smoothstep(0.09 + 0.1 * big, 0.0, e) * (0.3 + 2.4 * big);
 	return s * mix(vec3(0.72, 0.83, 1.0), vec3(1.0, 0.86, 0.68), step(0.7, o.x));
 }
 // щільність нижнього шару: великі купи, порізані клубами
