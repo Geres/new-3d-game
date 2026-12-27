@@ -187,7 +187,7 @@ impl World {
         n.add_child(&mi_at(&ball(0.17, &m), v3(0.0, 3.3, 0.0)));
         if lit {
             self.far_lamp(rgb(1.0, 0.68, 0.36), 2.4, 11.0, p + v3(0.0, 3.2, 0.0), 48.0);
-            self.glow(p + v3(0.0, 3.3, 0.0), rgb(1.0, 0.6, 0.25), 2.4);
+            self.halo(p + v3(0.0, 3.3, 0.0), 1.5);
         }
         self.solid(x, z, 0.2, 3.0);
     }

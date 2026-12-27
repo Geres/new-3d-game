@@ -4,6 +4,7 @@ render_mode cull_disabled, diffuse_burley, specular_disabled;
 // mode 1 метелики й бджоли, 2 листя, 3 птахи.
 uniform int mode = 1;
 uniform float up = 1.0;
+uniform float day = 1.0;
 varying vec4 my;
 varying float seen;
 varying vec3 at;
@@ -37,7 +38,7 @@ void vertex(){
 		float k = smoothstep(0.0, 0.86, t);
 		float wob = TIME * 1.9 + h * 70.0;
 		float air = 1.0 - smoothstep(0.84, 0.88, t);
-		float rx = sin(wob * 1.3) * 1.2 * air;
+		float rx = (0.75 + sin(wob * 1.3) * 0.9) * air;
 		float ry = h * 60.0 + wob * 0.7 * air;
 		v.yz = mat2(vec2(cos(rx), sin(rx)), vec2(-sin(rx), cos(rx))) * v.yz;
 		v.xz = mat2(vec2(cos(ry), sin(ry)), vec2(-sin(ry), cos(ry))) * v.xz;
@@ -54,9 +55,12 @@ void vertex(){
 		vec3 shut = v;
 		if (w > 0.0) shut = vec3(side * (0.13 - w * 0.06), 0.06 - w * 0.08, v.z * 0.5 - w * 0.55 + 0.05);
 		v = mix(shut, open, fly);
-		// на землі: клює й підстрибує
+		// на землі: стоїть, задерши груди, клює й підстрибує
+		float stand = (1.0 - fly) * 0.55;
+		v.yz = mat2(vec2(cos(stand), sin(stand)), vec2(-sin(stand), cos(stand))) * v.yz;
+		v = v * vec3(1.0, 1.0 + 0.35 * (1.0 - fly), 1.0) + vec3(0.0, 0.34 * (1.0 - fly), 0.0);
 		float busy = (1.0 - fly) * step(0.0, sin(TIME * 0.9 + h * 50.0));
-		float dip = busy * max(sin(TIME * 9.0 + h * 20.0), 0.0) * 0.7;
+		float dip = busy * max(sin(TIME * 9.0 + h * 20.0), 0.0) * 0.95;
 		v.yz = mat2(vec2(cos(dip), -sin(dip)), vec2(sin(dip), cos(dip))) * v.yz;
 		v.y += (1.0 - fly) * (1.0 - step(0.0, sin(TIME * 0.9 + h * 50.0))) * abs(sin(TIME * 7.0 + h * 9.0)) * step(0.4, fract(TIME * 0.4 + h * 7.0)) * 0.3;
 	}
@@ -113,5 +117,7 @@ void fragment(){
 	if (seen < 0.98 && fract(dot(floor(FRAGCOORD.xy), vec2(0.754877, 0.569840))) > seen) discard;
 	ALBEDO = c;
 	ROUGHNESS = 0.9;
+	// дрібне не має губитися в тіні крон
+	EMISSION = mode == 3 ? vec3(0.0) : c * 0.3 * day;
 	BACKLIGHT = mode == 3 ? vec3(0.0) : c * 0.5;
 }

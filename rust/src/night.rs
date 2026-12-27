@@ -227,6 +227,17 @@ impl World {
             self.add(&i);
         }
     }
+    /// М'який ореол довкола вже поставленого ліхтаря.
+    pub fn halo(&mut self, p: Vector3, size: f32) {
+        let mut m = Glow::new();
+        let c = self.hue();
+        m.dot(HALO, size, c, Vector3::ZERO);
+        if let Some(mut i) = m.done(&self.night.mat, v3(size, size, size)) {
+            i.set_position(p);
+            i.set_visibility_range_end(110.0);
+            self.add(&i);
+        }
+    }
     /// Стовпи з ліхтарями: x, z і куди дивиться гак, у градусах. Зайняті місця пропускаємо.
     pub fn posts(&mut self, l: &[(f32, f32, f32)]) {
         let mut st = SurfaceTool::new_gd();
@@ -294,7 +305,7 @@ impl World {
         m.set_shader_parameter("haze", &haze.to_variant());
         let n = [2, 4, 6][cfg().quality.clamp(0, 2) as usize];
         while self.night.bulbs.len() < n {
-            let mut l = lamp(rgb(1.0, 0.62, 0.3), 0.0, 6.0, p);
+            let mut l = lamp(rgb(1.0, 0.68, 0.34), 0.0, 6.0, p);
             l.set_visible(false);
             self.add(&l);
             self.night.bulbs.push(Bulb { light: l, at: None, k: 0.0 });
