@@ -44,13 +44,15 @@ pub struct Rig {
     pub hip: usize,
     /// Осі кістки, до якої кріпиться таз: у ній «угору» дивиться не Y.
     pub base: Basis,
+    /// Скрут передпліч у попередньому кадрі: рука не перескакує через пів оберту.
+    twist: std::cell::Cell<[Option<f32>; 2]>,
 }
 impl Rig {
     pub fn new(sk: &Gd<Skeleton3D>) -> Rig {
         let n = sk.get_bone_count();
         let up = sk.get_bone_parent(sk.find_bone("pelvis"));
         let base = if up < 0 { Basis::IDENTITY } else { sk.get_bone_global_rest(up).basis.orthonormalized() };
-        Rig { base, sk: sk.clone(), par: (0..n).map(|i| sk.get_bone_parent(i)).collect(), rest: (0..n).map(|i| sk.get_bone_rest(i)).collect(), hip: sk.find_bone("pelvis") as usize }
+        Rig { base, twist: Default::default(), sk: sk.clone(), par: (0..n).map(|i| sk.get_bone_parent(i)).collect(), rest: (0..n).map(|i| sk.get_bone_rest(i)).collect(), hip: sk.find_bone("pelvis") as usize }
     }
     pub fn b(&self, n: &str) -> usize {
         let i = self.sk.find_bone(n);
@@ -156,7 +158,13 @@ impl Rig {
         let have = g[hd].basis.orthonormalized();
         let flat = |v: Vector3| (v - ax * v.dot(ax)).normalized_or_zero();
         let (p, q) = (flat(have.col_c()), flat(hand.col_c()));
-        let tw = p.cross(q).dot(ax).atan2(p.dot(q));
+        let mut tw = p.cross(q).dot(ax).atan2(p.dot(q));
+        let (mut was, i) = (self.twist.get(), (s == "l") as usize);
+        if let Some(w) = was[i] {
+            tw += ((w - tw) / TAU).round() * TAU;
+        }
+        was[i] = Some(tw);
+        self.twist.set(was);
         self.turn(b, lo, Basis::from_axis_angle(ax, tw * 0.55) * g[lo].basis.orthonormalized());
         self.turn(b, hd, hand);
     }
@@ -205,7 +213,7 @@ fn stance(k: &str, move_: bool) -> (Option<Arm>, Option<Arm>) {
             (Some(a), on(a, -0.13).map(|q| Arm(q.0 + v3(0.02, 0.0, 0.0), q.1, O)))
         }
         "cross" => {
-            let a = Arm(v3(-0.2, -0.3, 0.2), v3(0.5, 0.28, 0.8), v3(-0.2, 1.0, -0.2));
+            let a = Arm(v3(-0.2, -0.3, 0.2), v3(0.5, 0.28, 0.8), v3(0.86, 0.06, -0.56));
             (Some(a), on(a, 0.32).map(|q| Arm(q.0 - v3(0.0, 0.03, 0.0), q.1, O)))
         }
         "sling" => (None, None),
@@ -223,9 +231,9 @@ pub fn name(k: &str, sk: &Gd<Skeleton3D>, d: &Look, nm: &str) -> Option<String> 
     }
     let sex = if d.body.is_some_and(|b| b.starts_with("Male")) { "m" } else { "f" };
     let full = format!("{nm}@{k}{sex}");
-    let mut l = lib();
-    if l.has_animation(&full) {
-        return Some(full);
+    let (l, mut own) = (lib(), crate::moves::shelf(d));
+    if own.has_animation(&full) {
+        return Some(format!("own/{full}"));
     }
     let base = l.get_animation(nm)?;
     let rig = Rig::new(sk);
@@ -253,8 +261,8 @@ pub fn name(k: &str, sk: &Gd<Skeleton3D>, d: &Look, nm: &str) -> Option<String> 
     let mut a = bake(&rig, &frames, len);
     a.set_loop_mode(base.get_loop_mode());
     crate::moves::props(&mut a, &rig, k, &frames, None);
-    let _ = l.add_animation(&full, &a);
-    Some(full)
+    let _ = own.add_animation(&full, &a);
+    Some(format!("own/{full}"))
 }
 /// Кадри тіла стають рухом: кістки, що не ворушаться, мають один ключ.
 pub fn bake(rig: &Rig, frames: &[(f64, Body)], len: f32) -> Gd<Animation> {
