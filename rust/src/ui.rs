@@ -439,8 +439,8 @@ pub fn xp_bar(w: f32) -> Gd<HBoxContainer> {
 }
 
 /// Натиск на елемент діє так само, як названа кнопка.
-pub fn press_on(c: &Gd<HBoxContainer>, action: &'static str) {
-    c.signals().gui_input().connect(move |e| {
+pub fn press_on<T: Inherits<Control> + GodotClass>(c: &Gd<T>, action: &'static str) {
+    ctl(c).signals().gui_input().connect(move |e| {
         let Ok(m) = e.try_cast::<InputEventMouseButton>() else { return };
         if m.is_pressed() && m.get_button_index() == godot::global::MouseButton::LEFT {
             for on in [true, false] {
@@ -451,4 +451,143 @@ pub fn press_on(c: &Gd<HBoxContainer>, action: &'static str) {
             }
         }
     });
+}
+
+// ---------- нижня рамка ----------
+/// Темне дерево з вишитою стрічкою вгорі. Повертає рамку й рядок для вмісту.
+pub fn plank(h: f32) -> (Gd<Control>, Gd<HBoxContainer>) {
+    let mut c = Control::new_alloc();
+    c.set_mouse_filter(MouseFilter::STOP);
+    c.set_anchors_and_offsets_preset(LayoutPreset::BOTTOM_WIDE);
+    c.set_offset(Side::TOP, -h);
+    let mut me = c.clone();
+    now_on(&c, "draw", move || {
+        let z = me.get_size();
+        let (top, low) = (rgb(0.17, 0.11, 0.075), rgb(0.075, 0.05, 0.04));
+        let pts = PackedVector2Array::from([v2(0.0, 14.0), v2(z.x, 14.0), v2(z.x, z.y), v2(0.0, z.y)]);
+        me.draw_polygon(&pts, &PackedColorArray::from([top, top, low, low]));
+        // волокна дощок
+        for i in 0..9 {
+            let y = 20.0 + i as f32 * (z.y - 22.0) / 9.0;
+            me.draw_line_ex(v2(0.0, y), v2(z.x, y + ((i * 7) % 5) as f32 - 2.0), rgba(0.0, 0.0, 0.0, if i % 3 == 0 { 0.3 } else { 0.13 })).width(if i % 3 == 0 { 2.0 } else { 1.0 }).done();
+        }
+        // стрічка: ромби й хрестики, що тліють
+        me.draw_rect(Rect2::new(Vector2::ZERO, v2(z.x, 14.0)), rgb(0.3, 0.06, 0.05));
+        let n = (z.x / 22.0).ceil() as i32;
+        for i in 0..=n {
+            let o = v2(i as f32 * 22.0, 7.0);
+            let d = |r: f32| PackedVector2Array::from([o + v2(0.0, -r), o + v2(r, 0.0), o + v2(0.0, r), o + v2(-r, 0.0)]);
+            me.draw_colored_polygon(&d(5.2), rgb(0.88, 0.62, 0.3));
+            me.draw_colored_polygon(&d(2.6), rgb(0.3, 0.06, 0.05));
+            let q = o + v2(11.0, 0.0);
+            for s in [-1.0, 1.0] {
+                me.draw_line_ex(q + v2(-2.6, -2.6 * s), q + v2(2.6, 2.6 * s), rgb(0.93, 0.86, 0.72)).width(1.6).done();
+            }
+        }
+        for (y, w) in [(0.0, 2.0), (14.0, 2.0)] {
+            me.draw_line_ex(v2(0.0, y), v2(z.x, y), rgb(0.72, 0.47, 0.24)).width(w).done();
+        }
+    });
+    let r = hb(10);
+    pass(&r);
+    c.add_child(&r);
+    fill(&r);
+    let mut q = r.clone();
+    for (s, v) in [(Side::LEFT, 12.0), (Side::RIGHT, -12.0), (Side::TOP, 20.0), (Side::BOTTOM, -6.0)] {
+        q.set_offset(s, v);
+    }
+    (c, r)
+}
+/// Заглиблена комірка в рамці.
+pub fn niche(edge: Color) -> Gd<StyleBoxFlat> {
+    let mut b = style(rgba(0.035, 0.03, 0.03, 0.88), edge, 2, 7, 5.0);
+    b.set_shadow_color(rgba(0.0, 0.0, 0.0, 0.35));
+    b.set_shadow_size(3);
+    b
+}
+pub const COPPER: Color = Color::from_rgba(0.6, 0.41, 0.22, 0.9);
+
+/// Велика кнопка рамки: картинка, клавіша в кутку, підпис під нею.
+pub struct Tile<'a> {
+    pub key: &'a str,
+    pub name: &'a str,
+    pub tip: &'a str,
+    pub edge: Color,
+    pub on: bool,
+    /// Скільки раундів чекати; 0 — нічого не показувати.
+    pub wait: i32,
+}
+pub fn tile(look: &Gd<TextureRect>, d: Tile, f: impl Fn() + 'static) -> Gd<Control> {
+    let mut v = vb(1);
+    v.set_mouse_filter(MouseFilter::STOP);
+    min_size(&v, 88.0, 0.0);
+    let mut box_ = panel(&niche(if d.on { d.edge } else { rgba(0.35, 0.3, 0.26, 0.8) }));
+    pass(&box_);
+    shrink(&box_, true);
+    let mut c = gap(66.0, 52.0);
+    box_.add_child(&c);
+    let mut q = look.clone();
+    c.add_child(&q);
+    pass(&q);
+    q.set_anchors_and_offsets_preset(LayoutPreset::FULL_RECT);
+    if !d.on {
+        q.set_modulate(rgba(0.55, 0.55, 0.55, 0.7));
+    }
+    if !d.key.is_empty() {
+        let k = hint(d.key, "", 14).0;
+        c.add_child(&k);
+        let mut k = k;
+        k.set_position(v2(-9.0, -9.0));
+    }
+    if d.wait > 0 {
+        let mut n = strong(&d.wait.to_string(), 30, Color::WHITE);
+        outline(&mut n, 9);
+        center(&mut n);
+        n.set_vertical_alignment(VerticalAlignment::CENTER);
+        c.add_child(&n);
+        fill(&n);
+    }
+    v.add_child(&box_);
+    let mut l = strong(d.name, 15, if d.on { TEXT } else { DIM });
+    l.set_autowrap_mode(AutowrapMode::WORD_SMART);
+    l.add_theme_constant_override("line_spacing", -5);
+    center(&mut l);
+    min_size(&l, 88.0, 0.0);
+    v.add_child(&l);
+    if !d.tip.is_empty() {
+        v.set_tooltip_text(&folded(&crate::g::call(d.tip), 44));
+    }
+    let f = std::rc::Rc::new(f);
+    v.signals().gui_input().connect(move |e| {
+        let Ok(m) = e.try_cast::<InputEventMouseButton>() else { return };
+        if m.is_pressed() && m.get_button_index() == godot::global::MouseButton::LEFT {
+            let f = f.clone();
+            crate::rt::defer(move || f());
+        }
+    });
+    let (mut a, mut z) = (v.clone(), v.clone());
+    now_on(&v, "mouse_entered", move || a.set_modulate(rgb(1.18, 1.14, 1.08)));
+    now_on(&v, "mouse_exited", move || z.set_modulate(Color::WHITE));
+    v.upcast()
+}
+/// Ділить довгий підпис на рядки: спливна підказка сама не переносить.
+fn folded(t: &str, w: usize) -> String {
+    t.split('\n')
+        .map(|p| {
+            let (mut out, mut n) = (String::new(), 0);
+            for q in p.split(' ') {
+                let k = q.chars().count();
+                if n > 0 && n + k > w {
+                    out.push('\n');
+                    n = 0;
+                } else if n > 0 {
+                    out.push(' ');
+                }
+                out.push_str(q);
+                n += k + 1;
+            }
+            out
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }

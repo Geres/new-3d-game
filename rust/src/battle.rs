@@ -11,15 +11,15 @@ use godot::classes::base_material_3d::{BillboardMode, CullMode, Feature, Flags};
 use godot::classes::mesh::PrimitiveType;
 use godot::classes::node::PhysicsInterpolationMode;
 use godot::classes::*;
-use godot::global::{MouseButton, MouseButtonMask};
 use godot::prelude::*;
 use std::cell::{Cell as Flag, Ref, RefCell, RefMut};
 use std::collections::VecDeque;
 
-pub const COLS: i32 = 11;
+/// Поле — прямокутник: 7 клітинок упоперек і від 9 до 11 між військами.
+pub const COLS: i32 = 7;
 pub const ROWS: i32 = 11;
 const R: f32 = 1.42;
-/// Перешкоди: літера на карті бою, назва й висота. Вищі за людину закривають постріл, нижчі лише прикривають.
+/// Перешкоди: літера на карті бою, назва й висота. Дорогу заступають усі, стрілу не спиняє жодна, лише прикриває ціль.
 const BLOCKS: [(char, &str, f32); 15] = [
     ('g', "crag", 2.4),
     ('t', "tree", 4.0),
@@ -142,6 +142,7 @@ impl Stack {
 }
 thread_local! {
     /// Чи вгадано слабкість звіра перед полюванням.
+    static TRIG: std::cell::Cell<[bool; 2]> = const { std::cell::Cell::new([false; 2]) };
     pub static PREP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -151,6 +152,8 @@ pub enum Mode {
     Spell(Id),
     /// Перехід: загін обрано, тепер гекс.
     Hop(usize),
+    /// Помічник: його вміння обрано, тепер ціль.
+    Pet(Id),
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Intent {
@@ -200,15 +203,19 @@ pub struct Battle {
     /// Гравець увімкнув автобій посеред свого ходу.
     handover: bool,
     /// Відновлення кожної дії героїні.
-    cds: std::collections::HashMap<Id, i32>,
+    pub cds: std::collections::HashMap<Id, i32>,
     /// Крижані стіни: гекс, раунди, модель.
     walls: Vec<(i32, i32, Gd<Node3D>)>,
     mesh: Gd<ImmediateMesh>,
     pub cam: Gd<Camera3D>,
+    /// Скільки рядів між краями поля й перший з них.
+    len: i32,
+    off: i32,
     c_yaw: f32,
     c_pitch: f32,
     c_dist: f32,
-    c_pan: Vector3,
+    /// Для якого розміру екрана пораховано камеру.
+    c_for: Vector2,
     /// Клітинка, яку вибрали дотиком: другий дотик по ній підтверджує.
     pub tapped: i32,
     /// Пальці на екрані: номер, місце, чи вже рухався.
@@ -301,6 +308,10 @@ fn figs_for(u: &Unit, n: i32) -> usize {
         _ => ((n + 1) / 2).min(if u.beast { 3 } else { 5 }),
     }) as usize
 }
+/// На просторих клітинках постаті більші, ніж у мандрівці: так їх видно й на малому екрані.
+pub fn grow(u: &Unit) -> f32 {
+    if u.boss || u.big > 0 { 1.12 } else { 1.28 }
+}
 fn spot_of(u: &Unit, i: usize, f: usize) -> Vector3 {
     if f <= 1 {
         return Vector3::ZERO;
@@ -349,7 +360,8 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
     im.set_material_override(&mt);
     root.add_child(&im);
     let mut cam = Camera3D::new_alloc();
-    cam.set_fov(50.0);
+    // вузький кут: поле лишається прямокутником, а не звужується вдалину
+    cam.set_fov(30.0);
     // м'яке світло від глядача: спини загонів не зливаються в чорне
     let mut fill = DirectionalLight3D::new_alloc();
     fill.set_color(rgb(0.8, 0.88, 1.0));
@@ -400,13 +412,16 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
         walls: vec![],
         mesh,
         cam,
-        c_yaw: 0.0,
-        c_pitch: -0.93,
-        c_dist: 27.5,
+        len: ROWS,
+        off: 0,
+        // своє військо ліворуч, вороже праворуч
+        c_yaw: PI * 0.5,
+        c_pitch: -0.92,
+        c_dist: 36.0,
+        c_for: Vector2::ZERO,
         tapped: -1,
         fingers: vec![],
         leapt: 0,
-        c_pan: Vector3::ZERO,
         c_pos: pos,
         hs: 0,
         rep: 0.0,
@@ -416,6 +431,8 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
         pup: None,
         done: None,
     };
+    x.len = if def.enemies.len() > 4 || def.enemies.iter().any(|q| db::unit(&q.0).boss) { 11 } else if def.enemies.len() == 4 { 10 } else { 9 };
+    x.off = (ROWS - x.len) / 2;
     x.grid();
     let mut mine: g::Squads = vec![Squad("hero".into(), 1, 0, 0)];
     mine.extend(if def.drill { g::squads(&def.army) } else { g().army.clone() });
@@ -426,7 +443,7 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
         x.pal();
         x.pup();
     }
-    x.camera(1.0);
+    x.camera();
     x.cam.make_current();
     B.with(|w| *w.borrow_mut() = Some(x));
     if game::auto().is_none() {
@@ -455,7 +472,7 @@ impl Battle {
         let p = self.pos + Basis::from_axis_angle(Vector3::UP, self.yaw) * v3(x, 0.0, z);
         v3(p.x, y(p.x, p.z), p.z)
     }
-    /// Поле неправильної форми: об'єднання еліпсів, а всередині скелі, вози, мури.
+    /// Прямокутне поле, а на ньому скелі, вози, мури: середина карти бою.
     fn grid(&mut self) {
         let t = ground();
         let ww = 3f32.sqrt() * R;
@@ -465,14 +482,14 @@ impl Battle {
             let (c, r) = ((i % COLS) as f32, (i / COLS) as f32);
             let odd = if (i / COLS) & 1 == 1 { 0.25 } else { -0.25 };
             let lx = (c - (COLS - 1) as f32 * 0.5 + odd) * ww;
-            let lz = (r - (ROWS - 1) as f32 * 0.5) * 1.5 * R;
+            let lz = (r - self.off as f32 - (self.len - 1) as f32 * 0.5) * 1.5 * R;
             let p = self.local(lx, lz);
-            let mark = self.def.map.get((i / COLS) as usize).and_then(|l| l.chars().nth((i % COLS) as usize)).unwrap_or(' ');
-            let mut inb = mark != ' ';
+            let mark = self.mark_at(i);
+            let mut inb = (self.off..self.off + self.len).contains(&(i / COLS));
             inb &= !(matches!(self.land, Land::Home | Land::Bog) && p.y < WATER + 0.3) && t.normal(p.x, p.z).y >= 0.8;
             inb &= near.iter().all(|q| dist2(q[0], q[1], p.x, p.z) >= q[2] + 0.75);
             let kind = BLOCKS.iter().find(|q| q.0 == mark);
-            // будинок чи стовбур посеред поля теж закриває огляд
+            // будинок чи стовбур посеред поля теж прикриває
             let wall = near.iter().any(|q| q[2] >= 0.8 && dist2(q[0], q[1], p.x, p.z) < q[2] + 0.4);
             let tall = if wall { 4.0 } else { kind.filter(|_| inb).map_or(0.0, |q| q.2) };
             let ring = [0.52, 0.86, 0.95, 1.0].map(|k| {
@@ -484,18 +501,15 @@ impl Battle {
             });
             self.cells.push(Cell { pos: p, ok: inb, inb, ring, tall });
         }
-        for (r, l) in self.def.map.iter().enumerate() {
-            for (c, m) in l.chars().enumerate() {
-                let i = idx(c as i32, r as i32) as usize;
-                if let Some(o) = BLOCKS.iter().find(|q| q.0 == m).filter(|_| self.cells[i].inb) {
-                    self.cells[i].ok = false;
-                    self.obstacle(o.1, self.cells[i].pos);
-                }
+        for i in 0..self.cells.len() {
+            if let Some(o) = BLOCKS.iter().find(|q| q.0 == self.mark_at(i as i32)).filter(|_| self.cells[i].inb) {
+                self.cells[i].ok = false;
+                self.obstacle(o.1, self.cells[i].pos);
             }
         }
         // відрізані клаптики поля прибираємо
         let start = (0..self.cells.len()).filter(|i| self.cells[*i].ok).min_by(|a, b| {
-            let k = |i: usize| v2((i as i32 % COLS - 5) as f32, (i as i32 / COLS - 9) as f32).length();
+            let k = |i: usize| v2((i as i32 % COLS - 3) as f32, (i as i32 / COLS - self.off - self.len + 2) as f32).length();
             k(*a).total_cmp(&k(*b))
         });
         let f = self.flood(start.expect("поле бою порожнє") as i32, 99, true).0;
@@ -512,6 +526,14 @@ impl Battle {
             }
         }
         self.border();
+    }
+    /// Що стоїть на клітинці. Ряди, де шикуються війська, завжди чисті.
+    fn mark_at(&self, i: i32) -> char {
+        let (c, r) = (i % COLS, i / COLS);
+        if r < self.off + 2 || r >= self.off + self.len - 2 {
+            return '.';
+        }
+        self.def.map.get(r as usize).and_then(|l| l.chars().nth(c as usize + 2)).filter(|m| *m != ' ').unwrap_or('.')
     }
     fn obstacle(&mut self, kind: &str, p: Vector3) {
         let mut rng = seeded((p.x * 31.0 + p.z * 17.0) as i64 as u64);
@@ -554,7 +576,7 @@ impl Battle {
             "tree" => {
                 let m = world::w().mesh_of(if ash { "DeadTree_1" } else { "CommonTree_1" }, 7.0, 0.1, rgb(0.95, 0.95, 0.75), 0.35);
                 let mut i = mi(&m.0);
-                i.set_transform(xform(turn(ry).scaled(Vector3::ONE * 0.72), p - v3(0.0, 0.1, 0.0)) * m.1);
+                i.set_transform(xform(turn(ry).scaled(Vector3::ONE * 0.46), p - v3(0.0, 0.1, 0.0)) * m.1);
                 self.root.add_child(&i);
                 return;
             }
@@ -567,7 +589,7 @@ impl Battle {
             "fence" => vec![part("village/Prop_WoodenFence_Single", xf(0.0, 0.0, 0.0, yaw, 1.0)), part("village/Prop_WoodenFence_Single", xf(0.0, 0.35, 0.0, yaw, 1.0))],
             "wall" => {
                 tone = rgb(0.42, 0.39, 0.4);
-                vec![part("village/Wall_UnevenBrick_Straight", xf(0.0, -1.3, 0.0, yaw, 1.18))]
+                vec![part("village/Wall_UnevenBrick_Straight", xf(0.0, -1.3, 0.0, yaw + 62.0, 1.1))]
             }
             "dummy" => vec![part("props/Dummy", xf(0.0, 0.0, 0.0, ry, 1.0))],
             "log" => vec![part("village/Roof_Log", xf(0.0, 0.2, 0.0, ry, 0.22)), part("nature/Rock_Medium_2", xf(0.3, -0.15, 0.4, ry, 0.35))],
@@ -695,21 +717,17 @@ impl Battle {
             };
             let u: &'static Unit = if side == 0 && *id != "hero" { Box::leak(Box::new(g::troop(u))) } else { u };
             let kf = k as f32;
-            let w = (COLS - 3) as f32;
-            let col = if side == 1 {
-                1.5 + (kf + 0.5) * w / n - 0.5
-            } else if k == 0 {
-                5.0
-            } else {
-                1.5 + (kf - 0.5) * w / (n - 1.0).max(1.0) - 0.5
-            }
-            .round() as i32;
+            // загони рівно вздовж краю, героїня посередині позаду них
+            let k0 = if side == 0 { kf - 1.0 } else { kf };
+            let n0 = if side == 0 { n - 1.0 } else { n };
+            let col = if side == 0 && k == 0 { 3 } else { ((k0 + 0.5) * COLS as f32 / n0 - 0.5).round() as i32 };
             let shooter = u.shots > 0;
+            let last = self.off + self.len - 1;
             let row = match (side, shooter) {
-                (0, true) => ROWS - 1,
-                (0, false) => ROWS - if k == 0 { 2 } else { 3 },
-                (_, true) => 0,
-                _ => 2,
+                (0, true) => last,
+                (0, false) => if k == 0 { last } else { last - 1 },
+                (_, true) => self.off,
+                _ => self.off + 1,
             };
             let cell = (0..self.cells.len() as i32)
                 .filter(|i| self.c(*i).ok && !used.contains(i))
@@ -724,6 +742,7 @@ impl Battle {
             node.set_position(self.c(cell).pos);
             let face = self.yaw + if side == 0 { PI } else { 0.0 };
             node.set_rotation(v3(0.0, face, 0.0));
+            node.set_scale(Vector3::ONE * grow(u));
             let mut s = stack(*id, u, side, *cnt, if side == 0 { k as i32 - 1 } else { k as i32 }, cell, node, face);
             s.rank = sq.rank();
             s.way = db::branch(sq.3);
@@ -746,7 +765,7 @@ impl Battle {
         let Some(id) = g().mate else { return };
         let c = self.c(self.stacks[self.hs].cell).pos;
         let b = Basis::from_axis_angle(Vector3::UP, self.yaw);
-        let p = c + b * v3(2.2, 0.0, 3.2);
+        let p = c + b * v3(2.4, 0.0, 2.6);
         let mut n = art::figure(&format!("m_{id}"), 0);
         self.root.add_child(&n);
         n.set_position(v3(p.x, y(p.x, p.z), p.z));
@@ -758,7 +777,7 @@ impl Battle {
     fn pup(&mut self) {
         let Some(id) = g().pet else { return };
         let c = self.c(self.stacks[self.hs].cell).pos;
-        let q = c + Basis::from_axis_angle(Vector3::UP, self.yaw) * v3(-1.9, 0.0, 2.2);
+        let q = c + Basis::from_axis_angle(Vector3::UP, self.yaw) * v3(-2.2, 0.0, 2.5);
         let q = v3(q.x, y(q.x, q.z) + pet::def(&id).lift, q.z);
         let mut n = pet::figure(&id);
         self.root.add_child(&n);
@@ -831,7 +850,7 @@ impl Battle {
             for f in &mut s.figs {
                 let mut p = f.get_position();
                 let q = t * v3(p.x, 0.0, p.z);
-                p.y = y(q.x, q.z) - t.origin.y;
+                p.y = (y(q.x, q.z) - t.origin.y) / grow(s.u);
                 f.set_position(p);
             }
         }
@@ -917,22 +936,25 @@ impl Battle {
     pub fn can_shoot(&self, s: usize) -> bool {
         self.stacks[s].shots > 0 && !self.threatened(s)
     }
-    /// Чи пролетить стріла між гексами: високі перешкоди й горби затуляють, а згори видно далі.
-    pub fn clear(&self, a: i32, z: i32) -> bool {
-        let (p, q) = (self.c(a).pos + v3(0.0, 1.6, 0.0), self.c(z).pos + v3(0.0, 1.3, 0.0));
-        let d = q - p;
-        let flat = v2(d.x, d.z);
+    /// Наскільки перешкода на лінії пострілу береже ціль: дрібна 5%, середня 15%, велика 25%.
+    pub fn shade(&self, a: i32, z: i32) -> i32 {
+        let (p, q) = (self.c(a).pos, self.c(z).pos);
+        let flat = v2(q.x - p.x, q.z - p.z);
         let len = flat.length_squared().max(0.01);
-        (0..self.cells.len() as i32).filter(|i| *i != a && *i != z).all(|i| {
-            let c = self.c(i);
-            let o = c.pos - p;
-            let k = (o.x * flat.x + o.z * flat.y) / len;
-            if !(0.0..=1.0).contains(&k) || (!c.inb && c.tall == 0.0) {
-                return true;
-            }
-            let off = v2(o.x, o.z) - flat * k;
-            off.length() > 0.95 || c.pos.y + c.tall.max(0.2) < p.y + d.y * k
-        })
+        (0..self.cells.len() as i32)
+            .filter(|i| *i != a && *i != z && self.c(*i).tall > 0.0 && !self.c(*i).ok)
+            .filter(|i| {
+                let o = self.c(*i).pos - p;
+                let k = (o.x * flat.x + o.z * flat.y) / len;
+                (0.0..=1.0).contains(&k) && (v2(o.x, o.z) - flat * k).length() < 1.0
+            })
+            .map(|i| match self.c(i).tall {
+                t if t > 2.35 => 25,
+                t if t >= 0.9 => 15,
+                _ => 5,
+            })
+            .max()
+            .unwrap_or(0)
     }
     /// Для перевірок: де на екрані клітинка, де кнопка, і повний хід загону.
     pub fn screen(&self, c: i32) -> Vector2 {
@@ -949,10 +971,10 @@ impl Battle {
     }
     /// Для перевірки: скільки клітинок посередині поля перекривають дорогу наодинці.
     pub fn chokes(&self) -> usize {
-        let top = |i: i32| i / COLS <= 2;
+        let top = |i: i32| i / COLS <= self.off;
         let start = (0..self.cells.len() as i32).rev().find(|i| self.c(*i).ok).unwrap_or(0);
         (0..self.cells.len() as i32)
-            .filter(|x| self.c(*x).ok && (3..=7).contains(&(x / COLS)))
+            .filter(|x| self.c(*x).ok && (self.off + 2..self.off + self.len - 2).contains(&(x / COLS)))
             .filter(|x| {
                 let mut seen = vec![false; self.cells.len()];
                 let mut q = vec![start];
@@ -967,9 +989,6 @@ impl Battle {
                 !(0..self.cells.len() as i32).any(|i| top(i) && seen[i as usize])
             })
             .count()
-    }
-    pub fn sees(&self, s: usize, t: usize) -> bool {
-        self.clear(self.stacks[s].cell, self.stacks[t].cell)
     }
     /// Гекси, з яких можна дістати ціль, від найближчого.
     fn melee_from(&self, t: usize) -> Vec<i32> {
@@ -988,6 +1007,7 @@ impl Battle {
         let (cur, t) = (self.me(), self.target());
         match (self.mode, t) {
             (Mode::Abil, Some(t)) if self.abil_ok(cur, t) => Intent::Abil,
+            (Mode::Pet(id), Some(t)) if self.act_ok(&db::db().m.acts[&id], self.hs, t) => Intent::Abil,
             (Mode::Spell(s), t) if db::spell(&s).target == Kind::Cell => {
                 if t.is_none() && self.vacant(self.cursor) { Intent::Cast } else { Intent::None }
             }
@@ -996,7 +1016,7 @@ impl Battle {
             }
             (Mode::Spell(s), Some(t)) if (db::spell(&s).target == Kind::Enemy) == (self.stacks[t].side == 1) => Intent::Cast,
             (Mode::Plain, Some(t)) if self.stacks[t].side == 1 => {
-                if self.can_shoot(cur) && self.sees(cur, t) {
+                if self.can_shoot(cur) {
                     Intent::Shoot
                 } else if !self.melee_from(t).is_empty() {
                     Intent::Melee
@@ -1025,13 +1045,15 @@ impl Battle {
         x.abil().is_some_and(|a| a.kind != Kind::Passive && x.cd == 0 && x.hush == 0 && (!a.ranged || self.can_shoot(s)))
     }
     pub fn abil_ok(&self, s: usize, t: usize) -> bool {
+        self.stacks[s].abil().is_some_and(|a| self.act_ok(a, s, t))
+    }
+    pub fn act_ok(&self, a: &Abil, s: usize, t: usize) -> bool {
         let (x, q) = (&self.stacks[s], &self.stacks[t]);
-        let Some(a) = x.abil() else { return false };
         if a.id == "madness" && (q.u.boss || q.total() > x.total() * 3) {
             return false;
         }
         if a.kind == Kind::Enemy {
-            return q.side != x.side && dist(x.cell, q.cell) <= a.reach.unwrap_or(99) && (!a.ranged || self.sees(s, t));
+            return q.side != x.side && dist(x.cell, q.cell) <= a.reach.unwrap_or(99);
         }
         if q.side != x.side || dist(x.cell, q.cell) > a.reach.unwrap_or(99) {
             return false;
@@ -1048,10 +1070,8 @@ impl Battle {
     fn high(&self, a: usize, d: usize) -> bool {
         self.c(self.stacks[a].cell).pos.y - self.c(self.stacks[d].cell).pos.y > 0.9
     }
-    /// Чи прикриває ціль від стрільця перешкода поруч.
-    fn cover(&self, a: usize, d: usize) -> bool {
-        let (a, d) = (self.stacks[a].cell, self.stacks[d].cell);
-        nbrs(d).any(|i| self.c(i).inb && !self.c(i).ok && dist(i, a) < dist(d, a))
+    fn cover(&self, a: usize, d: usize) -> i32 {
+        self.shade(self.stacks[a].cell, self.stacks[d].cell)
     }
     fn damage(&self, ai: usize, di: usize, ranged: bool, back: bool) -> [i32; 2] {
         let (a, d) = (&self.stacks[ai], &self.stacks[di]);
@@ -1082,7 +1102,7 @@ impl Battle {
             k(self.high(ai, di), 1.2);
             k(d.u.ghost, 0.75);
             k(d.u.is("solid") && !a.u.magic, 0.65);
-            k(self.cover(ai, di), 0.7);
+            k(true, 1.0 - self.cover(ai, di) as f32 / 100.0);
         } else {
             k(a.u.shots > 0 && !a.u.is("both"), 0.5);
         }
@@ -1266,6 +1286,7 @@ impl Battle {
         node.set_position(self.c(cell).pos);
         let face = self.yaw + PI;
         node.set_rotation(v3(0.0, face, 0.0));
+        node.set_scale(Vector3::ONE * grow(db::unit(&id)));
         let mut s = stack(id, db::unit(&id), 0, n, -1, cell, node, face);
         s.guest = true;
         fill_figs(&mut s);
@@ -1334,7 +1355,7 @@ impl Battle {
                 };
             }
             Intent::Abil => {
-                let a = self.stacks[cur].abil().unwrap();
+                let a = if let Mode::Pet(id) = self.mode { &db::db().m.acts[&id] } else { self.stacks[cur].abil().unwrap() };
                 if a.kind == Kind::Ally {
                     return vec![if a.id == "mend" { format!("{}: +{} здоров'я", a.name, self.heal_power(cur).min(q.full() - q.total())) } else { a.name.clone() }];
                 }
@@ -1356,7 +1377,8 @@ impl Battle {
             }
         };
         add(rg && self.high(cur, t), "З висоти: шкода +20%");
-        add(rg && self.cover(cur, t), "Ціль в укритті: шкода -30%");
+        let hid = if rg { self.cover(cur, t) } else { 0 };
+        add(hid > 0, &format!("Перешкода береже ціль: шкода -{hid}%"));
         add(!rg && q.spears, "Стіна списів: вдарять першими");
         add(it == Intent::Melee && !q.spears && q.retal && !self.sly(cur), "Відповість ударом");
         add(q.u.is("shield") && rg, "Щити: стріли шкодять менше");
@@ -1364,15 +1386,15 @@ impl Battle {
     }
 
     // ---------- закляття ----------
-    /// Закляття читає лише Ярина, доки стоїть на ногах, і лише у свій хід.
     pub fn hero_turn(&self) -> bool {
         self.cur == Some(self.hs) && self.stacks[self.hs].n > 0
     }
     pub fn casts_left(&self) -> bool {
         self.casts < 1 + g::sk("m_two")
     }
+    /// Книга окрема від ходів: читати можна в хід будь-якого свого загону, доки героїня на ногах.
     pub fn can_cast(&self, s: &str) -> bool {
-        g::knows(s) && self.hero_turn() && self.casts_left() && self.mana >= spell_cost(s)
+        g::knows(s) && self.stacks[self.hs].n > 0 && self.cur.is_some_and(|c| self.stacks[c].side == 0) && self.casts_left() && self.mana >= spell_cost(s)
     }
 
     // ---------- видовища ----------
@@ -1525,7 +1547,7 @@ impl Battle {
         let f = self.flood_as(q.cell, q.u.spd, false, q.u.is("fly")).0;
         let shoots = q.shots > 0 && !self.threatened(s);
         let range = self.range_of(s);
-        (0..self.cells.len() as i32).filter(|i| f[*i as usize] >= 0 || (self.c(*i).ok && (self.near(*i).any(|j| f[j as usize] >= 0) || (shoots && dist(*i, q.cell) <= range && self.clear(q.cell, *i))))).collect()
+        (0..self.cells.len() as i32).filter(|i| f[*i as usize] >= 0 || (self.c(*i).ok && (self.near(*i).any(|j| f[j as usize] >= 0) || (shoots && dist(*i, q.cell) <= range)))).collect()
     }
     /// Гекси крижаної стіни: обраний і двоє вільних сусідів упоперек поля.
     fn wall_cells(&self, c: i32) -> Vec<i32> {
@@ -1541,7 +1563,12 @@ impl Battle {
         let act = self.player_turn && !self.busy;
         for i in 0..self.cells.len() as i32 {
             if self.c(i).ok {
-                self.edge(i, rgba(0.95, 0.88, 0.75, 0.09));
+                // на світлому снігу й піску сітка темна
+                self.edge(i, match self.land {
+                    Land::Snow => rgba(0.1, 0.2, 0.38, 0.3),
+                    Land::Sand => rgba(0.3, 0.16, 0.06, 0.3),
+                    _ => rgba(0.95, 0.88, 0.75, 0.2),
+                });
             }
         }
         if act
@@ -1560,14 +1587,6 @@ impl Battle {
             let cur = self.me();
             match self.mode {
                 Mode::Plain => {
-                    // кого буде видно з гекса, на який дивиться гравець
-                    if self.intent() == Intent::Move && self.stacks[cur].shots > 0 {
-                        for d in self.alive(1) {
-                            if self.clear(self.cursor, self.stacks[d].cell) {
-                                self.mark(self.stacks[d].cell, rgb(1.0, 0.62, 0.12), 0.3);
-                            }
-                        }
-                    }
                     for i in 0..self.cells.len() as i32 {
                         if self.reach[i as usize] > 0 {
                             self.fill(i, rgba(0.1, 0.62, 0.16, 0.3));
@@ -1575,7 +1594,7 @@ impl Battle {
                         }
                     }
                     for d in self.alive(1) {
-                        if (self.can_shoot(cur) && self.sees(cur, d)) || !self.melee_from(d).is_empty() {
+                        if self.can_shoot(cur) || !self.melee_from(d).is_empty() {
                             self.mark(self.stacks[d].cell, rgb(0.9, 0.09, 0.05), 0.45);
                         }
                     }
@@ -1584,6 +1603,14 @@ impl Battle {
                     for d in 0..self.stacks.len() {
                         if self.stacks[d].n > 0 && self.abil_ok(cur, d) {
                             self.mark(self.stacks[d].cell, rgb(1.0, 0.78, 0.25), 0.4);
+                        }
+                    }
+                }
+                Mode::Pet(id) => {
+                    let a = &db::db().m.acts[&id];
+                    for d in 0..self.stacks.len() {
+                        if self.stacks[d].n > 0 && self.act_ok(a, self.hs, d) {
+                            self.mark(self.stacks[d].cell, rgb(0.55, 0.95, 0.6), 0.4);
                         }
                     }
                 }
@@ -1694,26 +1721,58 @@ impl Battle {
             self.aim();
         }
     }
-    fn camera(&mut self, k: f32) {
-        let up = |a: f32| Basis::from_axis_angle(Vector3::UP, a);
-        let mut c = self.pos + self.c_pan + up(self.yaw) * v3(0.0, 0.0, 0.9);
-        if let Some(q) = self.cur.filter(|q| self.stacks[*q].n > 0) {
-            c = c.lerp(self.stacks[q].pos(), 0.22);
+    /// Камера стоїть нерухомо й бере поле рівно стільки, щоб воно лягло між верхнім рядком і рамкою.
+    fn camera(&mut self) {
+        let see = root().get_visible_rect().size;
+        if see == self.c_for {
+            return;
         }
-        self.c_pos = self.c_pos.lerp(c, k);
-        let b = up(self.yaw + self.c_yaw) * Basis::from_axis_angle(Vector3::RIGHT, self.c_pitch);
-        let mut p = self.c_pos + b * v3(0.0, 0.0, self.c_dist);
-        p.y = p.y.max(y(p.x, p.z) + 1.0);
-        if k < 1.0 {
-            p = self.cam.get_position().lerp(p, k);
+        self.c_for = see;
+        let b = Basis::from_axis_angle(Vector3::UP, self.yaw + self.c_yaw) * Basis::from_axis_angle(Vector3::RIGHT, self.c_pitch);
+        let half = (self.cam.get_fov().to_radians() * 0.5).tan();
+        // точки, які мають бути видні: кути клітинок, голови загонів і місце супутника з помічником
+        let mut pts: Vec<Vector3> = self.cells.iter().filter(|c| c.inb).flat_map(|c| c.ring[3].iter().step_by(2).copied().chain([c.pos + v3(0.0, 4.0, 0.0)])).collect();
+        let end = (self.len as f32 - 1.0) * 0.75 * R;
+        pts.extend([self.local(2.4, end + 3.0), self.local(-2.4, end + 3.0)]);
+        // вільне місце екрана в частках від -1 до 1
+        let (x0, x1) = (-1.0 + 30.0 / see.x, 1.0 - 30.0 / see.x);
+        let (y0, y1) = (-1.0 + 2.0 * (BAR + 10.0) / see.y, 1.0 - 2.0 * TOP / see.y);
+        let wide = see.x / see.y;
+        let mut at = self.pos;
+        let mut far = 36.0f32;
+        for _ in 0..24 {
+            let cam = at + b * v3(0.0, 0.0, far);
+            let (mut lo, mut hi) = (Vector2::ONE * 9.0, Vector2::ONE * -9.0);
+            for p in &pts {
+                let q = b.transposed() * (*p - cam);
+                let z = (-q.z * half).max(0.1);
+                let s = v2(q.x / z / wide, q.y / z);
+                lo = v2(lo.x.min(s.x), lo.y.min(s.y));
+                hi = v2(hi.x.max(s.x), hi.y.max(s.y));
+            }
+            let k = ((hi.x - lo.x) / (x1 - x0)).max((hi.y - lo.y) / (y1 - y0));
+            let off = v2((lo.x + hi.x - x0 - x1) * 0.5 * wide, (lo.y + hi.y - y0 - y1) * 0.5) * half * far;
+            at += b * v3(off.x, off.y, 0.0);
+            far *= 1.0 + (k - 1.0) * 0.7;
         }
+        self.c_dist = far;
+        self.c_pos = at;
+        self.show();
+    }
+    fn show(&mut self) {
+        let b = Basis::from_axis_angle(Vector3::UP, self.yaw + self.c_yaw) * Basis::from_axis_angle(Vector3::RIGHT, self.c_pitch);
+        let p = self.c_pos + b * v3(0.0, 0.0, self.c_dist);
         self.cam.set_transform(xform(b, p));
+        // дерева й дахи між камерою та полем не малюються
+        let edge = self.cells.iter().filter(|c| c.inb).map(|c| -(b.transposed() * (c.pos - p)).z).fold(f32::MAX, f32::min);
+        self.cam.set_near((edge - 3.2).max(0.1));
     }
     /// Для знімків перевірки: погляд ближче або далі.
     pub fn view(&mut self, dist: f32, pitch: f32) {
+        self.camera();
         self.c_dist = dist;
         self.c_pitch = pitch;
-        self.camera(1.0);
+        self.show();
     }
     pub fn process(&mut self, dt: f32) {
         let k = 1.0 - (-dt * 12.0 * self.fast).exp();
@@ -1724,20 +1783,13 @@ impl Battle {
         }
         self.settle_ground();
         self.tick_pops(dt);
-        let cam_k = 1.0 - (-dt * 7.0).exp();
+        self.camera();
         if screens::busy() || self.book_open() {
-            self.camera(cam_k);
             return;
         }
         let i = Input::singleton();
-        let v = i.get_vector_ex("cam_l", "cam_r", "cam_u", "cam_d").deadzone(0.2).done();
-        self.c_yaw += (-v.x * 2.0 + (i.get_action_strength("b_rl") - i.get_action_strength("b_rr")) * 1.8) * dt;
-        self.c_dist = (self.c_dist + v.y * dt * 13.0).clamp(9.0, 36.0);
         let turned = Basis::from_axis_angle(Vector3::UP, self.yaw + self.c_yaw);
-        if !inp::pad() {
-            let k = i.get_vector("left", "right", "fwd", "back");
-            self.c_pan = (self.c_pan + turned * v3(k.x, 0.0, k.y) * dt * 13.0).limit_length(Some(15.0));
-        } else if self.player_turn && !self.busy {
+        if inp::pad() && self.player_turn && !self.busy {
             let k = i.get_vector_ex("left", "right", "fwd", "back").deadzone(0.45).done() + i.get_vector("b_lf", "b_rt", "b_up", "b_dn");
             if k.length() < 0.4 {
                 self.rep = 0.0;
@@ -1749,7 +1801,6 @@ impl Battle {
                 }
             }
         }
-        self.camera(cam_k);
     }
     fn value(&self, a: usize, d: usize, ranged: bool) -> f32 {
         let q = &self.stacks[d];
@@ -2054,6 +2105,13 @@ pub fn confirm() {
                 }
                 true
             }
+            Intent::Abil if matches!(mode, Mode::Pet(_)) => {
+                bm().mode = Mode::Plain;
+                if let Mode::Pet(id) = mode {
+                    pet_act(id, t.unwrap()).await;
+                }
+                false
+            }
             Intent::Abil => {
                 bm().mode = Mode::Plain;
                 use_abil(cur, t.unwrap()).await;
@@ -2082,7 +2140,11 @@ pub fn confirm() {
         after(end);
     });
 }
-fn free_turn() -> bool {
+/// Висота нижньої рамки бою.
+pub const BAR: f32 = 128.0;
+/// Скільки місця вгорі займають черга й героїня.
+const TOP: f32 = 92.0;
+pub fn free_turn() -> bool {
     let x = b();
     x.player_turn && !x.busy
 }
@@ -2143,6 +2205,74 @@ pub fn pick_act(id: Id) {
         hs
     };
     fire_abil(cur);
+}
+/// Окрема кнопка книги заклять.
+pub fn do_book() {
+    if !free_turn() {
+        return;
+    }
+    let mut x = bm();
+    if x.stacks[x.hs].n > 0 {
+        x.open_book();
+    } else {
+        snd::play("error", 0.4);
+        let c = x.me();
+        x.pop(c, "Поранені заклять не читають", rgb(0.8, 0.85, 1.0));
+    }
+}
+/// Окрема кнопка помічника: одне вміння діє одразу, з кількох обирають.
+pub fn do_pet() {
+    if !free_turn() {
+        return;
+    }
+    let l = pet::acts();
+    match l.len() {
+        0 => {
+            snd::play("error", 0.4);
+            let mut x = bm();
+            let c = x.me();
+            x.pop(c, "Помічника поруч немає", rgb(0.8, 0.85, 1.0));
+        }
+        1 => pick_pet(l[0]),
+        _ => bm().open_pet(),
+    }
+}
+pub fn pick_pet(id: Id) {
+    if !free_turn() {
+        return;
+    }
+    if act_wait(&b(), &id) > 0 {
+        snd::play("error", 0.4);
+        return;
+    }
+    let mut x = bm();
+    if db::db().m.acts[&id].kind != Kind::Own {
+        x.mode = Mode::Pet(id);
+        x.snap_target();
+        x.aim();
+        x.refresh();
+        return;
+    }
+    x.mode = Mode::Plain;
+    x.busy = true;
+    let hs = x.hs;
+    drop(x);
+    rt::spawn(async move {
+        pet_act(id, hs).await;
+        after(false);
+    });
+}
+/// Вміння помічника не забирає ходу ні в загону, ні в героїні.
+async fn pet_act(id: Id, t: usize) {
+    let (hs, old) = {
+        let mut x = bm();
+        let hs = x.hs;
+        (hs, x.stacks[hs].act.replace(id))
+    };
+    use_abil(hs, t).await;
+    let mut x = bm();
+    x.stacks[hs].act = old;
+    x.stacks[hs].cd = old.and_then(|a| x.cds.get(&a).copied()).unwrap_or(0);
 }
 pub fn act_wait(x: &Battle, id: &str) -> i32 {
     x.cds.get(id).copied().unwrap_or(0)
@@ -3356,12 +3486,7 @@ async fn think(c: usize) {
             g::acts().into_iter().filter(|a| act_wait(&x, a) == 0).find_map(|a| match a.s() {
                 "falcon" => foe(99).map(|q| (a, q)),
                 "knife" => foe(5).map(|q| (a, q)),
-                "m_taras" | "m_iskra" | "pj_ember" | "pw_bite" | "pg_dive" | "pc_claw" => foe(99).map(|q| (a, q)),
-                "pj_rain" | "pw_pack" => Some((a, c)),
-                "pj_blind" | "pw_howl" | "pc_shade" if x.round > 1 => Some((a, c)),
-                "pg_roost" if x.alive(0).into_iter().any(|q| x.stacks[q].total() * 4 < x.stacks[q].full() * 3) => Some((a, c)),
-                "pc_lives" => x.alive(0).into_iter().filter(|q| *q != c && x.stacks[*q].total() * 5 < x.stacks[*q].full() * 3).max_by_key(|q| x.stacks[*q].full() - x.stacks[*q].total()).map(|q| (a, q)),
-                "pg_wing" if x.round > 1 => x.alive(0).into_iter().filter(|q| *q != c).max_by_key(|q| x.stacks[*q].total()).map(|q| (a, q)),
+                "m_taras" | "m_iskra" => foe(99).map(|q| (a, q)),
                 "m_hnat" => Some((a, c)),
                 "c_scout" => foe(99).map(|q| (a, q)),
                 "c_war" | "c_guard" | "c_gen" if x.round > 1 => Some((a, c)),
@@ -3379,6 +3504,24 @@ async fn think(c: usize) {
                 x.stacks[c].act = Some(a);
             }
             use_abil(c, q).await;
+        }
+        if b().alive(1).is_empty() {
+            return;
+        }
+        let act = {
+            let x = b();
+            pet::acts().into_iter().filter(|a| act_wait(&x, a) == 0).find_map(|a| match a.s() {
+                "pj_ember" | "pw_bite" | "pg_dive" | "pc_claw" => x.alive(1).into_iter().max_by_key(|q| x.stacks[*q].total()).map(|q| (a, q)),
+                "pj_rain" | "pw_pack" => Some((a, c)),
+                "pj_blind" | "pw_howl" | "pc_shade" if x.round > 1 => Some((a, c)),
+                "pg_roost" if x.alive(0).into_iter().any(|q| x.stacks[q].total() * 4 < x.stacks[q].full() * 3) => Some((a, c)),
+                "pc_lives" => x.alive(0).into_iter().filter(|q| *q != c && x.stacks[*q].total() * 5 < x.stacks[*q].full() * 3).max_by_key(|q| x.stacks[*q].full() - x.stacks[*q].total()).map(|q| (a, q)),
+                "pg_wing" if x.round > 1 => x.alive(0).into_iter().filter(|q| *q != c).max_by_key(|q| x.stacks[*q].total()).map(|q| (a, q)),
+                _ => None,
+            })
+        };
+        if let Some((a, q)) = act {
+            pet_act(a, q).await;
         }
         if b().alive(1).is_empty() {
             return;
@@ -3441,8 +3584,7 @@ async fn think(c: usize) {
         let mend = (me.side == 0 && ready && me.has_abil("mend")).then(|| x.alive(0).into_iter().filter(|q| x.abil_ok(c, *q) && x.stacks[*q].n < x.stacks[*q].n0).max_by_key(|q| x.stacks[*q].full() - x.stacks[*q].total())).flatten();
         if let Some(q) = mend.or(special) {
             Plan::Abil(q)
-        } else if x.can_shoot(c) && foes.iter().any(|q| x.sees(c, *q)) {
-            let foes: Vec<usize> = foes.iter().copied().filter(|q| x.sees(c, *q)).collect();
+        } else if x.can_shoot(c) && !foes.is_empty() {
             let fastest = foes.iter().copied().max_by_key(|i| x.stacks[*i].u.spd);
             let crowd = foes.iter().copied().find(|i| !x.around(x.stacks[*i].cell, x.stacks[*i].side).is_empty());
             match (fastest, crowd) {
@@ -3452,7 +3594,7 @@ async fn think(c: usize) {
             }
         } else if let Some((q, i)) = Some(c)
             .filter(|_| x.can_shoot(c))
-            .and_then(|_| (0..x.cells.len() as i32).filter(|i| x.reach[*i as usize] > 0 && x.around(*i, 1 - me.side).is_empty()).filter_map(|i| best(foes.iter().filter(|q| x.clear(i, x.stacks[**q].cell)).map(|q| (*q, 0)).collect(), true).map(|q| (q.0, i))).min_by_key(|q| x.reach[q.1 as usize]))
+            .and_then(|_| (0..x.cells.len() as i32).filter(|i| x.reach[*i as usize] > 0 && x.around(*i, 1 - me.side).is_empty()).filter_map(|i| best(foes.iter().map(|q| (*q, 0)).collect(), true).map(|q| (q.0, i))).min_by_key(|q| x.reach[q.1 as usize]))
         {
             Plan::Hunt(q, route(i))
         } else if let Some((d, spot)) = best(foes.iter().filter_map(|d| x.melee_from(*d).first().map(|s| (*d, *s))).collect(), false) {
@@ -3567,17 +3709,6 @@ fn touch(e: &Gd<InputEvent>) -> bool {
         }
         x.fingers[k].2 = true;
         x.fingers[k].1 = p;
-        if x.fingers.len() == 1 {
-            let k = x.c_dist * 0.0011;
-            let m = p - was;
-            let turned = Basis::from_axis_angle(Vector3::UP, x.yaw + x.c_yaw);
-            x.c_pan = (x.c_pan - turned * v3(m.x * k, 0.0, m.y * k * 1.3)).limit_length(Some(13.0));
-        } else if x.fingers.len() == 2 {
-            let o = x.fingers[1 - k].1;
-            let (a, z) = (was - o, p - o);
-            x.c_dist = (x.c_dist * a.length().max(20.0) / z.length().max(20.0)).clamp(9.0, 36.0);
-            x.c_yaw += a.angle_to(z);
-        }
         return true;
     }
     // миша, яку рушій сам робить із дотику, полю бою не потрібна
@@ -3591,28 +3722,34 @@ pub fn input(e: &Gd<InputEvent>) {
         return;
     }
     let click = e.clone().try_cast::<InputEventMouseButton>().ok();
-    if let Some(m) = click.as_ref().filter(|m| m.is_pressed()) {
-        let d = match m.get_button_index() {
-            MouseButton::WHEEL_UP => -1.4,
-            MouseButton::WHEEL_DOWN => 1.4,
-            _ => 0.0,
-        };
-        let mut x = bm();
-        x.c_dist = (x.c_dist + d).clamp(9.0, 36.0);
-    }
     if let Ok(m) = e.clone().try_cast::<InputEventMouseMotion>() {
         let mut x = bm();
-        if m.get_button_mask().is_set(MouseButtonMask::MIDDLE) {
-            x.c_yaw -= m.get_relative().x * 0.006;
-            x.c_pitch = (x.c_pitch - m.get_relative().y * 0.004).clamp(-1.35, -0.35);
-        } else if x.player_turn && !x.busy && !x.book_open() {
+        if x.player_turn && !x.busy && !x.book_open() {
             x.pick(m.get_position());
         }
         return;
     }
+    // курок шле десятки подій за натиск: рахується лише мить, коли його втиснуто
+    if let Ok(m) = e.clone().try_cast::<InputEventJoypadMotion>() {
+        let k = match m.get_axis() {
+            godot::global::JoyAxis::TRIGGER_LEFT => 0,
+            godot::global::JoyAxis::TRIGGER_RIGHT => 1,
+            _ => return,
+        };
+        let was = TRIG.with(|t| t.get()[k]);
+        let now = m.get_axis_value() > if was { 0.25 } else { 0.5 };
+        TRIG.with(|t| {
+            let mut v = t.get();
+            v[k] = now;
+            t.set(v);
+        });
+        if was || !now {
+            return;
+        }
+    }
     let hit = |a: &str| e.is_action_pressed(a);
     if b().book_open() {
-        if hit("b_back") || hit("b_book") {
+        if hit("b_back") || hit("b_book") || hit("b_pet") {
             bm().close_book();
         }
         return;
@@ -3657,14 +3794,9 @@ pub fn input(e: &Gd<InputEvent>) {
         }
         confirm();
     } else if hit("b_book") {
-        let mut x = bm();
-        if x.hero_turn() {
-            x.open_book();
-        } else {
-            snd::play("error", 0.4);
-            let (c, up) = (x.me(), x.stacks[x.hs].n > 0);
-            x.pop(c, if up { "Закляття читає Ярина у свій хід" } else { "Ярину поранено: заклять немає" }, rgb(0.8, 0.85, 1.0));
-        }
+        do_book();
+    } else if hit("b_pet") {
+        do_pet();
     } else if hit("b_wait") {
         do_wait();
     } else if hit("b_def") {

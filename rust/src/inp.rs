@@ -84,7 +84,8 @@ pub fn setup() {
     ax("b_side", &[Key::R], JoyAxis::TRIGGER_LEFT, 1.0);
     k("b_abil", &[Key::V], Some(JoyButton::RIGHT_SHOULDER));
     k("b_auto", &[Key::B], Some(JoyButton::RIGHT_STICK));
-    ax("b_speed", &[Key::X], JoyAxis::TRIGGER_RIGHT, 1.0);
+    k("b_speed", &[Key::X], Some(JoyButton::LEFT_STICK));
+    ax("b_pet", &[Key::G], JoyAxis::TRIGGER_RIGHT, 1.0);
     k("b_info", &[Key::T], Some(JoyButton::BACK));
     k("map", &[Key::M], Some(JoyButton::BACK));
     k("talents", &[Key::K], Some(JoyButton::DPAD_UP));
@@ -131,7 +132,8 @@ pub fn key(a: &str) -> &'static str {
         "b_side" => ("R", "LT"),
         "b_abil" => ("V", "RB"),
         "b_auto" => ("B", "R3"),
-        "b_speed" => ("X", "RT"),
+        "b_speed" => ("X", "L3"),
+        "b_pet" => ("G", "RT"),
         "b_info" => ("T", "⧉"),
         "map" => ("M", "⧉"),
         "talents" => ("K", "↑"),

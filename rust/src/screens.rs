@@ -463,6 +463,8 @@ pub async fn army() {
         let s = g().clone();
         let st = |k| g::stat(k);
         c.add_child(&label(&format!("Атака {}    Захист {}    Магія {}    Мана {}", st("atk"), st("def"), st("magic"), st("mana_max")), 21, TEXT));
+        let me = db::unit("hero");
+        c.add_child(&label(&format!("У бою окрема одиниця: здоров'я {}, шкода {}-{}", me.hp, me.dmg[0], me.dmg[1]), 20, rgb(0.75, 0.9, 1.0)));
         c.add_child(&label(&format!("Лідерство {} на кожен загін", st("lead")), 21, GOLD));
         c.add_child(&xp_bar(400.0));
         c.add_child(&label(&format!("Золото {}", s.gold), 20, DIM));
@@ -496,7 +498,7 @@ pub async fn army() {
             let mut focus_to: Option<Gd<Button>> = None;
             for k in 0..2 {
                 let l = &lists[k];
-                body.add_child(&strong(&if k == 0 { format!("Військо: Ярина та {} із {SLOTS} загонів, порядок як у бою", l.len()) } else { format!("Резерв: {} із {RES}", l.len()) }, 21, GOLD));
+                body.add_child(&strong(&if k == 0 { format!("Військо: {} із {SLOTS} загонів, порядок як у бою", l.len()) } else { format!("Резерв: {} із {RES}", l.len()) }, 21, GOLD));
                 let mut row = if k == 0 {
                     let r = grid(5, 6, 6);
                     body.add_child(&r);
@@ -507,7 +509,7 @@ pub async fn army() {
                     scroll(&mut body, 0.0, 144.0).add_child(&r);
                     r
                 };
-                let first = if k == 0 { -1 } else { 0 };
+                let first = 0;
                 for i in first..if k == 0 { SLOTS } else { RES } as i32 {
                     let a = if i < 0 { Some(Squad("hero".into(), 1, 0, 0)) } else { l.get(i as usize).copied() };
                     let b = slot(a, k == 0 && hold == Some(i), if k == 0 { 88.0 } else { 67.0 });

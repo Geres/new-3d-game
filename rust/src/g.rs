@@ -10,7 +10,8 @@ use std::collections::VecDeque;
 const SAVE: &str = "user://save1.json";
 const CFG: &str = "user://settings.cfg";
 /// Загонів у війську; Ярина має власний, десятий слот.
-pub const SLOTS: usize = 9;
+/// Загонів у строю. Героїня окремо: місця не займає.
+pub const SLOTS: usize = 5;
 /// Резерв: 40 загонів, у кожному до 10 воїнів незалежно від лідерства.
 pub const RES: usize = 40;
 
@@ -586,6 +587,9 @@ pub fn load_text(t: &str) -> bool {
         *v = (*v).clamp(1, 3);
         db().m.spells.contains_key(k)
     });
+    if g().army.len() > SLOTS {
+        fit();
+    }
     sync();
     true
 }
@@ -766,7 +770,8 @@ pub fn stat(k: &str) -> i32 {
     // застава й супутник
     let kl = |b: &str| s.keep.get(b).copied().unwrap_or(0).clamp(0, 3) as usize;
     v += match k {
-        "lead" => [0, 4, 8, 14][kl("barracks")],
+        // загонів менше, тож кожен із рівнями стає більшим
+        "lead" => [0, 4, 8, 14][kl("barracks")] + 4 * (s.level - 1),
         "mana_max" => [0, 4, 8, 14][kl("tower")],
         "magic" => [0, 1, 2, 4][kl("tower")],
         "ride" => [0, 8, 16, 25][kl("stable")],
@@ -804,10 +809,11 @@ pub fn sync() {
     let l = g().level;
     let mut u = db().u.units["hero"].clone();
     u.name = hero_name();
-    u.hp = 150 + 22 * (l - 1) + stat("hp");
+    // героїня росте окремо від війська й на вищих рівнях варта кількох загонів
+    u.hp = 150 + 32 * (l - 1) + stat("hp");
     u.atk = 8 + l;
     u.def = 5 + l / 2;
-    u.dmg = [18 + 3 * (l - 1) + stat("dmg"), 26 + 4 * (l - 1) + stat("dmg")];
+    u.dmg = [18 + 4 * (l - 1) + stat("dmg"), 26 + 6 * (l - 1) + stat("dmg")];
     u.spd = 4 + stat("spd");
     u.init = 6 + stat("init");
     u.regen = stat("regen");
@@ -853,6 +859,20 @@ pub fn put(slot: Id, id: Option<Id>) {
 
 /// Якщо лідерство впало, зайві воїни йдуть у резерв або повертаються золотом.
 fn fit() {
+    // до 2.8 у строю стояло дев'ять загонів: зайві йдуть у резерв, а як і там тісно, лишають золото
+    let mut late = vec![];
+    while g().army.len() > SLOTS {
+        let a = gm().army.remove(SLOTS);
+        late.push(db::unit(&a.0).name.clone());
+        if g().reserve.len() < RES {
+            gm().reserve.push(a);
+        } else {
+            gm().gold += a.1 * db::unit(&a.0).cost;
+        }
+    }
+    if !late.is_empty() {
+        toast(format!("У строю тепер п'ять загонів. У резерв пішли: {}", late.join(", ").to_lowercase()));
+    }
     let len = g().army.len();
     for i in 0..len {
         let Squad(id, n, x, way) = g().army[i];
@@ -1055,11 +1075,10 @@ pub fn set_rune(id: Id, r: Id) {
 pub fn acts() -> Vec<Id> {
     let s = g();
     let m = &db().m;
+    // вміння помічника мають власну кнопку: pet::acts
     let mut l = vec![m.heroes[&s.hero].act];
     l.extend(s.skills.keys().filter_map(|k| m.skills.get(k)?.abil));
     l.extend(s.mate.and_then(|k| db().c.mates.get(&k)).map(|d| d.act));
-    drop(s);
-    l.extend(crate::pet::acts());
     l
 }
 pub fn knows(spell: &str) -> bool {

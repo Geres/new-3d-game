@@ -185,6 +185,12 @@ pub async fn run() {
     if has("gait") {
         gait().await;
     }
+    if has("five") {
+        five().await;
+    }
+    if has("arena") {
+        arena().await;
+    }
     if has("field") {
         shots("bridge", &[("y_signal", 10), ("y_banner", 6), ("y_bells", 6), ("u_herbs", 8), ("z_stars", 6), ("z_guard", 6), ("r_bears", 6), ("r_axes", 8), ("monks", 8)], "fld").await;
     }
@@ -955,6 +961,16 @@ fn saves() {
     let ok = gs::load_text(&t);
     godot_print!("load {ok} army {} eq {} shops {}", g().army == a.army, g().eq == a.eq, g().shops == a.shops);
     assert!(ok && g().army == a.army && g().lead == a.lead && g().skills == a.skills && g().hero == a.hero && g().eq == a.eq && g().shops == a.shops);
+    // дев'ять загонів зі старої гри: п'ять у строю, решта в резерві, ніхто не зник
+    {
+        let mut v: serde_json::Value = serde_json::from_str(&t).unwrap();
+        let l: Vec<&str> = vec!["swords", "archers", "healers", "militia", "foxes", "slingers", "reapers", "wolves", "monks"];
+        v["army"] = serde_json::json!(l.iter().map(|q| serde_json::json!([q, 2, 0, 0])).collect::<Vec<_>>());
+        v["reserve"] = serde_json::json!([]);
+        assert!(gs::load_text(&v.to_string()));
+        godot_print!("SLOTS у строю {}, у резерві {}", g().army.len(), g().reserve.len());
+        assert!(g().army.len() == 5 && g().reserve.len() == 4);
+    }
     // GDScript писав цілі числа з «.0»
     let old13 = r#"{"ver":"1.3.0","gold":812.0,"xp":15.0,"level":3.0,"lead":104.0,"atk":1.0,"def":1.0,"magic":2.0,"mana_max":14.0,"army":[["reapers",8.0],["wolves",3.0]],"reserve":[],"stock":{"militia":5.0},"spells":{"fire":2.0,"heal":1.0,"stone":1.0},"paths":{"order":0.0,"power":0.0,"anarchy":0.0,"mastery":0.0},"talents":["o1"],"stage":2.0,"won":["farm"],"chest":true,"choice":"","pos":[1.5,60.0],"yaw":0.0,"horse":[2.0,60.0],"points":1.0,"time":5.0,"found":["f3"],"stones":[0.0],"herbs":2.0,"pages":1.0,"notes":[],"items":["w_captain","p_saddle"],"eq":{"weapon":"w_captain","h_saddle":"p_saddle"},"shops":{"olana":["w_axe"]},"land":"home","city":0.0,"lit":0.0,"snow":0.0,"clock":0.5,"day":2.0,"fallen":{"militia":2.0},"nights":{},"lens":[5.0,3.0,1.0,0.0]}"#;
     assert!(gs::load_text(old13));
@@ -964,7 +980,7 @@ fn saves() {
     assert!(gs::load_text(old10));
     let s = g().clone();
     godot_print!("old save lead {} points {} army {:?} reserve {:?} gold {}", s.lead, s.points, s.army, s.reserve, s.gold);
-    assert!(s.points == 24 && s.hpoints == 15 && s.kpoints == 9 && gs::stat("lead") == 114 && s.gold > 500);
+    assert!(s.points == 24 && s.hpoints == 15 && s.kpoints == 9 && gs::stat("lead") == 114 + 4 * (s.level - 1) && s.gold > 500);
     let old14 = r#"{"ver":"1.4.0","gold":100,"xp":0,"level":4,"lead":131,"atk":3,"def":1,"magic":2,"mana_max":20,"army":[["reapers",8],["wolves",3]],"reserve":[],"stock":{},"spells":{"fire":2,"heal":1,"stone":1},"paths":{"order":0,"power":0,"anarchy":0,"mastery":0},"talents":["o1","p1","m1"],"snow":0,"shops":{}}"#;
     assert!(gs::load_text(old14));
     let s = g().clone();
@@ -1229,6 +1245,7 @@ async fn boxes() {
 }
 /// Стрілець проходить увесь свій хід і того ж ходу стріляє; крізь скелю не можна.
 async fn aim() {
+    game::show_hud(false);
     army(&[("archers", 8)]);
     battle::start("r_home1".into(), None, 1.0, false);
     loop {
@@ -1290,7 +1307,7 @@ async fn aim() {
         let me = x.me();
         // найдальший крок, з якого видно хоч когось
         let foes: Vec<i32> = x.alive(1).iter().map(|q| x.stacks[*q].cell).collect();
-        let to = (0..x.cells.len() as i32).filter(|i| x.reach[*i as usize] == x.stacks[me].ap && foes.iter().any(|f| x.clear(*i, *f))).max_by_key(|i| foes.iter().filter(|f| x.clear(*i, **f)).count()).expect("нікуди вийти на постріл");
+        let to = (0..x.cells.len() as i32).filter(|i| x.reach[*i as usize] == x.stacks[me].ap).max_by_key(|i| foes.iter().filter(|f| x.shade(*i, **f) == 0).count()).expect("нікуди вийти на постріл");
         x.cursor = to;
         x.aim();
         assert!(x.intent() == Intent::Move);
@@ -1303,11 +1320,10 @@ async fn aim() {
         let mut x = bm();
         assert!(x.player_turn && x.me() == me && x.stacks[me].ap == 0, "хід скінчився після кроку");
         let all = x.alive(1);
-        if let Some(h) = all.iter().find(|q| !x.sees(me, **q)) {
-            x.cursor = x.stacks[*h].cell;
-            assert!(x.intent() != Intent::Shoot, "стріляє крізь перешкоду");
-        }
-        let t = *all.iter().find(|q| x.sees(me, **q)).unwrap();
+        let hid: Vec<i32> = all.iter().map(|q| x.shade(x.stacks[me].cell, x.stacks[*q].cell)).collect();
+        godot_print!("AIM: прикриття цілей {hid:?}");
+        assert!(hid.iter().all(|h| [0, 5, 15, 25].contains(h)));
+        let t = all[0];
         x.cursor = x.stacks[t].cell;
         x.aim();
         assert!(x.intent() == Intent::Shoot, "після руху не стріляє");
@@ -1461,22 +1477,18 @@ async fn pet() {
             pt::follow(0.1);
             at(q.x + 6.0, q.z + 8.0, PI * 0.8, &format!("pet_{id}_{n}")).await;
         }
-        assert!(pt::level(id) == 7 && gs::acts().len() >= 3, "{id}: рівень {}", pt::level(id));
+        assert!(pt::level(id) == 7 && pt::acts().len() == 3, "{id}: рівень {}", pt::level(id));
         army(&[("swords", 6), ("archers", 6), ("berserks", 4)]);
         for (k, a) in pt::def(id).acts.iter().enumerate() {
             battle::start("farm".into(), None, 1.0, false);
             my_turn().await;
-            while !b().hero_turn() {
-                battle::do_guard();
-                rt::frames(2).await;
-                my_turn().await;
-            }
-            assert!(gs::acts().contains(a));
+            assert!(!gs::acts().contains(a) && pt::acts().contains(a));
+            let turn = b().me();
             let foe = db().m.acts[a].kind == db::Kind::Enemy;
             let sum = |s: i32| b().alive(s).iter().map(|q| b().stacks[*q].total()).sum::<i32>();
             let was = (b().alive(0).len(), sum(0), sum(1));
-            battle::pick_act(*a);
-            if b().mode == Mode::Abil {
+            battle::pick_pet(*a);
+            if b().mode == Mode::Pet(*a) {
                 let q = b().alive(foe as i32)[0];
                 let c = b().stacks[q].cell;
                 bm().cursor = c;
@@ -1491,6 +1503,7 @@ async fn pet() {
             snap(&format!("act_{a}")).await;
             my_turn().await;
             godot_print!("PET {a}: сила {}, загонів {}→{}, свої {}→{}, вороги {}→{}, знову через {}", pt::power(a), was.0, b().alive(0).len(), was.1, sum(0), was.2, sum(1), battle::act_wait(&b(), a));
+            assert!(b().me() == turn, "{a}: помічник забрав чужий хід");
             if foe || *a == "pj_rain" {
                 assert!(sum(1) < was.2);
             }
@@ -1583,7 +1596,7 @@ async fn grid(quick: bool) {
             go_land(Id::new(l).s()).await;
         }
         for id in ids {
-            army(&[("reapers", 8), ("slingers", 5), ("militia", 4), ("foxes", 5), ("wolves", 3), ("healers", 3), ("archers", 3), ("swords", 2), ("reapers", 4)]);
+            army(&[("reapers", 8), ("slingers", 5), ("militia", 4), ("foxes", 5), ("wolves", 3), ("archers", 3)]);
             let t0 = std::time::Instant::now();
             battle::start(id, None, 20.0, true);
             let ms = t0.elapsed().as_millis();
@@ -1595,7 +1608,7 @@ async fn grid(quick: bool) {
                 c.dedup();
                 // скільки пар «свій — ворог» бачать одне одного на початку й чи не заступить дорогу один загін
                 let (a, z) = (x.alive(0), x.alive(1));
-                let see = a.iter().flat_map(|p| z.iter().map(move |q| (*p, *q))).filter(|q| x.sees(q.0, q.1)).count() * 100 / (a.len() * z.len()).max(1);
+                let see = a.iter().flat_map(|p| z.iter().map(move |q| (*p, *q))).filter(|q| x.shade(x.stacks[q.0].cell, x.stacks[q.1].cell) == 0).count() * 100 / (a.len() * z.len()).max(1);
                 godot_print!("GRID {id} {ms}ms cells {ok} stacks {} apart {} видно {see}% пробок {}", x.stacks.len(), c.len() == x.stacks.len(), x.chokes());
                 assert!(ok > 45 && c.len() == x.stacks.len());
             }
@@ -2943,4 +2956,154 @@ async fn grow() {
         rt::frames(3).await;
     }
     godot_print!("grow ok");
+}
+
+/// Поле й рамка: нічого не заступає клітинок, книга й помічник працюють у чужий хід.
+async fn arena() {
+    gs::cfg_mut().tips = false;
+    {
+        let mut s = gm();
+        (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 3, 2, 2, 2);
+    }
+    crate::pet::take("cat".into());
+    let xp: i32 = (1..7).map(crate::pet::need).sum();
+    gm().pets.insert("cat".into(), xp);
+    crate::pet::follow(0.1);
+    army(&[("swords", 6), ("archers", 6), ("berserks", 4), ("healers", 5), ("wolves", 5)]);
+    gs::sync();
+    at(-20.0, 34.0, 0.4, "hud").await;
+    if std::env::var("WIN").is_ok() {
+        window(screens::army(), "w_army").await;
+        window(screens::recruit("Вербувальник Богдан Кремінь", &db().u.recruits), "w_hire").await;
+        window(async { let _ = screens::compare("fort".into()).await; }, "w_compare").await;
+    }
+    for (l, ids) in [("home", vec!["fort", "farm", "r_home1", "bridge"]), ("city", vec!["c_gate", "c_stairs"]), ("snow", vec!["s_pass", "s_throne"]), ("bog", vec!["b_dam"]), ("sand", vec!["r_sand13"])] {
+        if std::env::var("ARENA").is_ok_and(|v| !ids.iter().any(|i| v.split(',').any(|q| q == *i))) {
+            continue;
+        }
+        if g().land != l {
+            if ONLY_HOME.get() {
+                break;
+            }
+            go_land(Id::new(l).s()).await;
+        }
+        for id in ids {
+            if std::env::var("ARENA").is_ok_and(|v| !v.split(',').any(|q| q == id)) {
+                continue;
+            }
+            game::show_hud(false);
+            battle::start(id.into(), None, 1.0, false);
+            my_turn().await;
+            rt::sleep(0.4).await;
+            {
+                let x = b();
+                let z = root().get_visible_rect().size;
+                let out: Vec<Vector2> = (0..x.cells.len() as i32).filter(|i| x.c(*i).inb).map(|i| x.screen(i)).filter(|q| q.x < 25.0 || q.x > z.x - 25.0 || q.y < 90.0 || q.y > z.y - battle::BAR - 8.0).collect();
+                let mine: f32 = x.alive(0).iter().map(|q| x.screen(x.stacks[*q].cell).x).fold(0.0, f32::max);
+                let foe: f32 = x.alive(1).iter().map(|q| x.screen(x.stacks[*q].cell).x).fold(9999.0, f32::min);
+                godot_print!("ARENA {id}: клітинок {}, за межами {}, своє до {mine:.0}, вороже від {foe:.0}, пробок {}", x.cells.iter().filter(|c| c.ok).count(), out.len(), x.chokes());
+                assert!(out.is_empty() && mine < foe, "{id}: поле заступає рамку");
+            }
+            snap(&format!("ar_{id}")).await;
+            if id == "fort" {
+                while b().hero_turn() {
+                    battle::do_guard();
+                    rt::frames(2).await;
+                    my_turn().await;
+                }
+                let me = b().me();
+                assert!(b().can_cast("fire"), "книга закрита в хід загону");
+                battle::do_book();
+                rt::frames(3).await;
+                snap("ar_book").await;
+                bm().close_book();
+                let was = (b().mana, b().stacks[me].ap);
+                {
+                    let mut x = bm();
+                    x.mode = Mode::Spell("fire".into());
+                    let t = x.alive(1)[0];
+                    x.cursor = x.stacks[t].cell;
+                    x.aim();
+                }
+                snap("ar_cast").await;
+                battle::confirm();
+                my_turn().await;
+                assert!(b().me() == me && b().mana < was.0 && b().stacks[me].ap == was.1 && !b().can_cast("fire"), "закляття зачепило хід загону");
+                battle::do_pet();
+                rt::frames(3).await;
+                assert!(b().book_open(), "вміння помічника не показано");
+                snap("ar_pet").await;
+                bm().close_book();
+                battle::pick_pet("pc_shade".into());
+                rt::frames(3).await;
+                my_turn().await;
+                assert!(b().me() == me && battle::act_wait(&b(), "pc_shade") > 0, "помічник зачепив хід загону");
+                while !b().hero_turn() {
+                    battle::do_guard();
+                    rt::frames(2).await;
+                    my_turn().await;
+                }
+                rt::sleep(0.5).await;
+                snap("ar_hero").await;
+                godot_print!("ARENA: книга й помічник окремо від ходів");
+            }
+            {
+                let mut x = bm();
+                x.over = true;
+                x.acted = true;
+            }
+            battle::outcome().await;
+            battle::close();
+            rt::frames(3).await;
+        }
+    }
+}
+thread_local! {
+    static ONLY_HOME: std::cell::Cell<bool> = std::cell::Cell::new(std::env::var("HOME_ONLY").is_ok());
+}
+
+/// Короткий прогін: чи по силах сюжетні бої п'яти загонам без жодного вивченого вміння.
+async fn five() {
+    gs::cfg_mut().tips = false;
+    {
+        let mut s = gm();
+        (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 3, 2, 2, 2);
+    }
+    for (land, id, level, l) in [
+        ("home", "farm", 1, ["militia", "slingers", "healers", "", ""]),
+        ("home", "bridge", 2, ["militia", "archers", "healers", "axemen", ""]),
+        ("home", "fort", 4, ["swords", "archers", "healers", "axemen", "wolves"]),
+        ("city", "c_gate", 5, ["swords", "archers", "healers", "halberds", "monks"]),
+        ("city", "c_lady", 7, ["swords", "archers", "healers", "halberds", "hammers"]),
+        ("snow", "s_wall", 9, ["swords", "siege_bows", "healers", "berserks", "bulls"]),
+        ("snow", "s_throne", 10, ["knights", "siege_bows", "healers", "berserks", "bulls"]),
+        ("bog", "b_nest", 11, ["dawnguard", "crossbows", "molfars", "berserks", "elder_wolves"]),
+        ("bog", "b_heart", 12, ["dawnguard", "crossbows", "molfars", "berserks", "elder_wolves"]),
+        ("sand", "d_salt", 13, ["dawnguard", "firebirds", "molfars", "berserks", "drakes"]),
+        ("sand", "d_queen", 15, ["dawnguard", "firebirds", "molfars", "black_knight", "drakes"]),
+    ] {
+        if g().land != land {
+            go_land(Id::new(land).s()).await;
+        }
+        {
+            let mut s = gm();
+            s.level = level;
+            s.lead = 98 + 12 * (level - 1);
+            s.army.clear();
+        }
+        gs::sync();
+        let a: Vec<Squad> = l.iter().filter(|q| !q.is_empty()).map(|q| Squad(Id::new(q), gs::cap(q), 0, 0)).collect();
+        let n: i32 = a.iter().map(|q| q.1).sum();
+        gm().army = a;
+        let mut won = 0;
+        let mut left = vec![];
+        for _ in 0..3 {
+            battle::start(id.into(), None, 20.0, true);
+            let r = battle::outcome().await;
+            battle::close();
+            won += r.win as i32;
+            left.push(format!("{} за {} р.", r.left.iter().map(|q| q.1).sum::<i32>(), r.rounds));
+        }
+        godot_print!("FIVE {id} рівень {level}: перемог {won}/3, воїнів {n}, лишилося {}", left.join(", "));
+    }
 }

@@ -670,6 +670,10 @@ impl World {
     pub fn drop_glow(&mut self, key: Id) {
         kill(self.glows.remove(&key));
     }
+    /// Уже намальована карта землі, якщо вона є.
+    pub fn chart(&self) -> Option<Gd<Texture2D>> {
+        self.map.clone()
+    }
     pub fn map(&mut self) -> Gd<Texture2D> {
         self.map.get_or_insert_with(|| self.t.map(&self.blockers)).clone()
     }

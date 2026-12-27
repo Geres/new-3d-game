@@ -623,6 +623,14 @@ pub async fn load_land(first: bool) {
     let (r, def) = (x.root.clone(), x.def);
     world::put(Some(x));
     player::put(Some(Player::new(&r, def.riding)));
+    if g().land != "crypt" {
+        // кругла мапа внизу бере готову карту землі
+        let t0 = std::time::Instant::now();
+        wm().map();
+        if auto().is_some() {
+            godot_print!("MAP {} мс", t0.elapsed().as_millis());
+        }
+    }
     WEAR.set(g::wear_rev());
     p().cam.clone().make_current();
     HUD.with(|h| *h.borrow_mut() = Some(Hud::new()));
@@ -744,4 +752,8 @@ pub fn lock(on: bool) {
 /// Скільки повідомлень зараз угорі.
 pub fn toasts() -> i32 {
     HUD.with(|h| h.borrow().as_ref().map_or(0, |h| h.toasts()))
+}
+/// Для перевірок: сховати або показати рамку мандрівки.
+pub fn show_hud(on: bool) {
+    with_hud(|h| h.root.set_visible(on));
 }

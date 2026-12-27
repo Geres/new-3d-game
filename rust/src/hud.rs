@@ -12,6 +12,9 @@ use godot::builtin::Side;
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
 
+/// Висота нижньої рамки.
+const BAR: f32 = 126.0;
+
 pub struct Hud {
     pub root: Gd<Control>,
     army: Gd<HBoxContainer>,
@@ -25,6 +28,7 @@ pub struct Hud {
     horse: (Gd<HBoxContainer>, Gd<Label>),
     toasts: Gd<VBoxContainer>,
     compass: Gd<Control>,
+    disc: Gd<Control>,
     rev: u64,
 }
 impl Hud {
@@ -54,39 +58,92 @@ impl Hud {
         dock(&q, LayoutPreset::TOP_RIGHT, 16);
         q.set_h_grow_direction(GrowDirection::BEGIN);
 
-        let mut st = vb(0);
-        pass(&st);
-        root.add_child(&st);
-        st.set_position(v2(20.0, 16.0));
-        let mut stats = strong("", 22, GOLD);
-        let mut lead = label("", 19, TEXT);
-        let mut clock = label("", 18, DIM);
+        // нижня рамка: ліворуч рівень і золото, посередині героїня й військо, далі кнопки, праворуч мапа
+        let (plank, mut row) = plank(BAR);
+        root.add_child(&plank);
+        let cell = |r: &mut Gd<HBoxContainer>, w: f32| {
+            let mut p = panel(&niche(COPPER));
+            min_size(&p, w, 0.0);
+            pass(&p);
+            r.add_child(&p);
+            let mut v = vb(0);
+            v.set_alignment(AlignmentMode::CENTER);
+            pass(&v);
+            p.add_child(&v);
+            v
+        };
+        let mut left = cell(&mut row, 246.0);
         let xp = vb(0);
         pass(&xp);
-        st.add_child(&xp);
-        for l in [&mut stats, &mut lead, &mut clock] {
-            outline(l, 6);
-            st.add_child(&*l);
-        }
+        left.add_child(&xp);
+        let mut purse = hb(6);
+        pass(&purse);
+        left.add_child(&purse);
+        purse.add_child(&icon("coins", 20.0, GOLD));
+        let stats = strong("", 17, GOLD);
+        let clock = label("", 15, DIM);
+        purse.add_child(&stats);
+        let sp = gap(0.0, 0.0);
+        expand(&sp);
+        purse.add_child(&sp);
+        purse.add_child(&clock);
 
-        let mut bot = vb(8);
-        bot.set_alignment(AlignmentMode::END);
-        pass(&bot);
-        root.add_child(&bot);
-        let mut army = hb(8);
+        let mut me = hb(8);
+        pass(&me);
+        row.add_child(&me);
+        let mut face = panel(&niche(GOLD));
+        pass(&face);
+        face.add_child(&pic("hero", 74.0));
+        me.add_child(&face);
+        let mut who = vb(0);
+        who.set_alignment(AlignmentMode::CENTER);
+        pass(&who);
+        me.add_child(&who);
+        who.add_child(&title(&g::hero().name, 20, GOLD));
+        let lead = label("", 14, TEXT);
+        who.add_child(&lead);
+
+        let mut army = hb(5);
+        army.set_alignment(AlignmentMode::CENTER);
+        pass(&army);
+        expand(&army);
+        row.add_child(&army);
+
+        let mut keys = grid(2, 6, 3);
+        keys.set_v_size_flags(control::SizeFlags::SHRINK_CENTER);
+        pass(&keys);
+        row.add_child(&keys);
+        for (k, t) in [("army", "Військо"), ("map", "Карта"), ("talents", "Вміння"), ("gear", "Речі"), ("deeds", "Літопис"), ("pause", "Меню")] {
+            let mut p = panel(&style(rgba(0.035, 0.03, 0.03, 0.8), rgba(0.45, 0.31, 0.18, 0.9), 1, 5, 2.0));
+            min_size(&p, 104.0, 25.0);
+            p.set_mouse_filter(control::MouseFilter::STOP);
+            let h = hint(k, t, 14);
+            p.add_child(&h.0);
+            press_on(&p, k);
+            keys.add_child(&p);
+        }
+        row.add_child(&gap(142.0, 0.0));
+        // мапа виступає над рамкою
+        let mut disc = gap(148.0, 148.0);
+        root.add_child(&disc);
+        disc.set_anchors_and_offsets_preset(LayoutPreset::BOTTOM_RIGHT);
+        for (s, v) in [(Side::LEFT, -156.0), (Side::RIGHT, -8.0), (Side::TOP, -154.0), (Side::BOTTOM, -6.0)] {
+            disc.set_offset(s, v);
+        }
+        let mut dc = disc.clone();
+        now_on(&disc, "draw", move || paint_disc(&mut dc));
+
+        // підказки, що залежать від місця, висять одразу над рамкою
         let mut hints = hb(26);
-        for r in [&mut army, &mut hints] {
-            r.set_alignment(AlignmentMode::CENTER);
-            pass(r);
-            bot.add_child(&*r);
-        }
-        let horse = hint("horse", "Осідлати коня", 18);
+        hints.set_alignment(AlignmentMode::CENTER);
+        pass(&hints);
+        root.add_child(&hints);
+        let horse = hint("horse", "Осідлати коня", 17);
         hints.add_child(&horse.0);
-        for (k, t) in [("sprint", "Швидше"), ("army", "Військо"), ("map", "Карта"), ("talents", "Вміння"), ("gear", "Речі"), ("deeds", "Літопис"), ("pause", "Меню")] {
-            hints.add_child(&hint(k, t, 18).0);
-        }
-        dock(&bot, LayoutPreset::BOTTOM_WIDE, 12);
-        bot.set_v_grow_direction(GrowDirection::BEGIN);
+        hints.add_child(&hint("sprint", "Швидше", 17).0);
+        hints.set_anchors_and_offsets_preset(LayoutPreset::BOTTOM_WIDE);
+        hints.set_offset(Side::TOP, -BAR - 36.0);
+        hints.set_offset(Side::BOTTOM, -BAR - 8.0);
 
         let mut prompt = hint("use", "", 25);
         root.add_child(&prompt.0);
@@ -96,23 +153,33 @@ impl Hud {
         prompt.0.set_offset(Side::TOP, 130.0);
         prompt.0.set_offset(Side::BOTTOM, 170.0);
 
-        Hud { root, army, q1, q2, stats, lead, xp: xp.upcast(), clock, prompt, horse, toasts: toast_box(), compass, rev: 0 }
+        Hud { root, army, q1, q2, stats, lead, xp: xp.upcast(), clock, prompt, horse, toasts: toast_box(), compass, disc, rev: 0 }
     }
     fn refresh(&mut self) {
         clear_kids(&self.army);
         let s = g().clone();
-        self.army.add_child(&card("hero", s.level, 68.0, false));
-        for a in &s.army {
-            self.army.add_child(&card_r(&a.0, a.1, a.rank(), if s.army.len() < 8 { 68.0 } else { 58.0 }, false));
+        for k in 0..g::SLOTS {
+            match s.army.get(k) {
+                Some(a) => self.army.add_child(&card_r(&a.0, a.1, a.rank(), 70.0, false)),
+                None => {
+                    // вільне місце у строю
+                    let mut p = panel(&style(rgba(0.035, 0.03, 0.03, 0.6), rgba(0.45, 0.31, 0.18, 0.7), 1, 6, 2.0));
+                    pass(&p);
+                    min_size(&p, 74.0, 74.0);
+                    p.set_v_size_flags(control::SizeFlags::SHRINK_BEGIN);
+                    self.army.add_child(&p);
+                }
+            }
         }
         let q = g::quest();
         self.q1.set_text(&g::call(q.0));
         let more: Vec<String> = g::side_list().into_iter().map(|(d, t)| format!("{}: {t}", d.name)).collect();
         self.q2.set_text(&g::call(&if more.is_empty() { q.1 } else { format!("{}\n\n{}", q.1, more.join("\n")) }));
         clear_kids(&self.xp);
-        self.xp.add_child(&xp_bar(296.0));
-        self.stats.set_text(&format!("{} золота", s.gold));
-        self.lead.set_text(&format!("Лідерство {} на загін{}", g::stat("lead"), if s.points + s.hpoints + s.kpoints > 0 { "     Є очки вмінь!" } else { "" }));
+        self.xp.add_child(&xp_bar(232.0));
+        self.stats.set_text(&s.gold.to_string());
+        let free = s.points + s.hpoints + s.kpoints > 0;
+        self.lead.set_text(&format!("Лідерство {}\nМана {}{}", g::stat("lead"), g::stat("mana_max"), if free { "\nЄ очки вмінь!" } else { "" }));
     }
     pub fn say(&mut self, t: &str) {
         self.prompt.0.set_visible(!t.is_empty());
@@ -133,8 +200,9 @@ impl Hud {
         }
         let s = g();
         let m = (s.clock * 1440.0) as i32;
-        self.clock.set_text(&if world::w().def.cycle { format!("День {}, {:02}:{:02}{}", s.day, m / 60, m % 60 / 10 * 10, if g::night() { ", ніч" } else { "" }) } else { String::new() });
+        self.clock.set_text(&if world::w().def.cycle { format!("День {}, {:02}:{:02}", s.day, m / 60, m % 60 / 10 * 10) } else { String::new() });
         self.compass.queue_redraw();
+        self.disc.queue_redraw();
         self.horse.0.set_visible(p().riding);
         self.horse.1.set_text(if p().mounted { "Спішитися" } else { "Осідлати коня" });
     }
@@ -182,6 +250,60 @@ impl Drop for Hud {
     fn drop(&mut self) {
         kill(Some(self.root.clone()));
         kill(Some(self.toasts.clone()));
+    }
+}
+
+/// Кругла мапа околиць: північ угорі, стрілка показує, куди дивиться героїня.
+fn paint_disc(c: &mut Gd<Control>) {
+    if !world::ready() || !crate::player::ready() {
+        return;
+    }
+    let (o, r) = (v2(74.0, 74.0), 64.0f32);
+    let me = p().pos();
+    let k = r / 95.0; // метрів від центру до краю
+    c.draw_circle(o, r + 8.0, rgb(0.1, 0.065, 0.045));
+    if let Some(t) = w().chart() {
+        let ring = |z: f32| (0..48).map(move |i| Vector2::from_angle(i as f32 * TAU / 48.0) * z);
+        let pts: PackedVector2Array = ring(r).map(|q| o + q).collect();
+        let uv: PackedVector2Array = ring(r / k).map(|q| (v2(me.x, me.z) + q + v2(512.0, 512.0)) / 1024.0).collect();
+        c.draw_polygon_ex(&pts, &PackedColorArray::from([Color::WHITE])).uvs(&uv).texture(&t).done();
+    }
+    let put = |c: &mut Gd<Control>, q: Vector3, z: f32, col: Color, edge: bool| {
+        let d = v2(q.x - me.x, q.z - me.z) * k;
+        if d.length() > r - 5.0 && !edge {
+            return;
+        }
+        let s = o + d.limit_length(Some(r - 5.0));
+        c.draw_circle(s, z + 1.6, rgba(0.05, 0.03, 0.02, 0.95));
+        c.draw_circle(s, z, col);
+    };
+    let w = w();
+    let pl = p();
+    for (id, s) in w.sites.iter().filter(|q| q.1.live) {
+        if !id.starts_with("a_") {
+            put(c, s.pos, 3.4, rgb(1.0, 0.36, 0.16), false);
+        }
+    }
+    for q in w.side_marks() {
+        put(c, q, 3.6, rgb(0.6, 0.85, 1.0), false);
+    }
+    if !pl.mounted && pl.riding {
+        put(c, pl.horse.get_position(), 3.2, rgb(0.8, 0.62, 0.4), false);
+    }
+    for q in w.marks() {
+        put(c, q, 4.6, GOLD, true);
+    }
+    let a = -pl.yaw;
+    let dir = |t: f32, z: f32| o + Vector2::from_angle(a + t - PI * 0.5) * z;
+    for (z, col) in [(1.35, rgba(0.05, 0.03, 0.02, 0.95)), (1.0, Color::WHITE)] {
+        c.draw_colored_polygon(&PackedVector2Array::from([dir(0.0, 9.0 * z), dir(2.5, 7.5 * z), dir(PI, 3.0 * z), dir(-2.5, 7.5 * z)]), col);
+    }
+    for (z, t, col) in [(r + 5.0, 7.0, rgb(0.3, 0.06, 0.05)), (r + 9.0, 2.0, rgb(0.72, 0.47, 0.24)), (r + 1.0, 2.0, rgb(0.72, 0.47, 0.24))] {
+        c.draw_arc_ex(o, z, 0.0, TAU, 72, col).width(t).antialiased(true).done();
+    }
+    for i in 0..24 {
+        let q = o + Vector2::from_angle(i as f32 * TAU / 24.0) * (r + 5.0);
+        c.draw_circle(q, 1.7, rgb(0.88, 0.62, 0.3));
     }
 }
 

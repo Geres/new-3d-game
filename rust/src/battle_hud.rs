@@ -6,7 +6,7 @@ use crate::ui::*;
 use crate::util::*;
 use crate::{battle, inp, snd};
 use godot::classes::box_container::AlignmentMode;
-use godot::classes::control::{FocusMode, GrowDirection, LayoutPreset, MouseFilter, SizeFlags};
+use godot::classes::control::{FocusMode, LayoutPreset, MouseFilter, SizeFlags};
 use godot::classes::*;
 use godot::global::HorizontalAlignment;
 use godot::prelude::*;
@@ -16,16 +16,19 @@ pub struct Hud {
     order: Gd<HBoxContainer>,
     round: Gd<Label>,
     mana: Gd<Label>,
-    info: Gd<PanelContainer>,
-    iv: Gd<VBoxContainer>,
+    /// Хто під курсором або ходить: ліва комірка рамки.
+    info: Gd<HBoxContainer>,
+    seen: Option<(usize, i32)>,
+    /// Вміння загону, книга, помічник, чекати й захист.
+    acts: Gd<HBoxContainer>,
+    base: Gd<HBoxContainer>,
     mode: Gd<Label>,
-    ab: (Gd<HBoxContainer>, Gd<Label>),
     auto: Gd<Button>,
     speed: Gd<Button>,
     pops: Vec<(Vector3, String, Color, f32)>,
     pub book: Option<Gd<ColorRect>>,
     /// Підказки внизу, які можна натискати.
-    pub keys: Vec<(&'static str, Gd<HBoxContainer>)>,
+    pub keys: Vec<(&'static str, Gd<Control>)>,
 }
 
 /// Картка у вікні заклять або дій.
@@ -78,63 +81,60 @@ impl Hud {
         hv.add_child(&mana);
         hp.set_position(v2(16.0, 14.0));
 
-        // автобій і швидкість: клацнути мишею або кнопкою з підказки
-        let mut ctl = hb(10);
+        // усе керування лежить на нижній рамці й не заступає поля
+        let (plank, mut row) = plank(battle::BAR);
+        root.add_child(&plank);
+        let cell = |r: &mut Gd<HBoxContainer>, w: f32| {
+            let mut p = panel(&niche(COPPER));
+            min_size(&p, w, 0.0);
+            p.set_mouse_filter(MouseFilter::STOP);
+            r.add_child(&p);
+            p
+        };
+        let mut left = cell(&mut row, 336.0);
+        let info = hb(9);
+        pass(&info);
+        left.add_child(&info);
+        press_on(&left, "b_info");
+        let mut acts = hb(4);
+        acts.set_alignment(AlignmentMode::CENTER);
+        pass(&acts);
+        expand(&acts);
+        row.add_child(&acts);
+        let base = hb(4);
+        pass(&base);
+        row.add_child(&base);
+
+        let mut ctl = vb(6);
+        ctl.set_alignment(AlignmentMode::CENTER);
         pass(&ctl);
-        root.add_child(&ctl);
+        row.add_child(&ctl);
         let small = |f: fn()| {
             let mut b = Button::new_alloc();
             b.set_focus_mode(FocusMode::NONE);
-            b.add_theme_font_size_override("font_size", 20);
-            min_size(&b, 0.0, 38.0);
+            b.add_theme_font_size_override("font_size", 16);
+            min_size(&b, 128.0, 36.0);
             on(&b, "pressed", f);
             b
         };
         let (auto, speed) = (small(battle::toggle_auto), small(battle::next_speed));
         for (k, b) in [("b_speed", &speed), ("b_auto", &auto)] {
-            ctl.add_child(&hint(k, "", 17).0);
-            ctl.add_child(b);
+            let mut l = hb(5);
+            pass(&l);
+            let mut h = hint(k, "", 14).0;
+            h.set_v_size_flags(SizeFlags::SHRINK_CENTER);
+            l.add_child(&h);
+            l.add_child(b);
+            ctl.add_child(&l);
         }
-        dock(&ctl, LayoutPreset::TOP_RIGHT, 14);
-        ctl.set_h_grow_direction(GrowDirection::BEGIN);
-
-        let mut info = panel(&style(rgba(0.06, 0.05, 0.05, 0.85), edge, 1, 8, 12.0));
-        pass(&info);
-        root.add_child(&info);
-        let iv = vb(2);
-        info.add_child(&iv);
-        info.set_v_grow_direction(GrowDirection::BEGIN);
-        info.set_visible(false);
-
-        let mut hints = hb(22);
-        hints.set_alignment(AlignmentMode::END);
-        pass(&hints);
-        root.add_child(&hints);
-        let mut ab = None;
-        let mut keys = vec![];
-        for (k, t) in [("b_ok", "Дія"), ("b_abil", "Уміння"), ("b_book", "Закляття"), ("b_wait", "Чекати"), ("b_def", "Захист"), ("b_info", "Огляд")] {
-            let h = hint(k, t, 18);
-            hints.add_child(&h.0);
-            // підказка водночас і кнопка: для пальця та миші
-            let mut row = h.0.clone();
-            row.set_mouse_filter(MouseFilter::STOP);
-            min_size(&row, 0.0, 44.0);
-            press_on(&row, k);
-            keys.push((k, row));
-            if k == "b_abil" {
-                ab = Some(h);
-            }
-        }
-        hints.set_h_grow_direction(GrowDirection::BEGIN);
-        hints.set_v_grow_direction(GrowDirection::BEGIN);
-        dock(&hints, LayoutPreset::BOTTOM_RIGHT, 16);
+        let keys = vec![("b_info", left.upcast())];
         let mut c = root.clone();
         now_on(&root, "draw", move || {
             if battle::on_field() {
                 battle::b().paint(&mut c);
             }
         });
-        Hud { root, order, round, mana, info, iv, mode, ab: ab.unwrap(), auto, speed, pops: vec![], book: None, keys }
+        Hud { root, order, round, mana, info, seen: None, acts, base, mode, auto, speed, pops: vec![], book: None, keys }
     }
 }
 
@@ -166,23 +166,81 @@ impl Battle {
             }
             h.order.add_child(&c);
         }
-        if let Some(c) = self.cur.filter(|c| self.stacks[*c].side == 0) {
-            let ready = self.abil_ready(c);
-            let s = &self.stacks[c];
-            let mut t = s.abil().map_or("Уміння".to_string(), |a| a.name.clone());
-            if s.cd > 0 {
-                t += &format!(" ({})", s.cd);
-            }
-            let ab = &mut self.hud.ab;
-            ab.1.set_text(&t);
-            ab.0.set_modulate(rgba(1.0, 1.0, 1.0, if ready { 1.0 } else { 0.45 }));
-        }
+        self.hud.seen = None;
+        self.buttons();
         self.hover();
+    }
+    /// Кнопки рамки: по одній на кожне вміння того, хто ходить, далі книга, помічник, чекати, захист.
+    fn buttons(&mut self) {
+        let mine = self.cur.filter(|c| self.stacks[*c].side == 0);
+        let free = mine.is_some() && !self.auto;
+        let mut acts = self.hud.acts.clone();
+        clear_kids(&acts);
+        self.hud.keys.truncate(1);
+        if let Some(c) = mine {
+            let s = &self.stacks[c];
+            let lone: Vec<(Id, &db::Abil, i32, bool)> = if c == self.hs {
+                g::acts().into_iter().map(|id| (id, &db().m.acts[&id], battle::act_wait(self, &id))).map(|(i, a, n)| (i, a, n, n == 0)).collect()
+            } else {
+                s.abil().map(|a| (a.id, a, s.cd, self.abil_ready(c))).into_iter().collect()
+            };
+            let many = lone.len() > 1;
+            for (k, (id, a, wait, ready)) in lone.into_iter().enumerate() {
+                let idle = a.kind == Kind::Passive;
+                let text = if c == self.hs { g::act_text(&id) } else { a.text.clone() };
+                let tip = format!("{}\n{text}{}", a.name, if a.cd > 0 && !idle { format!("\nВідновлення: {} р.", a.cd) } else { "\nДіє завжди".into() });
+                let d = Tile { key: if k == 0 && !idle { "b_abil" } else { "" }, name: &a.name, tip: &tip, edge: GOLD, on: ready || idle, wait };
+                let hero = c == self.hs;
+                let t = tile(&icon(&a.icon, 46.0, if idle { DIM } else { GOLD }), d, move || {
+                    if idle || !battle::free_turn() {
+                    } else if hero {
+                        battle::pick_act(id);
+                    } else {
+                        battle::do_abil();
+                    }
+                });
+                acts.add_child(&t);
+                if k == 0 {
+                    self.hud.keys.push(("b_abil", t));
+                }
+            }
+            if many {
+                acts.set_tooltip_text("Дії героїні");
+            }
+        }
+        let mut base = self.hud.base.clone();
+        clear_kids(&base);
+        let up = self.stacks[self.hs].n > 0;
+        let read = up && self.casts_left();
+        let book = Tile {
+            key: "b_book",
+            name: if !up { "Книга мовчить" } else if read { "Книга магії" } else { "Наступного раунду" },
+            tip: "Книга магії\nЗакляття раз на раунд, у хід будь-якого твого загону. Ходу не забирає.",
+            edge: rgb(0.45, 0.65, 1.0),
+            on: free && read,
+            wait: 0,
+        };
+        let mut put = |k: &'static str, t: Gd<Control>| {
+            base.add_child(&t);
+            self.hud.keys.push((k, t));
+        };
+        put("b_book", tile(&icon("book_open", 40.0, rgb(0.6, 0.78, 1.0)), book, battle::do_book));
+        let l = crate::pet::acts();
+        if let Some(id) = g::g().pet.filter(|_| !l.is_empty()) {
+            let wait = l.iter().map(|a| self.cds.get(a).copied().unwrap_or(0)).min().unwrap_or(0);
+            let d = crate::pet::def(&id);
+            let tip = format!("{}, {}\nВміє: {}. Ходу не забирає.", d.name, d.kind, l.iter().map(|a| db().m.acts[a].name.as_str()).collect::<Vec<_>>().join(", "));
+            put("b_pet", tile(&pic(&crate::pet::unit_id(&id), 46.0), Tile { key: "b_pet", name: &d.name, tip: &tip, edge: rgb(0.5, 0.85, 0.5), on: free && wait == 0, wait }, battle::do_pet));
+        }
+        let waited = mine.is_some_and(|c| self.stacks[c].waited);
+        put("b_wait", tile(&icon("hourglass", 38.0, TEXT), Tile { key: "b_wait", name: "Чекати", tip: "Чекати\nЗагін походить наприкінці раунду.", edge: COPPER, on: free && !waited, wait: 0 }, battle::do_wait));
+        put("b_def", tile(&icon("shield", 38.0, TEXT), Tile { key: "b_def", name: "Захист", tip: "Захист\nЗагін закінчує хід і до наступного дістає менше шкоди.", edge: COPPER, on: free, wait: 0 }, battle::do_guard));
     }
     pub fn hover(&mut self) {
         let act = self.player_turn && !self.busy;
         let (t, c) = match self.mode {
             Mode::Abil if act => (format!("{}: обери ціль", self.stacks[self.me()].abil().unwrap().name), GOLD),
+            Mode::Pet(id) if act => (format!("{}: обери ціль", db().m.acts[&id].name), rgb(0.6, 1.0, 0.65)),
             Mode::Spell(s) if act => (format!("{}: обери {}", db::spell(&s).name, if db::spell(&s).target == Kind::Cell { "вільний гекс" } else { "ціль" }), db::spell(&s).col),
             Mode::Hop(_) if act => ("Перехід: обери вільний гекс".into(), db::spell("hop").col),
             _ if act && !self.stabs(self.me(), &self.route()).is_empty() => {
@@ -190,51 +248,72 @@ impl Battle {
                 (format!("Ударять навздогін: {}", l.join(", ")), rgb(1.0, 0.45, 0.35))
             }
             _ if act && self.tapped >= 0 && self.tapped == self.cursor && self.intent() != battle::Intent::None => ("Торкнись ще раз, щоб підтвердити".into(), rgb(0.7, 1.0, 0.75)),
-            _ if act && self.target().is_some_and(|t| self.stacks[t].side == 1 && self.can_shoot(self.me()) && !self.sees(self.me(), t)) => ("Ціль за перешкодою: зміни позицію".into(), rgb(1.0, 0.6, 0.35)),
             _ => (String::new(), GOLD),
         };
         self.hud.mode.set_text(&t);
         self.hud.mode.set_modulate(c);
         let s = self.target().or(self.cur).filter(|i| self.stacks[*i].n > 0);
-        self.hud.info.set_visible(s.is_some());
-        let Some(s) = s else { return };
-        let s = &self.stacks[s];
-        let v = &mut self.hud.iv;
-        clear_kids(v);
+        let Some(i) = s else { return };
+        // рамка не перемальовується, доки курсор на тому самому загоні
+        if self.hud.seen == Some((i, self.stacks[i].top)) {
+            return;
+        }
+        self.hud.seen = Some((i, self.stacks[i].top));
+        let s = &self.stacks[i];
+        let mut h = self.hud.info.clone();
+        clear_kids(&h);
         let mine = s.side == 0;
-        v.add_child(&title(&if s.n0 == 1 { s.u.name.clone() } else { format!("{}: {}", s.u.name, s.n) }, 25, if mine { GOLD } else { rgb(1.0, 0.55, 0.35) }));
-        if s.rank > 0 {
-            v.add_child(&starred(s.rank, db::RANKS[s.rank as usize].0, 18, GOLD));
-        } else if s.guest {
-            v.add_child(&strong("Прикликані на цей бій", 18, DIM));
-        }
+        let col = if mine { GOLD } else { rgb(1.0, 0.55, 0.35) };
+        let mut face = vb(0);
+        pass(&face);
+        let mut look = panel(&style(rgba(0.12, 0.1, 0.1, 0.9), col.with_alpha(0.9), 2, 6, 1.0));
+        pass(&look);
+        look.add_child(&pic(&s.id, 82.0));
+        let mut key = hint("b_info", "", 13).0;
+        key.set_v_size_flags(SizeFlags::SHRINK_END);
+        look.add_child(&key);
+        face.add_child(&look);
+        h.add_child(&face);
+        let mut v = vb(-1);
+        expand(&v);
+        pass(&v);
+        h.add_child(&v);
+        let line = |t: &str, z: i32, c: Color| {
+            let mut l = label(t, z, c);
+            l.set_text_overrun_behavior(text_server::OverrunBehavior::TRIM_ELLIPSIS);
+            l.set_clip_text(true);
+            l
+        };
+        let mut head = title(&if s.n0 == 1 { s.u.name.clone() } else { format!("{}: {}", s.u.name, s.n) }, 21, col);
+        head.set_clip_text(true);
+        v.add_child(&head);
         let plus = |k: &str| if mine { g::stat(k) } else { 0 };
-        v.add_child(&label(&format!("Здоров'я {}/{}   Атака {}   Захист {}", s.top, s.u.hp, s.u.atk + plus("atk"), s.u.def + plus("def")), 19, TEXT));
+        v.add_child(&line(&format!("Здоров'я {}/{}   Атака {}   Захист {}", s.top, s.u.hp, s.u.atk + plus("atk"), s.u.def + plus("def")), 16, TEXT));
         let shots = if s.u.shots > 0 { format!("   Пострілів {}", s.shots) } else { String::new() };
-        v.add_child(&label(&format!("Шкода {}-{}   Хід {}{shots}", s.u.dmg[0], s.u.dmg[1], s.u.spd), 19, TEXT));
-        v.add_child(&wrap(&format!("{}: {}", s.u.trait_name, s.u.trait_text), 330.0, 18, DIM));
-        if let Some(a) = s.abil() {
-            let st = match (a.kind, s.cd) {
-                (Kind::Passive, _) => String::new(),
-                (_, 0) => ": готово".into(),
-                (_, n) => format!(": через {n} р."),
-            };
-            v.add_child(&strong(&format!("{}{st}", a.name), 18, if s.cd == 0 { GOLD } else { DIM }));
-        }
+        v.add_child(&line(&format!("Шкода {}-{}   Хід {}{shots}", s.u.dmg[0], s.u.dmg[1], s.u.spd), 16, TEXT));
         let stone = format!("шкода по них -{}%", s.stone);
         let curse = format!("прокляті +{}%", s.curse.0 + s.mark);
         let fury = format!("лють +{}%", s.fury.0);
         let wind = format!("вітер +{}", s.wind.0);
         let sick = format!("отрута {} на раунд", s.poison.0);
         let ef: Vec<&str> = [(s.guard, "захист"), (s.lure > 0, "кличуть ворогів на себе"), (s.hush > 0, "німота: без умінь"), (s.spears, "стіна списів"), (s.sweep, "готує замах"), (s.weak > 0, "налякані"), (s.rage > 0, "натхнені"), (s.frozen, "скуті кригою"), (s.curse.0 + s.mark > 0, &curse), (s.fury.0 > 0, &fury), (s.wind.0 > 0, &wind), (s.poison.1 > 0, &sick), (s.slow, "приголомшені"), (s.stone > 0, &stone), (!s.retal, "уже відповідав")].into_iter().filter(|q| q.0).map(|q| q.1).collect();
-        if !ef.is_empty() {
-            v.add_child(&label(&format!("Стан: {}", ef.join(", ")), 18, rgb(0.7, 0.85, 1.0)));
+        let own = if !mine { s.abil().map(|a| format!("Уміння: {}{}", a.name, if s.cd > 0 { format!(", через {} р.", s.cd) } else { String::new() })) } else { None };
+        let last = if !ef.is_empty() {
+            (format!("Стан: {}", ef.join(", ")), rgb(0.7, 0.85, 1.0))
+        } else if let Some(t) = own {
+            (t, rgb(1.0, 0.75, 0.55))
+        } else {
+            (s.u.trait_name.clone(), DIM)
+        };
+        v.add_child(&line(&last.0, 16, last.1));
+        let tip = format!("{}\n{}", s.u.trait_name, s.u.trait_text);
+        if let Some(mut p) = h.get_parent().and_then(|p| p.try_cast::<Control>().ok()) {
+            p.set_tooltip_text(&g::call(&tip));
         }
-        dock(&self.hud.info, LayoutPreset::BOTTOM_LEFT, 16);
     }
     pub fn pop(&mut self, s: usize, t: &str, c: Color) {
         let s = &self.stacks[s];
-        let p = s.pos() + v3(0.0, s.u.height() + 0.3, 0.0);
+        let p = s.pos() + v3(0.0, s.u.height() * battle::grow(s.u) + 0.3, 0.0);
         self.pop_at(p, t, c);
     }
     pub fn pop_at(&mut self, p: Vector3, t: &str, c: Color) {
@@ -260,7 +339,7 @@ impl Battle {
         l.sort_by(|a, b| eye.distance_squared_to(self.stacks[*b].pos()).total_cmp(&eye.distance_squared_to(self.stacks[*a].pos())));
         for i in l {
             let s = &self.stacks[i];
-            let wp = s.pos() + v3(0.0, s.u.height(), 0.0);
+            let wp = s.pos() + v3(0.0, s.u.height() * battle::grow(s.u), 0.0);
             if cam.is_position_behind(wp) {
                 continue;
             }
@@ -362,6 +441,22 @@ impl Battle {
             battle::pick_act(id);
         });
     }
+    /// Вміння помічника: окрема кнопка, хід лишається за загоном.
+    pub fn open_pet(&mut self) {
+        let l: Vec<Leaf> = crate::pet::acts()
+            .into_iter()
+            .map(|id| {
+                let a = &db().m.acts[&id];
+                let n = battle::act_wait(self, &id);
+                Leaf { id, icon: a.icon, col: rgb(0.6, 0.95, 0.6), name: a.name.clone(), sub: if n > 0 { format!("Буде готове через {n} р.") } else { "Готове".into() }, text: g::act_text(&id), on: n == 0 }
+            })
+            .collect();
+        let name = g::g().pet.map_or(String::new(), |p| crate::pet::def(&p).name.clone());
+        self.sheet(&name, "Ходу не забирає", "", l, |id| {
+            bm().close_book();
+            battle::pick_pet(id);
+        });
+    }
     /// Вікно з картками: ліворуч сітка, праворуч опис вибраної.
     fn sheet(&mut self, head: &str, side: &str, note: &str, l: Vec<Leaf>, go: impl Fn(Id) + Copy + 'static) {
         self.close_book();
@@ -455,6 +550,7 @@ impl Battle {
                 return;
             }
             Mode::Spell(s) => self.alive(if db::spell(&s).target == Kind::Enemy { 1 } else { 0 }),
+            Mode::Pet(id) => (0..self.stacks.len()).filter(|i| self.stacks[*i].n > 0 && self.act_ok(&db().m.acts[&id], self.hs, *i)).collect(),
             _ => (0..self.stacks.len()).filter(|i| self.stacks[*i].n > 0 && self.abil_ok(self.me(), *i)).collect(),
         };
         if let Some(t) = l.into_iter().max_by_key(|i| self.stacks[*i].total()) {
