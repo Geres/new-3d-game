@@ -3433,6 +3433,10 @@ async fn use_abil(s: usize, t: usize) {
             let (fig, bird) = (x.stacks[s].figs.first().cloned(), x.stacks[s].id == "t_phoenix");
             x.show_fx(|f| if bird { f.rebirth(p, fig) } else { f.mend(p, rgb(0.5, 1.0, 0.65), true) });
             x.restore(s, h);
+            drop(x);
+            if bird {
+                wait(0.65).await;
+            }
         }
         _ => {}
     }
