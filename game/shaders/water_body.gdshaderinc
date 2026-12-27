@@ -28,8 +28,8 @@ vec2 ripples(vec2 p, float calm, out float crest){
 vec3 rings(vec2 p){
 	vec2 q = p - hero.xz;
 	float d = length(q);
-	float w = hero.w * exp(-d * 0.95) * smoothstep(0.05, 0.3, d);
-	float s = d * 8.0 - TIME * 6.0;
+	float w = hero.w * exp(-d * 1.7) * smoothstep(0.1, 0.4, d);
+	float s = d * 13.0 - TIME * 6.0;
 	return vec3(normalize(q + vec2(0.0001)) * cos(s) * w * 1.3, smoothstep(0.75, 1.0, sin(s)) * w);
 }
 // піна: дві хвильки, що набігають на берег, і тонка облямівка
