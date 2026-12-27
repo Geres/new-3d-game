@@ -16,6 +16,7 @@ pub fn part(n: impl Into<String>, t: Transform3D) -> Part {
 
 #[derive(Default)]
 struct Cache {
+    fused: HashMap<String, Gd<ArrayMesh>>,
     scenes: HashMap<String, Gd<PackedScene>>,
     lib: Option<Gd<AnimationLibrary>>,
     tints: HashMap<(InstanceId, u32, u32, bool), Gd<Material>>,
@@ -30,8 +31,11 @@ struct Cache {
 }
 thread_local!(static A: RefCell<Cache> = RefCell::new(Cache::default()));
 
+thread_local!(pub static LODS: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
 /// Прибирає кеші, щоб рушій закрився чисто.
 pub fn drop_cache() {
+    crate::snow::thaw();
+    crate::snow::thaw();
     A.with(|a| *a.borrow_mut() = Cache::default());
     crate::moves::drop_all();
 }
@@ -179,6 +183,10 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
     }
     effects(&root, d);
     d.trim.iter().for_each(|t| crate::trim::put(&mut sk, t));
+    if !d.trim.is_empty() {
+        let who = d.trim.join(" ");
+        fuse_trim(&sk, &format!("{:?} {who}", d.body));
+    }
     root.set_scale(Vector3::ONE * d.size());
     if let Some(k) = crate::grip::kind(d) {
         root.set_meta("grip", &k.to_variant());
@@ -523,6 +531,111 @@ pub fn hold_node(sk: &mut Gd<Skeleton3D>, bone: &str, n: &Gd<Node3D>) {
         }
     };
     b.add_child(n);
+}
+/// Дрібні деталі на кожній кістці стають однією: сагайдак зі стрілами малюється за раз, а не за двадцять два.
+fn fuse_trim(sk: &Gd<Skeleton3D>, key: &str) {
+    for b in sk.get_children().iter_shared() {
+        let nm = b.get_name().to_string();
+        if nm.starts_with("On_") {
+            fuse(&b.cast(), &format!("{key} {nm}"));
+        }
+    }
+}
+/// Зливає нерухомі однотонні деталі вузла в одну сітку: колір іде у вершини, поверхні діляться лише за блиском і сяйвом.
+/// Однаковий `key` (якщо не порожній) бере вже зліплену сітку.
+pub fn fuse(host: &Gd<Node3D>, key: &str) {
+    use base_material_3d::{BillboardMode, Feature, Flags};
+    // сітка, перетворення відносно вузла
+    let mut parts: Vec<(Gd<MeshInstance3D>, Transform3D, Gd<BaseMaterial3D>)> = vec![];
+    fn go(n: &Gd<Node>, t: Transform3D, out: &mut Vec<(Gd<MeshInstance3D>, Transform3D, Gd<BaseMaterial3D>)>) {
+        for c in n.get_children().iter_shared() {
+            let Ok(q) = c.clone().try_cast::<Node3D>() else { continue };
+            if !q.is_visible() {
+                continue;
+            }
+            let t = t * q.get_transform();
+            if let Ok(m) = c.clone().try_cast::<MeshInstance3D>()
+                && m.get_skin().is_none()
+                && m.get_material_overlay().is_none()
+                && let Some(mesh) = m.get_mesh()
+                && mesh.get_surface_count() == 1
+                && let Some(b) = m.get_active_material(0).and_then(|b| b.try_cast::<BaseMaterial3D>().ok())
+                && b.get_billboard_mode() == BillboardMode::DISABLED
+                && b.get_texture(base_material_3d::TextureParam::ALBEDO).is_none()
+                && !b.get_feature(Feature::NORMAL_MAPPING)
+                && !b.get_flag(Flags::ALBEDO_FROM_VERTEX_COLOR)
+            {
+                out.push((m, t, b));
+            }
+            go(&c, t, out);
+        }
+    }
+    go(&host.clone().upcast(), Transform3D::IDENTITY, &mut parts);
+    if parts.len() < 3 {
+        return;
+    }
+    let old = A.with(|a| a.borrow().fused.get(key).cloned());
+    let mesh = old.unwrap_or_else(|| {
+        struct Heap {
+            m: Gd<BaseMaterial3D>,
+            v: Vec<Vector3>,
+            n: Vec<Vector3>,
+            c: Vec<Color>,
+            i: Vec<i32>,
+        }
+        let mut heaps: Vec<(String, Heap)> = vec![];
+        for (m, t, b) in &parts {
+            let glow = b.get_feature(Feature::EMISSION);
+            let k = format!("{:?} {:.1} {:.1} {:?} {:?} {}", b.get_transparency(), b.get_roughness(), b.get_metallic(), b.get_cull_mode(), b.get_shading_mode(), if glow { format!("{:?} {}", b.get_emission(), b.get_emission_energy_multiplier()) } else { String::new() });
+            let a = m.get_mesh().unwrap().surface_get_arrays(0);
+            let (Ok(v), Ok(n)) = (a.at(0).try_to::<PackedVector3Array>(), a.at(1).try_to::<PackedVector3Array>()) else { continue };
+            let idx: Vec<i32> = a.at(12).try_to::<PackedInt32Array>().map_or_else(|_| (0..v.len() as i32).collect(), |x| x.to_vec());
+            let at = heaps.iter().position(|q| q.0 == k).unwrap_or_else(|| {
+                let mut m: Gd<BaseMaterial3D> = b.duplicate_resource().cast();
+                m.set_albedo(Color::WHITE);
+                m.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
+                m.set_flag(Flags::SRGB_VERTEX_COLOR, true);
+                heaps.push((k, Heap { m, v: vec![], n: vec![], c: vec![], i: vec![] }));
+                heaps.len() - 1
+            });
+            let h = &mut heaps[at].1;
+            let o = h.v.len() as i32;
+            h.v.extend(v.as_slice().iter().map(|q| *t * *q));
+            let nb = t.basis.inverse().transposed();
+            h.n.extend(n.as_slice().iter().map(|q| (nb * *q).normalized_or_zero()));
+            h.c.extend(std::iter::repeat_n(b.get_albedo(), v.len()));
+            // дзеркальний масштаб вивертає трикутники
+            let flip = t.basis.determinant() < 0.0;
+            h.i.extend(idx.chunks_exact(3).flat_map(|q| if flip { [q[0] + o, q[2] + o, q[1] + o] } else { [q[0] + o, q[1] + o, q[2] + o] }));
+        }
+        let mut am = ArrayMesh::new_gd();
+        for (_, h) in heaps {
+            let mut a = VarArray::new();
+            a.resize(mesh::ArrayType::MAX.ord() as usize, &Variant::nil());
+            a.set(0, &PackedVector3Array::from(h.v).to_variant());
+            a.set(1, &PackedVector3Array::from(h.n).to_variant());
+            a.set(3, &PackedColorArray::from(h.c).to_variant());
+            a.set(12, &PackedInt32Array::from(h.i).to_variant());
+            am.add_surface_from_arrays(PrimitiveType::TRIANGLES, &a);
+            let n = am.get_surface_count() - 1;
+            am.surface_set_material(n, &h.m);
+        }
+        if !key.is_empty() {
+            A.with(|a| a.borrow_mut().fused.insert(key.to_owned(), am.clone()));
+        }
+        am
+    });
+    for (mut m, _, _) in parts {
+        // вузол із дітьми лишається, зникає тільки його власна сітка
+        if m.get_child_count() > 0 {
+            m.set_mesh(Gd::null_arg());
+        } else {
+            m.free();
+        }
+    }
+    let mut o = mi(&mesh);
+    o.set_name("Fused");
+    host.clone().add_child(&o);
 }
 fn effects(root: &Gd<Node3D>, d: &Look) {
     if d.ash && d.file.is_some() {
@@ -890,11 +1003,27 @@ pub fn merged(parts: &[Part], tone: Color) -> Gd<MeshInstance3D> {
         }
     }
     let mut am = ArrayMesh::new_gd();
+    let mut big = 0;
     for (k, mut st) in by {
+        st.index();
         st.commit_ex().existing(&am).done();
         let m = A.with(|a| a.borrow().mats[&k].clone());
         let n = am.get_surface_count() - 1;
+        big += am.surface_get_array_len(n);
         am.surface_set_material(n, &m);
+    }
+    // великі будівлі дістають рівні деталізації: здалеку мур не варт тридцяти тисяч трикутників
+    if big > 6000 {
+        let t0 = std::time::Instant::now();
+        let mut im = ImporterMesh::new_gd();
+        for i in 0..am.get_surface_count() {
+            im.add_surface_ex(PrimitiveType::TRIANGLES, &am.surface_get_arrays(i)).material(am.surface_get_material(i).as_ref()).flags(am.surface_get_format(i).ord() & !((1u64 << 26) - 1)).done();
+        }
+        im.generate_lods(40.0, 25.0, &VarArray::new());
+        if let Some(m) = im.get_mesh() {
+            am = m;
+        }
+        LODS.set(LODS.get() + t0.elapsed().as_millis() as i32);
     }
     mi(&am)
 }

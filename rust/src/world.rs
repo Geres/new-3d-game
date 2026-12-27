@@ -832,6 +832,8 @@ impl World {
         v.set_anisotropic_filtering_level([viewport::AnisotropicFiltering::DISABLED, viewport::AnisotropicFiltering::ANISOTROPY_4X, viewport::AnisotropicFiltering::ANISOTROPY_16X][t]);
         v.set_msaa_3d([viewport::Msaa::DISABLED, viewport::Msaa::MSAA_2X, viewport::Msaa::MSAA_4X][q]);
         v.set_scaling_3d_scale(sharpness());
+        // наскільки помітною на екрані може бути підміна далекої моделі простішою
+        v.set_mesh_lod_threshold([3.0, 1.8, 1.0][q]);
         self.flora_quality(q);
     }
 

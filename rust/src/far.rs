@@ -208,7 +208,10 @@ impl World {
             if self.land == Land::Sand {
                 crate::sand::warm(&m);
             }
-            self.scatter(&m, &l, 64.0, 260.0, true, false);
+            let out = self.scatter(&m, &l, 64.0, 260.0, true, false);
+            if self.land == Land::Snow {
+                self.cap_all(out);
+            }
         }
         self.sprouts();
     }
