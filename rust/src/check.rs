@@ -398,7 +398,7 @@ fn strong() {
         s.def = 4;
     }
     gs::sync();
-    army(&[("swords", 5), ("archers", 6), ("militia", 9), ("wolves", 6), ("lampers", 5), ("healers", 6)]);
+    army(&[("swords", 5), ("archers", 6), ("militia", 9), ("wolves", 6), ("healers", 6)]);
 }
 
 // ---------- проходження ----------
