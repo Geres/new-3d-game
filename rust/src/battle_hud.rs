@@ -184,6 +184,8 @@ impl Battle {
                 s.abil().map(|a| (a.id, a, s.cd, self.abil_ready(c))).into_iter().collect()
             };
             let many = lone.len() > 1;
+            // багато вмінь: менші картинки без підписів, назва у спливній підказці й у вікні дій
+            let w = (560.0 / lone.len().max(1) as f32 - 4.0).min(88.0);
             for (k, (id, a, wait, ready)) in lone.into_iter().enumerate() {
                 let idle = a.kind == Kind::Passive;
                 let text = if c == self.hs { g::act_text(&id) } else { a.text.clone() };
@@ -198,6 +200,9 @@ impl Battle {
                         battle::do_abil();
                     }
                 });
+                if w < 80.0 {
+                    crate::ui::tight(&t, w);
+                }
                 acts.add_child(&t);
                 if k == 0 {
                     self.hud.keys.push(("b_abil", t));
