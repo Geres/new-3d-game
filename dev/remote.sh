@@ -1,0 +1,18 @@
+#!/bin/bash
+# remote.sh "check saves" "shot vista" "LOOK=army,hire shot looks" …: кожне завдання йде на окремий сервер GitHub, усі разом ~5-8 хв.
+# Береться поточний стан копії (і незбережене теж). Краєвиди: out/vista.json, постаті: out/snaps.json. Наслідки: out/ (знімки) і out/<завдання>.txt
+R=$(cd "$(dirname "$0")/.." && pwd); cd "$R"; mkdir -p out; P=Geres/new-3d-game; N=$(git rev-parse --abbrev-ref HEAD); G="$N-$(date +%H%M%S)-$RANDOM"
+export GIT_INDEX_FILE=$(mktemp -u); git read-tree HEAD; git add -A; C=$(git commit-tree $(git write-tree) -p HEAD -m "тимчасово: $G"); rm -f $GIT_INDEX_FILE; unset GIT_INDEX_FILE
+git push -q https://github.com/$P.git $C:refs/heads/tmp/$G || exit 1
+J=$(printf '%s\n' "$@" | python3 -c "import sys,json;print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))")
+r(){ [ -f "$1" ] && python3 -c "import json,sys;print(json.dumps(json.load(open(sys.argv[1])),separators=(',',':')))" "$1" || echo '[]'; }
+python3 - "$G" "$J" "$(r out/vista.json)" "$(r out/snaps.json)" > /tmp/$RANDOM$$.json <<'Y'
+import json,sys; print(json.dumps(dict(ref='main',inputs=dict(ref='tmp/'+sys.argv[1],tag=sys.argv[1],jobs=sys.argv[2],vista=sys.argv[3],snaps=sys.argv[4]))))
+Y
+F=$(ls -t /tmp/*$$.json | head -1); gh api -X POST repos/$P/actions/workflows/work.yml/dispatches --input $F || exit 1; rm -f $F
+id=; for i in $(seq 30); do sleep 3; id=$(gh api "repos/$P/actions/workflows/work.yml/runs?per_page=20" --jq ".workflow_runs[]|select(.name==\"$G\" or .display_title==\"$G\")|.id" | head -1); [ -n "$id" ] && break; done
+echo "запуск $id"; while :; do s=$(gh api repos/$P/actions/runs/$id --jq '.status'); [ "$s" = completed ] && break; sleep 12; done
+gh api repos/$P/actions/runs/$id/jobs --jq '.jobs[]|"\(.conclusion)  \(.name)"'
+if ! gh api repos/$P/actions/runs/$id/artifacts --jq '.artifacts[]|select(.name|startswith("out-"))|.id' > /tmp/a.$$ || [ ! -s /tmp/a.$$ ]; then b=$(gh api repos/$P/actions/runs/$id/jobs --jq '.jobs[]|select(.conclusion=="failure")|.id' | head -1); gh api repos/$P/actions/jobs/$b/logs | grep -aE "error|panic" -A3 | cut -c29-260 | head -40; fi
+for a in $(cat /tmp/a.$$); do gh api repos/$P/actions/artifacts/$a/zip > /tmp/z.$$; unzip -qo /tmp/z.$$ -d out; done; rm -f /tmp/a.$$ /tmp/z.$$; git push -q https://github.com/$P.git :refs/heads/tmp/$G
+for j in "$@"; do n=$(echo "$j" | tr -c 'A-Za-z0-9_\n' '-'); echo "== $j"; tail -12 "out/$n.txt" 2>/dev/null | cut -c1-220; done
