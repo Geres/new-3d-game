@@ -20,6 +20,7 @@ mod crypt;
 mod snow;
 mod player;
 mod battle;
+mod fx;
 mod bog;
 mod sand;
 mod keep;
