@@ -186,7 +186,7 @@ pub async fn run() {
         gait().await;
     }
     if has("field") {
-        shots("bridge", &[("raiders", 6), ("treants", 2), ("shrooms", 2), ("yetis", 2), ("werewolves", 6), ("chimeras", 2), ("cavalry", 6), ("wolves", 6), ("stone_giants", 2)], "fld").await;
+        shots("bridge", &[("y_signal", 10), ("y_banner", 6), ("y_bells", 6), ("u_herbs", 8), ("z_stars", 6), ("z_guard", 6), ("r_bears", 6), ("r_axes", 8), ("monks", 8)], "fld").await;
     }
     if has("grow") {
         grow().await;
@@ -247,6 +247,11 @@ pub async fn run() {
     if has("vista") {
         // краєвиди з /tmp/vista.json: земля, x, z, поворот, назва, година 0..1
         let l: Vec<(String, f32, f32, f32, String, f32)> = serde_json::from_str(&std::fs::read_to_string("/tmp/vista.json").unwrap()).unwrap();
+        {
+            // вступні репліки чекали б на натиск
+            let mut s = gm();
+            (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
+        }
         for (land, x, z, yaw, n, t) in l {
             if g().land != *land {
                 go_land(Id::new(&land).s()).await;
