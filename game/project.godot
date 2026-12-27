@@ -26,6 +26,24 @@ window/stretch/aspect="expand"
 common/physics_ticks_per_second=60
 common/physics_interpolation=true
 
+[shader_globals]
+sky_run={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+sky_sun={
+"type": "vec4",
+"value": Vector4(0.5, 0.6, 0.6, 1)
+}
+sky_moon={
+"type": "vec4",
+"value": Vector4(0, 0.4, 0.9, 1)
+}
+land_wet={
+"type": "float",
+"value": 0.0
+}
+
 [rendering]
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="forward_plus"

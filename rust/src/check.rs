@@ -297,6 +297,11 @@ pub async fn run() {
                 go_land(Id::new(&land).s()).await;
             }
             gm().clock = t;
+            // «…_w7» вмикає погоду силою 7 з 9, «…_up» підводить погляд до неба
+            crate::sky::force(n.split("_w").nth(1).and_then(|q| q[..1].parse::<f32>().ok()).map(|q| q / 9.0));
+            pm().pitch = if n.contains("_up") { 0.16 } else { -0.22 };
+            crate::sky::frame(0.0);
+            rt::frames(10).await;
             at(x, z, yaw, &n).await;
         }
     }

@@ -262,6 +262,7 @@ fn frame(dt: f32) {
         pm().process(dt);
         roam(dt);
     }
+    crate::sky::frame(dt);
     if world::ready() && player::ready() {
         with_hud(|h| h.process());
     }
