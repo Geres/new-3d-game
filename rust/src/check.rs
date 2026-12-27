@@ -20,11 +20,18 @@ pub fn fast() -> f32 {
     FAST.get()
 }
 
+/// Поки сцена влягається, не малює нічого: програмне малювання рахує кадр секундами.
+fn draw(on: bool) {
+    if !headless() {
+        RenderingServer::singleton().set_render_loop_enabled(on);
+    }
+}
 async fn snap(n: &str) {
     if headless() {
         return;
     }
-    rt::frames(4).await;
+    draw(true);
+    rt::frames(3).await;
     if let Some(i) = root().get_texture().and_then(|t| t.get_image()) {
         i.save_jpg_ex(&format!("/tmp/s_{n}.jpg")).quality(0.9).done();
         let r = RenderingServer::singleton();
@@ -916,6 +923,9 @@ async fn magic() {
         FAST.set(3.0);
         battle::start("fort".into(), None, 5.0, false);
         my_turn().await;
+        if !b().hero_turn() {
+            snap("l_troop").await;
+        }
         while !b().hero_turn() {
             battle::do_guard();
             rt::frames(2).await;
@@ -1833,6 +1843,7 @@ async fn pad() {
 
 // ---------- знімки ----------
 async fn at(x: f32, z: f32, yaw: f32, n: &str) {
+    draw(false);
     {
         let mut p = pm();
         p.yaw = yaw;
@@ -3451,7 +3462,39 @@ async fn looks() {
     }
     if on("skills") { window(screens::skills(), "l_skills").await; }
     if on("annals") { window(crate::annals::open(0), "l_annals").await; }
-    if on("medals") { window(crate::annals::open(1), "l_medals").await; }
+    if on("medals") {
+        for (i, m) in db().aw.medals.values().enumerate() {
+            if let Some(n) = (i % 4).checked_sub(1) {
+                gm().tally.insert(m.stat, m.steps[n]);
+            }
+        }
+        window(crate::annals::open(1), "l_medals").await;
+    }
+    if on("feats") {
+        for k in db().aw.feats.keys().step_by(3) {
+            gm().feats.push(*k);
+        }
+        window(crate::annals::open(2), "l_feats").await;
+    }
+    if on("talk") {
+        // розмова з картинками, повідомлення й спливна підказка разом
+        gs::toast("Загін пішов у резерв");
+        let mut p = PanelContainer::new_alloc();
+        p.set_theme_type_variation("TooltipPanel");
+        let mut l = Label::new_alloc();
+        l.set_theme_type_variation("TooltipLabel");
+        l.set_text("Книга магії\nЗакляття раз на раунд, у хід будь-якого твого загону.\nХоду не забирає.");
+        p.add_child(&l);
+        crate::game::ui_root().add_child(&p);
+        p.set_position(v2(60.0, 220.0));
+        let d = &db().gr.runes;
+        let o: Vec<String> = ["blood", "oak", "spring"].iter().map(|k| format!("{}: {}", d[*k].name, d[*k].text)).collect();
+        window(async move {
+            let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
+            screens::talk_pics("Меч Сьомої застави: місце для руни", "Метал ще гарячий. Яку руну вибити? Вона діє, поки річ на тобі.", &o, &["ru_blood", "ru_oak", "ru_spring"].map(String::from)).await;
+        }, "l_talk").await;
+        kill(Some(p));
+    }
     if on("shop") { window(screens::shop("Оляна", "olana"), "l_shop").await; }
     if on("map") { window(screens::map(), "l_map").await; }
     if on("settings") { window(screens::settings(), "l_settings").await; }
@@ -3486,7 +3529,8 @@ async fn snaps() {
     vp.set_use_own_world_3d(true);
     vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
     vp.set_transparent_background(true);
-    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    vp.set_update_mode(sub_viewport::UpdateMode::DISABLED);
+    root().set_disable_3d(true);
     crate::game::host().add_child(&vp);
     let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
     e.set_background(environment::BgMode::CLEAR_COLOR);
@@ -3541,7 +3585,9 @@ async fn snaps() {
         o.set_rotation_degrees(v3(0.0, 0.0, roll));
         c.set_orthogonal(s, 0.05, 40.0);
         c.look_at_from_position(v3(0.0, s * 0.12, 12.0), Vector3::ZERO);
+        vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
         rt::frames(3).await;
+        vp.set_update_mode(sub_viewport::UpdateMode::DISABLED);
         if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
             i.save_png(&format!("/tmp/snaps/{id}.png"));
         }

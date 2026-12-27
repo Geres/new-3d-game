@@ -168,7 +168,7 @@ D = {
  # дії супутників і помічників
  'ac_m_taras': ('u:m_taras', 'Punch_Cross', .4, -30, 1.45, 1.25, 0, 'fire', 'orbfire embers'),
  'ac_m_mriana': ('u:m_mriana', 'Spell_Simple_Shoot', .45, -20, 1.45, 1.25, 0, 'night', 'dome'),
- 'ac_m_hnat': ('u:tur', 'Idle', .3, -50, 1.0, 3.6, 0, 'field', 'rays dust'),
+ 'ac_m_hnat': ('u:aurochs', 'Idle', .3, -35, 0, 0, 0, 'dawn', 'rays dust'),
  'ac_m_kvitka': ('u:m_kvitka', 'Spell_Simple_Shoot', .45, -20, 1.45, 1.25, 0, 'leaf', 'glow heart'),
  'ac_m_iskra': ('u:m_iskra', 'Spell_Simple_Shoot', .5, -25, 1.45, 1.25, 0, 'fire', 'orbs embers'),
  'ac_pj_ember': ('u:pet_jay', 'Attack', .35, -40, 0, 0, 0, 'fire', 'orbfire embers'),
