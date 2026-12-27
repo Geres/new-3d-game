@@ -9,6 +9,8 @@ use godot::classes::animation::{TrackType, UpdateMode};
 use godot::classes::mesh::{ArrayType, PrimitiveType};
 use godot::classes::*;
 use godot::prelude::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 const O: Vector3 = Vector3::ZERO;
 const UP: Vector3 = Vector3::new(0.0, 1.0, 0.0);
@@ -99,6 +101,16 @@ pub fn beat(nm: &str) -> f32 {
         _ => 0.48,
     }
 }
+thread_local!(static OWN: RefCell<HashMap<String, Gd<AnimationLibrary>>> = RefCell::default());
+/// Рухи однієї зброї лежать окремою бібліотекою `own`: програвач не шукає в себе чужих тятив і стріл.
+pub fn shelf(d: &Look) -> Gd<AnimationLibrary> {
+    let m = |h: &Option<crate::db::Held>| h.as_ref().map_or("", |x| x.model.s());
+    let key = format!("{}|{}|{}", d.body.is_some_and(|b| b.starts_with("Male")), m(&d.right), m(&d.left));
+    OWN.with(|o| o.borrow_mut().entry(key).or_insert_with(AnimationLibrary::new_gd).clone())
+}
+pub fn drop_all() {
+    OWN.with(|o| o.borrow_mut().clear());
+}
 /// Рух цієї зброї для удару й пострілу. Порожнє — готовий рух із бібліотеки.
 fn own(kind: &str, d: &Look, shot: bool) -> &'static str {
     let r = d.right.as_ref().map_or("", |x| x.model.s());
@@ -157,13 +169,18 @@ pub fn name(kind: &str, sk: &Gd<Skeleton3D>, d: &Look, nm: &str, rest: &str) -> 
     let from = if clip.starts_with("Ride_") { "RideArms" } else if clip == "Guard" && rest == "Guard" { "Idle" } else { rest };
     let from = if from.contains("Idle") && shield && !from.contains("Zombie") { "Idle_Shield" } else { from };
     let full = format!("{clip}@{kind}{sex}{}{model}{from}", shield as i32);
-    let mut l = lib();
-    if l.has_animation(&full) {
-        return Some(full);
+    let (l, mut own) = (lib(), shelf(d));
+    if own.has_animation(&full) {
+        return Some(format!("own/{full}"));
     }
+    let since = std::time::Instant::now();
     // стійка, з якої рух починається і в яку вертається
     let r0 = if from == "Guard" { name(kind, sk, d, "Guard", "Idle") } else if kind.is_empty() { None } else { crate::grip::name(kind, sk, d, from) }.unwrap_or(from.to_owned());
-    let base = l.get_animation(&r0).or_else(|| l.get_animation("Idle"))?;
+    let base = match r0.strip_prefix("own/") {
+        Some(n) => own.get_animation(n),
+        None => l.get_animation(&r0),
+    }
+    .or_else(|| l.get_animation("Idle"))?;
     let rig = Rig::new(sk);
     let like = rig.at(&l.get_animation("Sword_Idle")?, 0.1);
     let (len, looped, keys) = script(clip, kind, shield, rest == "Guard");
@@ -171,8 +188,11 @@ pub fn name(kind: &str, sk: &Gd<Skeleton3D>, d: &Look, nm: &str, rest: &str) -> 
     let mut a = bake(&rig, &frames, len);
     a.set_loop_mode(if looped { animation::LoopMode::LINEAR } else { animation::LoopMode::NONE });
     props(&mut a, &rig, kind, &frames, Some(clip));
-    let _ = l.add_animation(&full, &a);
-    Some(full)
+    let _ = own.add_animation(&full, &a);
+    if std::env::var("MOVES").is_ok() {
+        godot_print!("MT {full} {:.1} мс", since.elapsed().as_secs_f32() * 1000.0);
+    }
+    Some(format!("own/{full}"))
 }
 
 /// Самі рухи: тривалість, чи по колу, ключі.
@@ -442,10 +462,10 @@ fn script(clip: &str, kind: &str, shield: bool, guarded: bool) -> (f32, bool, Ve
         }
         "Die_Knees" => {
             // коліна, тоді долілиць
-            let kn = |z: f32| ([0.03, 0.03, z, 0.1, 1.35], [-0.03, 0.03, z, -0.1, 1.35]);
-            let (lf, rf) = kn(-0.3);
+            let kn = |l: f32, r: f32| ([0.03, 0.12, l, 0.1, 1.4], [-0.03, 0.12, r, -0.1, 1.4]);
+            let (lf, rf) = kn(-0.45, -0.3);
             let knees = K { drop: 0.47, z: 0.05, lean: 0.12, nod: 0.45, r: Some(h([-0.3, -0.42, 0.1], [-0.35, -0.5, 0.8])), l: Some(h([0.06, -0.2, 0.2], [-0.4, 0.8, 0.2])), lf, rf, ..Z };
-            let (lf, rf) = kn(-0.42);
+            let (lf, rf) = kn(-0.78, -0.5);
             let down = K { pitch: 1.42, lean: 0.06, drop: 0.79, z: 0.34, nod: -0.25, look: 0.9, r: Some(h([-0.42, -0.06, 0.26], [-0.4, 0.0, 0.9]).elb(-1.0, 0.4, 0.0)), l: Some(h([0.36, -0.06, 0.12], [0.2, 0.0, 1.0]).elb(1.0, 0.5, 0.0)), lf, rf, ..Z };
             (1.7, false, vec![
                 Z,
@@ -461,12 +481,12 @@ fn script(clip: &str, kind: &str, shield: bool, guarded: bool) -> (f32, bool, Ve
         }
         "Die_Spin" => {
             // удар розвертає, і людина падає на бік
-            let down = K { spin: 1.7, roll: -1.42, lean: 0.35, drop: 0.78, x: 0.42, nod: 0.25, look: 0.1, r: Some(h([0.12, -0.02, 0.38], [0.3, 0.05, 0.9]).elb(-0.2, 1.0, 0.2)), l: Some(h([0.3, -0.12, 0.3], [0.9, 0.0, 0.4]).elb(0.4, 0.0, 0.8)), lf: [-0.28, 0.0, 0.1, 0.2, 0.7], rf: [-0.12, 0.13, -0.12, 0.2, 0.7], ..Z };
+            let down = K { spin: 1.7, roll: -1.42, lean: 0.25, drop: 0.73, x: 0.44, nod: 0.25, look: 0.1, r: Some(h([0.12, -0.02, 0.38], [0.3, 0.05, 0.9]).elb(-0.2, 1.0, 0.2)), l: Some(h([0.3, -0.12, 0.3], [0.9, 0.0, 0.4]).elb(0.4, 0.0, 0.8)), lf: [-0.42, 0.02, -0.06, 0.2, 0.7], rf: [-0.24, 0.13, -0.1, 0.2, 0.7], ..Z };
             (1.35, false, vec![
                 Z,
                 K { t: 0.12, e: E::Slow, turn: 0.6, hip: 0.2, lean: -0.1, side: -0.1, nod: -0.2, look: 0.4, l: Some(h([0.45, 0.02, 0.0], [0.3, 0.8, 0.3])), ..Z },
                 K { t: 0.36, spin: 0.9, turn: 0.35, hip: 0.1, lean: 0.12, drop: 0.12, x: 0.08, r: Some(h([-0.36, 0.0, 0.26], [-0.3, 0.6, 0.6])), l: Some(h([0.44, 0.1, 0.1], [0.4, 0.8, 0.2])), lf: [0.05, 0.0, 0.1, 0.2, 0.0], rf: [0.06, 0.05, -0.05, 0.3, 0.3], ..Z },
-                K { t: 0.72, e: E::Fast, drop: 0.75, roll: -1.3, ..down },
+                K { t: 0.72, e: E::Fast, drop: 0.7, roll: -1.3, ..down },
                 K { t: 0.84, e: E::Slow, ..down },
                 K { t: 1.35, ..down },
             ])
@@ -510,7 +530,7 @@ fn solve(rig: &Rig, b0: &Body, like: &Body, len: f32, keys: &[K], tag: &str) -> 
     let debug = std::env::var("MOVES").is_ok();
     let n = (len * 30.0).round().max(1.0) as i32;
     // випади тримають древко прямо, у рубальних ударах зап'ясток гнеться не далі, ніж у живої людини
-    let limit = if tag.contains("Thrust") || tag.contains("Spear_Throw") || tag.contains("_Shot") { 96.0f32 } else { 68.0 }.to_radians();
+    let limit = if tag.contains("Thrust") || tag.contains("Spear_Throw") || tag.contains("_Shot") { 96.0f32 } else if tag.starts_with("Dagger") { 86.0 } else { 68.0 }.to_radians();
     let bend = |g: &[Transform3D], s: &str| {
         let hd = g[rig.b(&format!("hand_{s}"))];
         ((hd.origin - g[rig.b(&format!("lowerarm_{s}"))].origin).normalized_or_zero(), hd.basis.orthonormalized().col_b())
@@ -934,7 +954,7 @@ pub fn warm(f: &Gd<Node3D>, u: &Unit) {
     let (Some(d), Some(sk)) = (art::armed(f), crate::grip::bones(f)) else { return };
     let kind = crate::grip::kind(&d).unwrap_or("");
     let shield = d.left.as_ref().is_some_and(|x| x.model.starts_with("Shield"));
-    for nm in [u.hit.s(), u.shoot.as_ref().map_or("", |x| x.s()), if shield { "Shield_Bash" } else { "" }, "Hurt_Light", "Hurt_Hard", "Guard"].into_iter().filter(|n| !n.is_empty()) {
+    for nm in [u.hit.s(), u.shoot.as_ref().map_or("", |x| x.s()), if shield { "Shield_Bash" } else { "" }, "Hurt_Light", "Hurt_Hard", "Guard", "Die_Back", "Die_Knees", "Die_Spin", "Cheer"].into_iter().filter(|n| !n.is_empty()) {
         name(kind, &sk, &d, nm, u.idle.s());
     }
 }

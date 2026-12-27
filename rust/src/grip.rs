@@ -231,9 +231,9 @@ pub fn name(k: &str, sk: &Gd<Skeleton3D>, d: &Look, nm: &str) -> Option<String> 
     }
     let sex = if d.body.is_some_and(|b| b.starts_with("Male")) { "m" } else { "f" };
     let full = format!("{nm}@{k}{sex}");
-    let mut l = lib();
-    if l.has_animation(&full) {
-        return Some(full);
+    let (l, mut own) = (lib(), crate::moves::shelf(d));
+    if own.has_animation(&full) {
+        return Some(format!("own/{full}"));
     }
     let base = l.get_animation(nm)?;
     let rig = Rig::new(sk);
@@ -261,8 +261,8 @@ pub fn name(k: &str, sk: &Gd<Skeleton3D>, d: &Look, nm: &str) -> Option<String> 
     let mut a = bake(&rig, &frames, len);
     a.set_loop_mode(base.get_loop_mode());
     crate::moves::props(&mut a, &rig, k, &frames, None);
-    let _ = l.add_animation(&full, &a);
-    Some(full)
+    let _ = own.add_animation(&full, &a);
+    Some(format!("own/{full}"))
 }
 /// Кадри тіла стають рухом: кістки, що не ворушаться, мають один ключ.
 pub fn bake(rig: &Rig, frames: &[(f64, Body)], len: f32) -> Gd<Animation> {

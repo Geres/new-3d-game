@@ -33,6 +33,7 @@ thread_local!(static A: RefCell<Cache> = RefCell::new(Cache::default()));
 /// Прибирає кеші, щоб рушій закрився чисто.
 pub fn drop_cache() {
     A.with(|a| *a.borrow_mut() = Cache::default());
+    crate::moves::drop_all();
 }
 
 pub fn scene(p: &str) -> Gd<PackedScene> {
@@ -159,6 +160,7 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
     ap.set_name("AP");
     root.add_child(&ap);
     ap.add_animation_library("", &lib());
+    ap.add_animation_library("own", &crate::moves::shelf(d));
     if let Some(h) = &d.right {
         hold(&mut sk, "hand_r", h);
     }

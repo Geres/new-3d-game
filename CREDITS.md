@@ -5,6 +5,7 @@
 | Що | Автор | Звідки взято файли |
 |---|---|---|
 | Персонажі: Modular Character Outfits – Fantasy, Universal Base Characters | Quaternius (quaternius.com) | github.com/kirbycope/godot-npc-village (видання Source, файл ліцензії в наборі: CC0) |
+| Бойові рухи (лук, самостріл, праща, кидки, удари за зброєю, захист, відсахи, смерті, перемога), гнучкі лук і самостріл | власні, будує код (rust/src/moves.rs) | — |
 | Анімації: Universal Animation Library 1 і 2 | Quaternius | github.com/kirbycope/godot-npc-village |
 | Природа: Stylized Nature MegaKit | Quaternius | github.com/series-ai/jam-ready-assets |
 | Речі: Fantasy Props MegaKit | Quaternius | github.com/series-ai/jam-ready-assets |
