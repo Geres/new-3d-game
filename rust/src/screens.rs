@@ -109,6 +109,10 @@ pub fn input(e: &Gd<InputEvent>) -> bool {
 
 /// Розмова внизу екрана; повертає номер відповіді.
 pub async fn talk(who: &str, text: &str, opts: &[&str]) -> usize {
+    talk_pics(who, text, opts, &[]).await
+}
+/// Те саме, але біля відповідей стоять картинки з assets/skills.
+async fn talk_pics(who: &str, text: &str, opts: &[&str], pics: &[String]) -> usize {
     let mut w = Win::open(0.12);
     let ch: Chan<usize> = Chan::new();
     let mut p = PanelContainer::new_alloc();
@@ -122,7 +126,13 @@ pub async fn talk(who: &str, text: &str, opts: &[&str]) -> usize {
     v.add_child(&row);
     for (i, o) in opts.iter().enumerate() {
         let c = ch.clone();
-        row.add_child(&button(o, 0.0, move || c.send(i)));
+        let mut b = button(o, 0.0, move || c.send(i));
+        if let Some(p) = pics.get(i) {
+            b.set_button_icon(&res::<Texture2D>(&format!("res://assets/skills/{p}.png")));
+            b.add_theme_constant_override("icon_max_width", 34);
+            b.add_theme_constant_override("h_separation", 12);
+        }
+        row.add_child(&b);
     }
     p.set_anchors_and_offsets_preset_ex(LayoutPreset::CENTER_BOTTOM).resize_mode(LayoutPresetMode::MINSIZE).done();
     p.set_h_grow_direction(GrowDirection::BOTH);
@@ -192,7 +202,7 @@ fn slot(a: Option<Squad>, marked: bool, size: f32) -> Gd<Button> {
     };
     lively(&b);
     if marked {
-        b.add_theme_stylebox_override("normal", &style(rgb(0.35, 0.25, 0.1), GOLD, 3, 5, 4.0));
+        picked(&mut b, true, 4.0);
     }
     let mut c = card_r(&q.0, q.1, q.rank(), size - 22.0, false);
     b.add_child(&c);
@@ -364,7 +374,7 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
             c.set_text(&format!("{} зол.", g::cost(id)));
             p.set_modulate(if ok { Color::WHITE } else { rgba(0.55, 0.5, 0.5, 0.8) });
             c.set_modulate(if ok { Color::WHITE } else { rgb(1.0, 0.45, 0.4) });
-            b.add_theme_stylebox_override("normal", &if *id == sel { style(rgb(0.35, 0.25, 0.1), GOLD, 3, 6, 4.0) } else { style(rgba(0.12, 0.1, 0.09, 0.95), EDGE, 1, 6, 4.0) });
+            picked(b, *id == sel, 4.0);
         }
         let stock = g().stock.get(&sel).copied().unwrap_or(0);
         let with = own.map(|i| (army[i].0, army[i].2, army[i].3));
@@ -831,11 +841,20 @@ async fn choose_rune(id: Id) {
     let d = &db().gr.runes;
     let o: Vec<String> = of.iter().map(|k| format!("{}: {}", d[k].name, d[k].text)).collect();
     let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
-    let k = talk(&format!("{}: місце для руни", item(&id).name), "Метал ще гарячий. Яку руну вибити? Вона діє, поки річ на тобі.", &o).await;
+    let pics: Vec<String> = of.iter().map(|k| format!("ru_{k}")).collect();
+    let k = talk_pics(&format!("{}: місце для руни", item(&id).name), "Метал ще гарячий. Яку руну вибити? Вона діє, поки річ на тобі.", &o, &pics).await;
     if let Some(r) = of.get(k) {
         g::set_rune(id, *r);
         snd::play("magic", 0.8);
     }
+}
+/// Рядок руни: камінь зі знаком і що вона дає.
+fn rune_line(k: &str, w: f32, size: i32) -> Gd<HBoxContainer> {
+    let q = &db().gr.runes[k];
+    let mut h = hb(6);
+    h.add_child(&painted(&format!("ru_{k}"), &q.icon, 30.0, GOLD));
+    h.add_child(&wrap(&format!("{}: {}", q.name, q.text), w - 36.0, size, rgb(0.65, 0.9, 1.0)));
+    h
 }
 /// Опис речі: показники, порівняння з вдягненою, комплект.
 fn item_info(v: &mut Gd<VBoxContainer>, id: Id, w: f32) {
@@ -854,8 +873,8 @@ fn item_info(v: &mut Gd<VBoxContainer>, id: Id, w: f32) {
         v.add_child(&wrap(&format!("Регалій знайдено: {n} із 5. Кожна інша знайдена дає вдягненій ще 1 ману й 1% лікування за раунд"), w, 16, GOLD));
     }
     for k in g().runes.get(&id).into_iter().flatten() {
-        if let Some(q) = db().gr.runes.get(k) {
-            v.add_child(&wrap(&format!("{}: {}", q.name, q.text), w, 18, rgb(0.65, 0.9, 1.0)));
+        if db().gr.runes.contains_key(k) {
+            v.add_child(&rune_line(k, w, 18));
         }
     }
     if !it.stats.is_empty()
@@ -887,9 +906,8 @@ fn cell(id: Option<Id>, empty: &str, size: f32) -> Gd<Button> {
     let mut b = Button::new_alloc();
     min_size(&b, size, size);
     let c = id.map_or(rgb(0.3, 0.26, 0.22), |i| db::rarity(&i).col);
-    for (k, bg, w) in [("normal", rgba(0.1, 0.085, 0.08, 0.96), 2), ("hover", rgb(0.28, 0.19, 0.12), 4), ("focus", rgb(0.28, 0.19, 0.12), 4), ("pressed", rgb(0.4, 0.24, 0.12), 4)] {
-        let edge = if w > 2 { Color::WHITE } else { c };
-        b.add_theme_stylebox_override(k, &style(if id.is_some() { bg.lerp(c, 0.12) } else { bg }, edge, w, 7, 2.0));
+    for (k, a) in [("normal", 0.14), ("hover", 0.3), ("pressed", 0.42)] {
+        b.add_theme_stylebox_override(k, &if id.is_some() { board(c, c.darkened(0.45).with_alpha(a), 2.0) } else { card_box(c, 2.0) });
     }
     let i = match id {
         Some(i) => item_pic(&i, 0.0),
@@ -943,7 +961,7 @@ fn gear_card(host: &mut Gd<VBoxContainer>, head: &str, id: Option<Id>, with: Opt
     clear_kids(host);
     host.add_child(&strong(head, 18, GOLD));
     let col = id.map_or(EDGE, |i| db::rarity(&i).col);
-    let mut p = panel(&style(rgba(0.1, 0.08, 0.075, 0.95), col, if id.is_some() { 2 } else { 1 }, 6, 8.0));
+    let mut p = panel(&card_box(col, 8.0));
     host.add_child(&p);
     let mut sc = scroll(&mut p, 308.0, 266.0);
     sc.set_follow_focus(false);
@@ -996,8 +1014,8 @@ fn gear_card(host: &mut Gd<VBoxContainer>, head: &str, id: Option<Id>, with: Opt
         }
     }
     for k in g().runes.get(&id).into_iter().flatten() {
-        if let Some(q) = db().gr.runes.get(k) {
-            v.add_child(&wrap(&format!("Руна {}: {}", q.name, q.text), W, 16, rgb(0.65, 0.9, 1.0)));
+        if db().gr.runes.contains_key(k) {
+            v.add_child(&rune_line(k, W, 16));
         }
     }
     if !g().items.contains(&id) {
@@ -1192,7 +1210,7 @@ pub async fn gear() {
                 let on = g().eq.get(&q.key).copied();
                 let mut b = cell(on, &q.icon, 69.0);
                 if pick == Some(i) {
-                    b.add_theme_stylebox_override("normal", &style(rgb(0.36, 0.25, 0.12), GOLD, 4, 7, 2.0));
+                    b.add_theme_stylebox_override("normal", &board(GOLD, rgba(0.62, 0.4, 0.13, 0.85), 2.0));
                 }
                 b.set_tooltip_text(&q.name);
                 send(&b, "focus_entered", &ch, Gear::Slot(i));
@@ -1225,7 +1243,7 @@ pub async fn gear() {
                 } else { all.iter().filter(|q| hold(i, q)).count() };
                 let mut l: Gd<Label> = b.get_child(0).unwrap().get_child(1).unwrap().cast();
                 l.set_text(&n.to_string());
-                b.add_theme_stylebox_override("normal", &if i == tab && pick.is_none() { style(rgb(0.36, 0.25, 0.12), GOLD, 2, 5, 4.0) } else { style(rgba(0.13, 0.1, 0.09, 0.95), EDGE, 1, 5, 4.0) });
+                picked(b, i == tab && pick.is_none(), 4.0);
             }
             let mut mine: Vec<Id> = all.iter().copied().filter(|q| hold(tab, q) && pick.is_none_or(|k| item(q).slot == eq[k].kind)).collect();
             mine.sort_by_key(|q| (-(g::item_gain(q)), item(q).price));
@@ -1289,7 +1307,7 @@ pub async fn gear() {
                         if !have {
                             b.set_modulate(rgba(1.0, 1.0, 1.0, 0.32));
                         } else if g::slot_of(id).is_some() {
-                            b.add_theme_stylebox_override("normal", &style(rgb(0.3, 0.21, 0.11), GOLD, 3, 7, 2.0));
+                            b.add_theme_stylebox_override("normal", &board(GOLD, rgba(0.5, 0.31, 0.1, 0.75), 2.0));
                         }
                         touch(&b, *id, have);
                         row.add_child(&b);
@@ -1695,7 +1713,7 @@ pub async fn skills() {
     let mut tabs = hb(8);
     v.add_child(&tabs);
     let mut tb: Vec<(Gd<Button>, Gd<Label>)> = vec![];
-    for (i, b) in db().m.branches.iter().enumerate() {
+    for i in 0..db().m.branches.len() {
         let c = ch.clone();
         let mut x = button("", 0.0, move || c.send(Skl::Tab(i as i32)));
         x.set_focus_mode(FocusMode::NONE);
@@ -1704,7 +1722,7 @@ pub async fn skills() {
         pass(&q);
         x.add_child(&q);
         dock(&q, LayoutPreset::FULL_RECT, 8);
-        q.add_child(&icon(&b.icon, 38.0, b.col.lightened(0.15)));
+        q.add_child(&branch_pic(i, 46.0));
         let mut t = vb(-4);
         t.set_alignment(AlignmentMode::CENTER);
         pass(&t);
@@ -1777,7 +1795,10 @@ pub async fn skills() {
             let n = g::points_in(i);
             l.set_text(&format!("очок: {n}"));
             l.set_modulate(if n > 0 { rgb(1.3, 1.15, 0.6) } else { Color::WHITE });
-            x.add_theme_stylebox_override("normal", &if i == b { style(br.col.darkened(0.65), br.col, 3, 7, 6.0) } else { style(rgba(0.12, 0.1, 0.09, 0.95), EDGE, 1, 7, 6.0) });
+            picked(x, i == b, 6.0);
+            if i == b {
+                x.add_theme_stylebox_override("normal", &board(br.col, br.col.darkened(0.65).with_alpha(0.85), 6.0));
+            }
         }
         if let Some(t) = sel {
             let d = &db().m.skills[&t];
@@ -1825,7 +1846,8 @@ pub async fn skills() {
                 let l: Vec<Id> = db().m.classes.keys().copied().filter(|k| *k != g().class).collect();
                 let o: Vec<String> = l.iter().map(|k| db().m.classes[k].name.clone()).chain(["Лишити як є".into()]).collect();
                 let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
-                let k = talk("Змінити клас", &format!("Зараз: {}. Перехід коштує {} золота, очки класу повернуться.", db().m.classes[&g().class].name, g::class_cost()), &o).await;
+                let pics: Vec<String> = l.iter().map(|k| format!("cl_{k}")).collect();
+                let k = talk_pics("Змінити клас", &format!("Зараз: {}. Перехід коштує {} золота, очки класу повернуться.", db().m.classes[&g().class].name, g::class_cost()), &o, &pics).await;
                 if let Some(c) = l.get(k) {
                     if g::change_class(*c) {
                         snd::play("magic", 0.9);
@@ -1958,7 +1980,7 @@ pub async fn first_army() -> bool {
         cnt.set_text(&format!("Обрано {} із 3", on.len()));
         go.set_disabled(on.len() != 3);
         for (i, b) in bs.iter_mut().enumerate() {
-            b.add_theme_stylebox_override("normal", &if on.contains(&i) { style(rgb(0.35, 0.25, 0.1), GOLD, 4, 6, 4.0) } else { style(rgba(0.12, 0.1, 0.09, 0.95), EDGE, 1, 6, 4.0) });
+            picked(b, on.contains(&i), 4.0);
             b.set_modulate(if on.contains(&i) { Color::WHITE } else { rgba(1.0, 1.0, 1.0, 0.62) });
         }
         match ch.recv().await {
@@ -2002,7 +2024,7 @@ async fn choose_hero(again: bool) -> bool {
     let mut hb_: Vec<(Id, Gd<Button>)> = vec![];
     for (id, d) in &db().m.heroes {
         let (b, mut q) = still_button(300.0, 84.0, 10);
-        q.add_child(&icon(&db().m.acts[&d.act].icon, 48.0, d.hair_col.lightened(0.35)));
+        q.add_child(&painted(&format!("hr_{id}"), &db().m.acts[&d.act].icon, 64.0, d.hair_col.lightened(0.35)));
         let mut t = vb(-2);
         t.set_alignment(AlignmentMode::CENTER);
         pass(&t);
@@ -2021,12 +2043,12 @@ async fn choose_hero(again: bool) -> bool {
     let mut cb: Vec<(Id, Gd<Button>)> = vec![];
     let mut cr = hb(8);
     l.add_child(&cr);
-    for (id, d) in &db().m.classes {
+    for id in db().m.classes.keys() {
         let mut b = Button::new_alloc();
         min_size(&b, 54.0, 60.0);
-        let i = icon(&d.icon, 0.0, TEXT);
+        let i = class_pic(id, 0.0);
         b.add_child(&i);
-        dock(&i, LayoutPreset::FULL_RECT, 8);
+        dock(&i, LayoutPreset::FULL_RECT, 5);
         now_on(&b, "focus_entered", || snd::play("move", 0.25));
         send(&b, "focus_entered", &ch, Pick::Class(*id));
         cr.add_child(&b);
@@ -2078,17 +2100,17 @@ async fn choose_hero(again: bool) -> bool {
         g::start_as(&hero, &class);
         gm().diff = diff;
         for (i, b) in db_.iter_mut().enumerate() {
-            b.add_theme_stylebox_override("normal", &if i as i32 == diff { style(rgb(0.3, 0.21, 0.11), GOLD, 3, 6, 6.0) } else { style(rgba(0.14, 0.11, 0.1, 0.95), EDGE, 1, 6, 6.0) });
+            picked(b, i as i32 == diff, 6.0);
         }
         if shown != Some(hero) {
             shown = Some(hero);
             view.redress(false);
         }
         for (id, b) in &mut hb_ {
-            b.add_theme_stylebox_override("normal", &if *id == hero { style(rgb(0.3, 0.21, 0.11), GOLD, 3, 6, 6.0) } else { style(rgba(0.14, 0.11, 0.1, 0.95), EDGE, 1, 6, 6.0) });
+            picked(b, *id == hero, 6.0);
         }
         for (id, b) in &mut cb {
-            b.add_theme_stylebox_override("normal", &if *id == class { style(rgb(0.3, 0.21, 0.11), GOLD, 3, 6, 6.0) } else { style(rgba(0.14, 0.11, 0.1, 0.95), EDGE, 1, 6, 6.0) });
+            picked(b, *id == class, 6.0);
         }
         clear_kids(&info);
         let (d, c) = (&db().m.heroes[&hero], &db().m.classes[&class]);
@@ -2106,7 +2128,7 @@ async fn choose_hero(again: bool) -> bool {
         t.add_child(&wrap(&a.text, 430.0, 18, DIM));
         let mut q = hb(10);
         info.add_child(&q);
-        q.add_child(&icon(&c.icon, 40.0, rgb(0.7, 0.85, 1.0)));
+        q.add_child(&class_pic(&class, 56.0));
         let mut t = vb(0);
         q.add_child(&t);
         t.add_child(&strong(&format!("Клас: {}", c.name), 20, rgb(0.7, 0.85, 1.0)));
@@ -2359,7 +2381,7 @@ pub async fn result(win: bool, id: Id, lost: &[Squad], back: &[(Id, i32)], hurt:
             h.set_alignment(AlignmentMode::CENTER);
             v.add_child(&h);
             let c = db::rarity(l).col;
-            h.add_child(&icon(&item(l).icon, 38.0, c));
+            h.add_child(&item_pic(l, 44.0));
             h.add_child(&title(&format!("{} ({})", item(l).name, db::stat_text(&item(l).stats)), 24, c));
             let mut t = wrap(&item(l).perk, 700.0, 19, rgb(0.75, 1.0, 0.7));
             center(&mut t);
@@ -2657,7 +2679,7 @@ pub async fn outpost() -> i32 {
                 let d = &db().c.keep[id];
                 let n = g::keep(id);
                 let (mut b, mut q) = row_button(440.0, 60.0, 8);
-                q.add_child(&icon(&d.icon, 38.0, if n > 0 { GOLD } else { DIM }));
+                q.add_child(&won_pic(&format!("kp_{id}"), &d.icon, n > 0, 46.0));
                 let t = title(&d.name, 22, if n > 0 { TEXT } else { DIM });
                 expand(&t);
                 q.add_child(&t);
@@ -2676,7 +2698,10 @@ pub async fn outpost() -> i32 {
                 clear_kids(&info);
                 let d = &db().c.keep[&ids[i]];
                 let n = g::keep(&ids[i]) as usize;
-                info.add_child(&title(&d.name, 30, GOLD));
+                let mut hd = hb(14);
+                info.add_child(&hd);
+                hd.add_child(&painted(&format!("kp_{}", ids[i]), &d.icon, 72.0, GOLD));
+                hd.add_child(&title(&d.name, 30, GOLD));
                 for (k, q) in d.levels.iter().enumerate() {
                     let c = if k < n { TEXT } else { DIM };
                     info.add_child(&strong(&format!("Рівень {}{}", k + 1, if k < n { ": збудовано".into() } else { format!(": {} золота", q.cost) }), 20, if k < n { rgb(0.6, 1.0, 0.55) } else if k == n { GOLD } else { DIM }));
@@ -2810,11 +2835,11 @@ pub async fn mates() -> Option<Id> {
                 gm().mate = was;
                 let mut q = hb(10);
                 info.add_child(&q);
-                q.add_child(&icon(&a.icon, 40.0, GOLD));
+                q.add_child(&act_pic(&d.act, 56.0, GOLD));
                 let mut t = vb(0);
                 q.add_child(&t);
                 t.add_child(&strong(&format!("{} (раз на {} раунди)", a.name, a.cd), 20, GOLD));
-                t.add_child(&wrap(&text, 490.0, 19, DIM));
+                t.add_child(&wrap(&text, 480.0, 19, DIM));
                 let st: Vec<(Id, i32)> = d.stats.iter().map(|(k, v)| (*k, v * if full { 2 } else { 1 })).collect();
                 info.add_child(&strong(&format!("Поруч дає: {}", db::stat_text(st.iter().map(|q| (&q.0, &q.1)))), 20, rgb(0.7, 0.9, 1.0)));
                 let s = db().side.iter().find(|s| s.id == d.quests[1]).unwrap();
@@ -2936,12 +2961,12 @@ pub async fn pets() -> bool {
                     let have = lv >= n;
                     let mut q = hb(10);
                     info.add_child(&q);
-                    q.add_child(&icon(&e.icon, 36.0, if have { GOLD } else { rgba(1.0, 1.0, 1.0, 0.25) }));
+                    q.add_child(&won_pic(&format!("ac_{a}"), &e.icon, have, 48.0));
                     let mut t = vb(0);
                     q.add_child(&t);
                     t.add_child(&strong(&if have { format!("{} (раз на {} р.)", e.name, e.cd) } else { format!("{}: з {n} рівня", e.name) }, 19, if have { GOLD } else { DIM }));
                     let k = pet::power_at(a, lv.max(n), way.is_some_and(|q| q == "wild"));
-                    t.add_child(&wrap(&e.text.replace('%', &k.to_string()), 535.0, 18, DIM));
+                    t.add_child(&wrap(&e.text.replace('%', &k.to_string()), 530.0, 18, DIM));
                 }
                 let st: Vec<(Id, i32)> = {
                     let mut s = g().clone();

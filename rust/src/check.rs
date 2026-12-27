@@ -3674,6 +3674,7 @@ async fn snaps() {
                 gs::start_as(k, "general");
                 crate::hero::make_hero()
             }
+            Some(("t", k)) => crate::art::merged(&crate::world::World::tower_parts(k.parse().unwrap(), 2, Some(1.0)), Color::WHITE).upcast(),
             Some(("p", k)) => crate::art::prop(k),
             Some((_, k)) => crate::art::weapon(k),
             None => crate::hero::make_horse(),

@@ -88,7 +88,8 @@ async fn view(tab: usize, all: bool) {
     loop {
         if std::mem::take(&mut fresh) {
             for (i, b) in tabs.iter_mut().enumerate() {
-                b.set_modulate(if i == at { rgb(1.35, 1.15, 0.75) } else { rgb(0.75, 0.75, 0.75) });
+                picked(b, i == at, 10.0);
+                b.add_theme_color_override("font_color", if i == at { GOLD } else { TEXT });
             }
             clear_kids(&body);
             unit = None;
@@ -134,10 +135,10 @@ async fn view(tab: usize, all: bool) {
                 info = vb(8);
                 match at {
                     1 => {
-                        for (i, m) in db().aw.medals.values().enumerate() {
+                        for (i, (id, m)) in db().aw.medals.iter().enumerate() {
                             let n = deeds::step(m);
                             let (b, mut q) = row_button(0.0, 62.0, 8);
-                            q.add_child(&icon(&m.icon, 42.0, METAL[n]));
+                            q.add_child(&medal_pic(id, &m.icon, n, 50.0));
                             let t = title(&m.name, 22, if n > 0 { METAL[n] } else { DIM });
                             expand(&t);
                             q.add_child(&t);
@@ -151,7 +152,7 @@ async fn view(tab: usize, all: bool) {
                         for (i, (id, a)) in db().aw.feats.iter().enumerate() {
                             let got = g().feats.contains(id);
                             let (b, mut q) = row_button(0.0, 56.0, 8);
-                            q.add_child(&icon(&a.icon, 36.0, if got { GOLD } else { METAL[0] }));
+                            q.add_child(&won_pic(&format!("ft_{id}"), &a.icon, got, 44.0));
                             let t = title(&a.name, 21, if got { TEXT } else { DIM });
                             expand(&t);
                             q.add_child(&t);
@@ -176,7 +177,7 @@ async fn view(tab: usize, all: bool) {
                         sum.set_text("Підказки можна вимкнути в налаштуваннях");
                     }
                 }
-                let mut p = panel(&style(rgba(0.1, 0.08, 0.075, 0.95), EDGE, 1, 6, 18.0));
+                let mut p = panel(&card_box(COPPER, 18.0));
                 min_size(&p, 560.0, 500.0);
                 p.add_child(&info);
                 body.add_child(&p);
@@ -233,11 +234,11 @@ async fn view(tab: usize, all: bool) {
                 clear_kids(&info);
                 match at {
                     1 => {
-                        let m = db().aw.medals.get_index(i).unwrap().1;
+                        let (id, m) = db().aw.medals.get_index(i).unwrap();
                         let (n, have) = (deeds::step(m), deeds::count(&m.stat));
                         let mut q = hb(14);
                         info.add_child(&q);
-                        q.add_child(&icon(&m.icon, 96.0, METAL[n]));
+                        q.add_child(&medal_pic(id, &m.icon, n, 104.0));
                         q.add_child(&title(&m.name, 30, if n > 0 { METAL[n] } else { TEXT }));
                         info.add_child(&wrap(&m.text, 520.0, 21, TEXT));
                         for k in 0..3 {
@@ -251,7 +252,9 @@ async fn view(tab: usize, all: bool) {
                     2 => {
                         let (id, a) = db().aw.feats.get_index(i).unwrap();
                         let got = g().feats.contains(id);
-                        info.add_child(&icon(&a.icon, 96.0, if got { GOLD } else { METAL[0] }));
+                        let face = won_pic(&format!("ft_{id}"), &a.icon, got, 104.0);
+                        shrink(&face, false);
+                        info.add_child(&face);
                         info.add_child(&title(&a.name, 30, if got { GOLD } else { TEXT }));
                         info.add_child(&wrap(&a.text, 520.0, 22, TEXT));
                         if a.gold > 0 {

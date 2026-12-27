@@ -114,7 +114,7 @@ impl Hud {
         pass(&keys);
         row.add_child(&keys);
         for (k, t) in [("army", "Військо"), ("map", "Карта"), ("talents", "Вміння"), ("gear", "Речі"), ("deeds", "Літопис"), ("pause", "Меню")] {
-            let mut p = panel(&style(rgba(0.035, 0.03, 0.03, 0.8), rgba(0.45, 0.31, 0.18, 0.9), 1, 5, 2.0));
+            let mut p = panel(&card_box(COPPER, 2.0));
             min_size(&p, 104.0, 25.0);
             p.set_mouse_filter(control::MouseFilter::STOP);
             let h = hint(k, t, 14);
@@ -211,7 +211,7 @@ impl Hud {
         self.toasts.get_child_count()
     }
     fn toast(&mut self, t: &str) {
-        let mut b = panel(&style(rgba(0.06, 0.05, 0.05, 0.8), rgba(0.7, 0.5, 0.25, 0.8), 1, 6, 10.0));
+        let mut b = panel(&sash());
         pass(&b);
         b.add_child(&label(t, 22, TEXT));
         shrink(&b, true);
