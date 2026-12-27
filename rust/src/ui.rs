@@ -681,7 +681,7 @@ pub const COPPER: Color = Color::from_rgba(0.6, 0.41, 0.22, 0.9);
 pub fn tight(t: &Gd<Control>, w: f32) {
     min_size(t, w, 0.0);
     if let Some(mut l) = t.get_child(1).and_then(|n| n.try_cast::<Control>().ok()) {
-        l.set_visible(w > 66.0);
+        l.set_visible(w > 60.0);
         l.add_theme_font_size_override("font_size", 13);
         min_size(&l, w, 0.0);
     }

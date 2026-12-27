@@ -185,7 +185,7 @@ impl Battle {
             };
             let many = lone.len() > 1;
             // багато вмінь: менші картинки без підписів, назва у спливній підказці й у вікні дій
-            let w = (378.0 / lone.len().max(1) as f32 - 4.0).min(88.0);
+            let w = (350.0 / lone.len().max(1) as f32 - 4.0).min(88.0);
             for (k, (id, a, wait, ready)) in lone.into_iter().enumerate() {
                 let idle = a.kind == Kind::Passive;
                 let text = if c == self.hs { g::act_text(&id) } else { a.text.clone() };
