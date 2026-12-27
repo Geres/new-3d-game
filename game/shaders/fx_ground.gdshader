@@ -17,6 +17,12 @@ float seg(vec2 p, vec2 a, vec2 b, float w){
 	vec2 e = b - a; vec2 q = p - a;
 	return line(length(q - e * clamp(dot(q, e) / dot(e, e), 0.0, 1.0)), w);
 }
+// Тягне площину трохи до глядача: на екрані вона там само, зате її не ховають дрібні нерівності землі.
+void vertex(){
+	vec4 v = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	v.xyz *= 1.0 - 0.24 / max(length(v.xyz), 1.0);
+	POSITION = PROJECTION_MATRIX * v;
+}
 void fragment(){
 	vec2 q = UV * 2.0 - 1.0;
 	float r = length(q);
@@ -61,6 +67,6 @@ void fragment(){
 		g *= (1.0 - smoothstep(0.55, 1.0, k)) * (0.8 + 0.4 * n(vec2(q.x * 3.0, UV.y * 14.0 - TIME * 8.0)));
 	}
 	g = clamp(g, 0.0, 1.6) * power * COLOR.a;
-	ALBEDO = mix(c, vec3(1.0), clamp(g - 0.85, 0.0, 0.6)) * g;
+	ALBEDO = mix(c, vec3(1.0), clamp(g - 1.15, 0.0, 0.4)) * g;
 	ALPHA = clamp(g * body, 0.0, 1.0);
 }

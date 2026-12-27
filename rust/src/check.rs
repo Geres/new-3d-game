@@ -20,11 +20,18 @@ pub fn fast() -> f32 {
     FAST.get()
 }
 
+/// Поки сцена влягається, не малює нічого: програмне малювання рахує кадр секундами.
+fn draw(on: bool) {
+    if !headless() {
+        RenderingServer::singleton().set_render_loop_enabled(on);
+    }
+}
 async fn snap(n: &str) {
     if headless() {
         return;
     }
-    rt::frames(4).await;
+    draw(true);
+    rt::frames(3).await;
     if let Some(i) = root().get_texture().and_then(|t| t.get_image()) {
         i.save_jpg_ex(&format!("/tmp/s_{n}.jpg")).quality(0.9).done();
         let r = RenderingServer::singleton();
@@ -1836,6 +1843,7 @@ async fn pad() {
 
 // ---------- знімки ----------
 async fn at(x: f32, z: f32, yaw: f32, n: &str) {
+    draw(false);
     {
         let mut p = pm();
         p.yaw = yaw;
@@ -3069,7 +3077,7 @@ async fn effects() {
     let of = |id: &str| b().stacks.iter().find(|s| s.id == *id).map(|s| (s.pos(), s.figs[0].clone())).unwrap();
     let blue = rgb(0.6, 0.8, 1.0);
     let show = std::env::var("SHOW").ok();
-    for (name, at) in [("sun", 0.62), ("titan", 0.3), ("burn", 0.22), ("rise", 0.85), ("glass", 0.42), ("night", 0.74), ("tusk", 0.72), ("storm", 0.1), ("heart", 0.26), ("spells", 0.3), ("spells2", 0.4), ("skills", 0.34), ("skills2", 0.3), ("hits", 0.14), ("scars", 3.0)] {
+    for (name, at) in [("sun", 0.62), ("titan", 0.3), ("burn", 0.22), ("rise", 0.85), ("glass", 0.42), ("night", 0.74), ("tusk", 0.72), ("storm", 0.1), ("heart", 0.26), ("spells", 0.36), ("spells2", 0.4), ("skills", 0.34), ("skills2", 0.3), ("hits", 0.14), ("scars", 3.0)] {
         if show.as_ref().is_some_and(|s| !s.split(',').any(|q| q == name)) {
             continue;
         }
@@ -3094,14 +3102,14 @@ async fn effects() {
                 "heart" => f.boughs(of("t_heart").0),
                 "spells" => {
                     for (i, s) in ["fire", "heal", "stone", "frost", "curse"].into_iter().enumerate() {
-                        f.spell(s, spot(0.2 + 0.15 * i as f32, if i % 2 == 0 { 0.25 } else { 0.75 }), blue);
+                        f.spell(s, spot(0.34 + 0.13 * i as f32, if i % 2 == 0 { 0.25 } else { 0.75 }), blue);
                     }
-                    let z = spot(0.92, 0.75);
+                    let z = spot(0.62, 0.0);
                     f.later(0.2, move |f| f.spell("bolt", z, blue));
                 }
                 "spells2" => {
                     for (i, s) in ["fury", "wind", "wolfcall", "hop", "icewall"].into_iter().enumerate() {
-                        f.spell(s, spot(0.2 + 0.16 * i as f32, if i % 2 == 0 { 0.25 } else { 0.75 }), blue);
+                        f.spell(s, spot(0.34 + 0.13 * i as f32, if i % 2 == 0 { 0.25 } else { 0.75 }), blue);
                     }
                 }
                 "skills" => {
@@ -3627,7 +3635,8 @@ async fn snaps() {
     vp.set_use_own_world_3d(true);
     vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
     vp.set_transparent_background(true);
-    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    vp.set_update_mode(sub_viewport::UpdateMode::DISABLED);
+    root().set_disable_3d(true);
     crate::game::host().add_child(&vp);
     let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
     e.set_background(environment::BgMode::CLEAR_COLOR);
@@ -3681,7 +3690,9 @@ async fn snaps() {
         o.set_rotation_degrees(v3(0.0, 0.0, roll));
         c.set_orthogonal(s, 0.05, 40.0);
         c.look_at_from_position(v3(0.0, s * 0.12, 12.0), Vector3::ZERO);
+        vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
         rt::frames(3).await;
+        vp.set_update_mode(sub_viewport::UpdateMode::DISABLED);
         if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
             i.save_png(&format!("/tmp/snaps/{id}.png"));
         }

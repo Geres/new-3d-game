@@ -746,8 +746,8 @@ impl Battle {
         // зілля й трава смугою довкола
         let green: &[(&str, f32, [f32; 3])] = match land {
             _ if inside => &[],
-            _ if ash => &[("Grass_Wispy_Short", 0.8, [0.6, 0.5, 0.38])],
-            Land::Home => &[("Grass_Common_Short", 0.9, [1.0; 3]), ("Flower_3_Group", 0.6, [1.0; 3]), ("Fern_1", 0.5, [1.0; 3]), ("Clover_1", 0.9, [1.0; 3])],
+            _ if ash => &[("Grass_Wispy_Short", 0.5, [1.25, 1.0, 0.75])],
+            Land::Home => &[("Grass_Common_Short", 0.9, [1.0; 3]), ("Flower_3_Group", 0.6, [1.0; 3]), ("Fern_1", 0.36, [1.1; 3]), ("Clover_1", 0.9, [1.0; 3])],
             Land::Bog => &[("Grass_Wispy_Tall", 0.8, [0.75, 0.8, 0.5]), ("Fern_1", 0.6, [0.7, 0.85, 0.6]), ("Plant_7", 0.6, [0.7, 0.85, 0.6])],
             Land::Sand => &[("Grass_Wispy_Short", 0.8, [1.0, 0.8, 0.45])],
             Land::Snow => &[("Grass_Wispy_Short", 0.7, [0.8, 0.85, 0.85])],
@@ -1739,7 +1739,7 @@ impl Battle {
             let k = ss(0.0, 0.4, c.t) * (1.0 - ss(1.25, 1.8, c.t));
             let d = b.transposed() * (c.at - self.c_pos);
             o += v3(d.x, d.y, 0.0) * (0.72 * k);
-            self.cam.set_fov(FOV * (1.0 - 0.42 * k));
+            self.cam.set_fov(FOV * (1.0 - 0.36 * k));
             let end = c.t >= 1.8;
             e.set_time_scale(if end { c.was } else { c.was * lerp(0.3, 1.0, ss(0.65, 1.25, c.t)) as f64 });
             if end {

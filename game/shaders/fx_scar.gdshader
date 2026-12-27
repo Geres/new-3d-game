@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode blend_mix, cull_disabled, shadows_disabled, depth_draw_never, specular_disabled;
+render_mode blend_mix, cull_disabled, shadows_disabled, depth_draw_never, specular_disabled, fog_disabled;
 // Сліди бою на землі: 0 — опалина, 1 — тріщини, 2 — паморозь, 3 — пітьма, 4 — борозна, 5 — попіл.
 uniform int kind = 0;
 uniform float grow = 1.0;
@@ -25,12 +25,19 @@ float edge(vec2 p){
 	}
 	return b - a;
 }
+// Тягне площину трохи до глядача: на екрані вона там само, зате її не ховають дрібні нерівності землі.
+void vertex(){
+	vec4 v = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	v.xyz *= 1.0 - 0.18 / max(length(v.xyz), 1.0);
+	POSITION = PROJECTION_MATRIX * v;
+}
 void fragment(){
 	vec2 q = UV * 2.0 - 1.0;
 	vec2 w = q * size + seed;
 	float r = length(q);
 	float rag = r + (fbm(w * 2.2) - 0.5) * 0.7;
 	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
 	vec3 c = vec3(0.03, 0.025, 0.02);
 	float al = 0.0;
 	if (kind == 0) {
