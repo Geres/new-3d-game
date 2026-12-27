@@ -25,6 +25,7 @@ mod sand;
 mod keep;
 mod pet;
 mod far;
+mod flora;
 mod battle_hud;
 mod screens;
 mod hud;

@@ -69,7 +69,8 @@ pub struct Terrain {
     /// Край кожної клітинки та її відтінок.
     zone: Vec<u8>,
     tint: Vec<[f32; 4]>,
-    ground: Gd<ShaderMaterial>,
+    pub ground: Gd<ShaderMaterial>,
+    pub water: Option<Gd<ShaderMaterial>>,
 }
 /// Краєвид: відтінок ґрунту із силою, розмах горбів, підйом.
 fn look(kind: &str) -> ([f32; 4], f32, f32) {
@@ -161,7 +162,9 @@ impl Terrain {
         m.set_shader_parameter("bog", &(if land == Land::Bog { 1.0 } else { 0.0 }).to_variant());
         m.set_shader_parameter("sand", &(if land == Land::Sand { 1.0 } else { 0.0 }).to_variant());
         m.set_shader_parameter("snow", &(if land == Land::Snow { 1.0 } else { 0.0 }).to_variant());
-        let mut t = Terrain { land, hm: vec![0.0; N * N], road: vec![99.0; N * N], riv: vec![99.0; N * N], zone: vec![0; N * N], tint: vec![[0.0; 4]; N * N], ground: m };
+        let mut t = Terrain { land, hm: vec![0.0; N * N], road: vec![99.0; N * N], riv: vec![99.0; N * N], zone: vec![0; N * N], tint: vec![[0.0; 4]; N * N], ground: m, water: None };
+        let damp = matches!(land, Land::Home | Land::Bog | Land::Sand);
+        t.ground.set_shader_parameter("wet", &(if damp { 1.0 } else { 0.0 }).to_variant());
         let (n1, n2) = match land {
             Land::Home => (noise(7, 0.011, 3), noise(21, 0.06, 2)),
             Land::Snow => (noise(19, 0.012, 4), noise(5, 0.07, 5)),
@@ -279,6 +282,9 @@ impl Terrain {
                 let low = if land == Land::Home { 0.55 } else { 0.6 };
                 t.hm[i] = lerp(t.hm[i], t.hm[i].max(low), ss(6.0, 2.8, *d));
             }
+        }
+        if damp {
+            t.water = Some(t.sea());
         }
         let t = Rc::new(t);
         CUR.with(|c| *c.borrow_mut() = Some(t.clone()));
@@ -472,6 +478,22 @@ impl Terrain {
     pub fn middle(cx: usize, cz: usize) -> (f32, f32) {
         (((cx * C + C / 2) as i32 - H) as f32, ((cz * C + C / 2) as i32 - H) as f32)
     }
+    /// Матеріал води: знає дно під собою, тож мілина світліша, а піна тримається берега.
+    fn sea(&self) -> Gd<ShaderMaterial> {
+        let bed: Vec<u8> = self.hm.iter().map(|h| ((h - WATER + 2.6) / 3.4 * 255.0).round().clamp(0.0, 255.0) as u8).collect();
+        let im = Image::create_from_data(N as i32, N as i32, false, image::Format::L8, &PackedByteArray::from(bed)).unwrap();
+        let mut w = shader("water");
+        w.set_shader_parameter("bed_tex", &ImageTexture::create_from_image(&im).unwrap().to_variant());
+        w.set_shader_parameter("wave", &res::<Texture2D>("res://assets/ground/water.jpg").to_variant());
+        w.set_shader_parameter("noise", &self.ground.get_shader_parameter("noise"));
+        w.set_shader_parameter("bog", &(if self.land == Land::Bog { 1.0 } else { 0.0 }).to_variant());
+        w
+    }
+    /// Відтінок краю та його сила.
+    pub fn tint_at(&self, x: f32, z: f32) -> [f32; 4] {
+        let c = |v: f32| (v.round() as i32 + H).clamp(0, N as i32 - 1) as usize;
+        self.tint[c(z) * N + c(x)]
+    }
     /// Тіло для зіткнень і вода.
     fn solid(&self, root: &mut Gd<Node3D>) {
         let mut sh = HeightMapShape3D::new_gd();
@@ -483,16 +505,12 @@ impl Terrain {
         cs.set_shape(&sh);
         b.add_child(&cs);
         root.add_child(&b);
-        if matches!(self.land, Land::Home | Land::Bog | Land::Sand) {
+        if let Some(w) = &self.water {
             let mut p = PlaneMesh::new_gd();
             p.set_size(v2(1060.0, 1060.0));
             p.set_subdivide_width(7);
             p.set_subdivide_depth(7);
-            let mut w = shader("water");
-            w.set_shader_parameter("wave", &res::<Texture2D>("res://assets/ground/water.jpg").to_variant());
-            w.set_shader_parameter("noise", &self.ground.get_shader_parameter("noise"));
-            w.set_shader_parameter("bog", &(if self.land == Land::Bog { 1.0 } else { 0.0 }).to_variant());
-            p.set_material(&w);
+            p.set_material(w);
             let mut i = mi_at(&p, v3(0.0, WATER, 0.0));
             no_shadow(&mut i);
             root.add_child(&i);

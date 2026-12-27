@@ -7,6 +7,8 @@ uniform float paved = 0.0;
 uniform float snow = 0.0;
 uniform float bog = 0.0;
 uniform float sand = 0.0;
+// земля з річкою чи калюжами: берег темний від води
+uniform float wet = 0.0;
 varying vec3 wp;
 varying vec3 wn;
 void vertex(){ wp = VERTEX; wn = NORMAL; }
@@ -82,6 +84,11 @@ void fragment(){
 		ro = mix(0.85, 0.12, ice);
 	}
 	if (bog > 0.5) ro = mix(0.92, 0.35, smoothstep(0.45, 0.8, COLOR.b + edge * 0.35));
+	if (wet > 0.5){
+		float damp = smoothstep(0.42, 0.0, wp.y + (b - 0.5) * 0.35) * (1.0 - w_r * 0.4);
+		col *= mix(1.0, 0.5, damp);
+		ro = mix(ro, 0.5, damp * 0.7);
+	}
 	// зблизька видно травинки, камінці й тріщини; вдалині лишається сама барва
 	float near = 1.0 - smoothstep(38.0, 85.0, far);
 	vec3 nn = normalize(wn);
