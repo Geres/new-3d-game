@@ -73,9 +73,9 @@ impl Tone {
     }
     /// Схід і захід сонця.
     fn low(l: Land) -> Tone {
-        let base = Tone { top: rgb(0.17, 0.27, 0.46), hor: rgb(0.94, 0.54, 0.33), haze: rgb(0.82, 0.54, 0.42), ground: rgb(0.2, 0.15, 0.14), sun: rgb(1.0, 0.6, 0.3), lit: rgb(1.0, 0.67, 0.47), shade: rgb(0.34, 0.33, 0.45), warm: 1.0, veil: 0.6, glow: 1.1, murk: 11.0, ..Tone::day(l) };
+        let base = Tone { top: rgb(0.17, 0.27, 0.46), hor: rgb(1.0, 0.5, 0.2), haze: rgb(0.9, 0.54, 0.33), ground: rgb(0.2, 0.15, 0.14), sun: rgb(1.0, 0.6, 0.3), lit: rgb(1.0, 0.67, 0.47), shade: rgb(0.34, 0.33, 0.45), warm: 1.0, veil: 0.6, glow: 1.1, murk: 11.0, ..Tone::day(l) };
         match l {
-            Land::Snow => Tone { hor: rgb(0.93, 0.6, 0.5), haze: rgb(0.78, 0.6, 0.6), ground: rgb(0.36, 0.34, 0.42), lit: rgb(1.0, 0.72, 0.62), ..base },
+            Land::Snow => Tone { hor: rgb(1.0, 0.57, 0.38), haze: rgb(0.84, 0.6, 0.54), ground: rgb(0.36, 0.34, 0.42), lit: rgb(1.0, 0.72, 0.62), ..base },
             Land::Bog => Tone { top: rgb(0.24, 0.29, 0.33), hor: rgb(0.8, 0.56, 0.32), haze: rgb(0.6, 0.48, 0.34), lit: rgb(0.84, 0.62, 0.42), murk: 6.0, glow: 0.8, ..base },
             Land::Sand => Tone { hor: rgb(0.97, 0.52, 0.26), haze: rgb(0.8, 0.46, 0.28), murk: 8.0, glow: 1.4, ..base },
             _ => base,
@@ -238,9 +238,9 @@ impl Sky {
             match self.land {
                 Land::Snow => {
                     f.set("round_", 1.0);
-                    f.set("size", v2(0.045, 0.045));
+                    f.set("size", v2(0.075, 0.075));
                 }
-                Land::Sand => f.set("size", v2(0.016, 0.3)),
+                Land::Sand => f.set("size", v2(0.024, 0.42)),
                 _ => f.set("size", v2(0.014, 0.62)),
             }
         }
@@ -441,7 +441,7 @@ impl Sky {
                     let h = 0.5 + w * 10.0 * gust;
                     (v3(h, -1.3 - 2.2 * w, h * 0.35), 0.28 + 0.72 * w, light(rgba(0.95, 0.97, 1.0, 0.85), rgba(0.55, 0.63, 0.8, 0.75)), 0.35)
                 }
-                Land::Sand => (v3(4.0 + 11.0 * w * gust, -0.25, 1.6 + 4.0 * w * gust), 0.16 + 0.84 * w, light(rgba(0.93, 0.74, 0.5, 0.3 + 0.2 * w), rgba(0.3, 0.27, 0.27, 0.3)), 0.25),
+                Land::Sand => (v3(4.0 + 11.0 * w * gust, -0.25, 1.6 + 4.0 * w * gust), 0.16 + 0.84 * w, light(rgba(1.0, 0.84, 0.6, 0.4 + 0.3 * w), rgba(0.3, 0.27, 0.27, 0.3)), 0.25),
                 _ => (v3(1.6 + 2.4 * w * gust, -16.0, 0.8), ss(0.12, 0.95, w), light(rgba(0.84, 0.89, 0.95, 0.4), rgba(0.42, 0.5, 0.64, 0.38)), 0.0),
             };
             f.show(share * on);

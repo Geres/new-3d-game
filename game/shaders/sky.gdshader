@@ -46,7 +46,7 @@ void sky(){
 	float side = dot(normalize(d.xz + 0.0001), normalize(sky_sun.xz + 0.0001)) * 0.5 + 0.5;
 	vec3 low = mix(hor.rgb, mix(shade.rgb, hor.rgb, 0.35 + 0.65 * side * side), warm);
 	vec3 hz = mix(haze.rgb, mix(shade.rgb, haze.rgb, 0.45 + 0.55 * side), warm);
-	vec3 c = mix(low, top.rgb, 1.0 - exp(-y * mix(3.4, 3.8, warm)));
+	vec3 c = mix(low, top.rgb, 1.0 - exp(-y * mix(3.4, 2.7, warm)));
 	float fogged = exp(-y * murk);
 	if (AT_CUBEMAP_PASS) {
 		// для світла й відбиттів досить барв без дрібниць
@@ -110,7 +110,7 @@ void sky(){
 		// сам диск: крізь хмари лише жевріє
 		float disc = smoothstep(0.99955, 0.99972, mu);
 		float halo = pow(m, 700.0) * 0.55;
-		c += sun * (disc * 5.0 + halo) * mix(0.05, 1.0, open * open) * (1.0 - fogged * 0.55) * smoothstep(-0.01, 0.015, d.y);
+		c += sun * (disc * 5.0 + halo) * mix(0.05 + 0.12 * warm, 1.0, open * open) * (1.0 - fogged * 0.55) * smoothstep(-0.01, 0.015, d.y);
 		vec3 hs = hz + sun * glow * pow(m, 9.0) * mix(0.2, 0.45, warm) + vec3(0.2, 0.23, 0.32) * sky_run.w;
 		COLOR = mix(c, hs, d.y > 0.0 ? fogged : 1.0);
 	}
