@@ -12,6 +12,8 @@ use godot::classes::*;
 use godot::prelude::*;
 use std::collections::HashSet;
 
+/// Пальми довкола криниць селища: під ними й трава.
+pub const PALMS: [[f32; 2]; 14] = [[-44.0, 74.0], [-20.0, 77.0], [-10.5, 61.0], [-46.5, 53.0], [-33.0, 41.5], [-15.0, 46.5], [-50.0, 60.0], [-26.0, 80.5], [31.0, 70.0], [44.0, 66.0], [-7.0, 74.0], [84.0, 50.0], [75.0, 38.0], [88.0, 40.0]];
 const TONE: Color = Color::from_rgb(1.12, 0.94, 0.72);
 const BURNT: Color = Color::from_rgb(0.62, 0.45, 0.36);
 /// Середина кола вартових вогнів.
@@ -157,8 +159,7 @@ impl World {
             self.solid(x, z, if n == "@Glass" { 0.5 * s } else { 0.32 }, 3.0);
         }
         // оазові пальми довкола криниць
-        let palms = [[-44.0, 74.0], [-20.0, 77.0], [-10.5, 61.0], [-46.5, 53.0], [-33.0, 41.5], [-15.0, 46.5], [-50.0, 60.0], [-26.0, 80.5], [31.0, 70.0], [44.0, 66.0], [-7.0, 74.0], [84.0, 50.0], [75.0, 38.0], [88.0, 40.0]];
-        for p in palms {
+        for p in PALMS {
             let s = self.rr(0.85, 1.25);
             let t = self.plant(p[0], p[1], s, 0.1, 0.08);
             k.entry("@Palm".into()).or_default().push(t);
@@ -185,11 +186,11 @@ impl World {
             warm(&m);
             self.scatter(&m, &l, 64.0, 0.0, true, false);
         }
-        for (n, cnt, a, b, tint, town) in [("Grass_Wispy_Short", 2600, 0.3, 0.55, rgb(1.6, 1.25, 0.6), false), ("Grass_Common_Short", 5200, 0.26, 0.5, rgb(1.0, 1.25, 0.5), true), ("Fern_1", 160, 0.5, 0.9, rgb(0.75, 1.0, 0.5), true)] {
+        for (n, cnt, a, b, tint, town) in [("Fern_1", 160, 0.5, 0.9, rgb(0.75, 1.0, 0.5), true)] {
             let mut l = vec![];
             for _ in 0..cnt {
                 let (x, z) = if town {
-                    let q = palms[self.rng.randi() as usize % palms.len()];
+                    let q = PALMS[self.rng.randi() as usize % PALMS.len()];
                     (q[0] + self.rr(-6.0, 6.0), q[1] + self.rr(-6.0, 6.0))
                 } else {
                     (self.rr(-104.0, 104.0), self.rr(-104.0, 104.0))

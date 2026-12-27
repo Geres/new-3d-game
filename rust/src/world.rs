@@ -893,9 +893,7 @@ impl World {
         v.set_anisotropic_filtering_level([viewport::AnisotropicFiltering::DISABLED, viewport::AnisotropicFiltering::ANISOTROPY_4X, viewport::AnisotropicFiltering::ANISOTROPY_16X][t]);
         v.set_msaa_3d([viewport::Msaa::DISABLED, viewport::Msaa::MSAA_2X, viewport::Msaa::MSAA_4X][q]);
         v.set_scaling_3d_scale(sharpness());
-        for n in self.grass.get_children().iter_shared() {
-            n.cast::<GeometryInstance3D>().set_visibility_range_end([30.0, 46.0, 70.0][q]);
-        }
+        self.flora_quality(q);
     }
 
     /// Тіні за налаштуванням: повні, прості (одна карта, лише поблизу) або самі плями під ногами.
@@ -931,6 +929,32 @@ impl World {
     pub fn mesh_of(&self, path: &str, h: f32, sway: f32, tint: Color, flat_n: f32) -> MeshPart {
         let (m, t) = art::parts_of(&format!("nature/{path}"))[0].clone();
         let mut m: Gd<Mesh> = m.duplicate_resource().cast();
+        // листяні крони й кущі збираємо наново з пухких купок
+        let leafy = |m: &Gd<Mesh>| (0..m.get_surface_count()).find_map(|i| m.surface_get_material(i).map(|q| q.get_name().to_string()).filter(|n| n == "Leaves_NormalTree" || n == "Leaves_TwistedTree").map(|n| (i, n)));
+        let crown = leafy(&m);
+        if let Some((i, nm)) = &crown {
+            let mut s = shader("crown");
+            let k = if path.starts_with("Bush_Common") && nm.contains("Twisted") {
+                [1.05, 0.72, 0.7]
+            } else if nm.contains("Twisted") {
+                [1.84, 0.4, 1.0]
+            } else {
+                [1.0, 1.0, 1.0]
+            };
+            s.set_shader_parameter("tex", &res::<Texture2D>("res://assets/nature/Crown.png").to_variant());
+            s.set_shader_parameter("height", &(if path.starts_with("Bush") { 1.3 } else { h }).to_variant());
+            s.set_shader_parameter("sway", &sway.to_variant());
+            s.set_shader_parameter("tint", &rgb(tint.r * k[0], tint.g * k[1], tint.b * k[2]).to_variant());
+            let n = if path.starts_with("Bush") { 54 } else if path.starts_with("Tw") { 400 } else { 250 };
+            let mut a: Gd<ArrayMesh> = m.clone().cast();
+            crate::flora::crown(&m, *i, n, path.ends_with("Flowers"), &s, &mut a);
+            a.surface_remove(*i);
+            // цвіт уже на купках
+            if path.ends_with("Flowers") {
+                a.surface_remove(0);
+            }
+            m = a.upcast();
+        }
         for i in 0..m.get_surface_count() {
             let Some(mt) = m.surface_get_material(i).and_then(|x| x.try_cast::<BaseMaterial3D>().ok()) else { continue };
             let nm = mt.get_name().to_string();
@@ -1375,7 +1399,7 @@ impl World {
         self.light();
         self.trees();
         ld.step(0.5, "Сію траву").await;
-        self.meadow();
+        self.quality();
         ld.step(0.65, "Будую Вільшанку").await;
         self.village();
         self.bridge();
@@ -1487,22 +1511,6 @@ impl World {
             let m = self.mesh_of(&k, 1.6, 0.06, rgb(0.85, 0.95, 0.7), 0.5);
             self.scatter(&m, &l, 32.0, 65.0, false, false);
         }
-    }
-    fn meadow(&mut self) {
-        for (k, n, a, b) in [("Grass_Common_Short", 96000, 0.2, 0.4), ("Grass_Wispy_Tall", 14000, 0.28, 0.5), ("Flower_3_Group", 420, 0.35, 0.5), ("Flower_4_Group", 320, 0.3, 0.42), ("Clover_1", 900, 0.3, 0.5)] {
-            let mut l = vec![];
-            for _ in 0..n {
-                let (x, z) = (self.rr(-100.0, 100.0), self.rr(-100.0, 100.0));
-                if self.t.road(x, z) < 2.4 || self.t.river(x, z) < 9.0 || self.t.ash(x, z) > 0.15 || dist2(x, z, -30.0, 22.0) < 17.0 || self.t.normal(x, z).y < 0.84 {
-                    continue;
-                }
-                let s = self.rr(a, b);
-                l.push(self.plant(x, z, s, 0.0, 0.0));
-            }
-            let m = self.mesh_of(k, 1.4, 0.14, if k.starts_with("Grass") { rgb(1.08, 1.05, 0.8) } else { rgb(0.9, 0.95, 0.6) }, 1.0);
-            self.scatter(&m, &l, 16.0, 46.0, false, true);
-        }
-        self.quality();
     }
     fn village(&mut self) {
         for (x, z, ry, w, d, f, b) in [(-42.0, 12.0, 40.0, 6, 8, 2, true), (-28.0, 6.0, -5.0, 6, 6, 1, false), (-46.0, 30.0, 95.0, 6, 8, 1, true), (-34.0, 42.0, 165.0, 6, 6, 2, true), (-15.0, 38.0, 215.0, 4, 6, 1, false), (-10.0, 21.0, 270.0, 6, 8, 2, true)] {

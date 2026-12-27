@@ -161,17 +161,6 @@ impl World {
             let m = self.mesh_of(&n, 7.0, 0.05, rgb(0.5, 0.62, 0.72), 0.3);
             self.scatter(&m, &l, 64.0, 0.0, true, false);
         }
-        let mut gr = vec![];
-        for _ in 0..9000 {
-            let (x, z) = (self.rr(-70.0, 70.0), self.rr(-90.0, 86.0));
-            if self.t.road(x, z) < 3.2 || self.t.normal(x, z).y < 0.9 {
-                continue;
-            }
-            let s = self.rr(0.25, 0.5);
-            gr.push(self.plant(x, z, s, 0.0, 0.0));
-        }
-        let m = self.mesh_of("Grass_Wispy_Short", 1.4, 0.1, rgb(0.55, 0.7, 0.75), 1.0);
-        self.scatter(&m, &gr, 16.0, 40.0, false, true);
         self.quality();
     }
     fn lantern(&mut self, x: f32, z: f32, lit: bool) {
