@@ -288,6 +288,11 @@ pub async fn run() {
             wm().side_state();
             wm().beacons();
         }
+        // Q=0..2: якість графіки
+        if let Some(q) = std::env::var("Q").ok().and_then(|q| q.parse().ok()) {
+            gs::cfg_mut().quality = q;
+            wm().quality();
+        }
         // краєвиди з /tmp/vista.json: земля, x, z, поворот, назва, година 0..1
         let l: Vec<(String, f32, f32, f32, String, f32)> = serde_json::from_str(&std::fs::read_to_string("/tmp/vista.json").unwrap()).unwrap();
         {
@@ -1867,6 +1872,10 @@ async fn at(x: f32, z: f32, yaw: f32, n: &str) {
         p.yaw = yaw;
         p.place(on(x, z) + v3(0.0, 0.15, 0.0));
     }
+    // у грі земля й трава довантажуються щокадру, тут — одразу
+    let t = std::time::Instant::now();
+    wm().follow(on(x, z), true);
+    godot_print!("довкола {n} за {} мс", t.elapsed().as_millis());
     if g().mate.is_some() {
         crate::keep::follow(0.1);
         crate::keep::follow(0.1);

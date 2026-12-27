@@ -44,7 +44,7 @@ void fragment(){
 	float lod = max(log2(max(px.x, px.y)), 0.0);
 	ALPHA = clamp(t.a * (1.0 + lod * 0.22), 0.0, 1.0);
 	ALPHA_SCISSOR_THRESHOLD = 0.45;
-	vec3 col = t.rgb * tint.rgb * hue * mix(0.42, 1.18, ao) * mix(0.82, 1.08, vh);
+	vec3 col = t.rgb * tint.rgb * hue * mix(0.62, 1.5, ao) * mix(0.88, 1.1, vh);
 	// цвіт не зеленіє
 	float petal = smoothstep(0.0, 0.25, t.b - t.g * 0.55);
 	col = mix(col, t.rgb * 0.9, petal);
@@ -53,5 +53,5 @@ void fragment(){
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	ROUGHNESS = 0.8;
 	SPECULAR = 0.12;
-	BACKLIGHT = t.rgb * tint.rgb * hue * vec3(1.0, 1.0, 0.7) * 0.55 * ao;
+	BACKLIGHT = t.rgb * tint.rgb * hue * vec3(1.0, 1.0, 0.7) * mix(0.35, 0.8, ao);
 }

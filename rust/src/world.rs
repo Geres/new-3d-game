@@ -874,9 +874,9 @@ impl World {
         if let Some((i, nm)) = &crown {
             let mut s = shader("crown");
             let k = if path.starts_with("Bush_Common") && nm.contains("Twisted") {
-                [1.05, 0.72, 0.7]
+                [1.1, 0.86, 0.75]
             } else if nm.contains("Twisted") {
-                [1.84, 0.4, 1.0]
+                [1.5, 0.62, 0.85]
             } else {
                 [1.0, 1.0, 1.0]
             };

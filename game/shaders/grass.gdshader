@@ -66,9 +66,9 @@ void fragment(){
 	ALPHA_SCISSOR_THRESHOLD = 0.42;
 	float lum = dot(t.rgb, vec3(0.3, 0.55, 0.15));
 	float leafy = smoothstep(0.1, 0.35, (t.g - max(t.r, t.b)) / max(t.g, 0.01));
-	vec3 blade = soil * clamp(0.42 + lum * 4.6, 0.4, 1.9) * mix(0.82, 1.32, up);
-	blade = mix(blade, vec3(0.36, 0.27, 0.11) * (0.5 + lum * 4.0), dry * up * 0.8);
-	vec3 own = mix(soil * 0.8, t.rgb, smoothstep(0.0, 0.4, up));
+	vec3 blade = soil * mix(vec3(1.0), vec3(0.80, 1.0, 0.72), up * (1.0 - snow)) * clamp(0.45 + lum * 2.9, 0.4, 1.4) * mix(0.8, 1.12, up);
+	blade = mix(blade, vec3(0.30, 0.235, 0.09) * (0.5 + lum * 2.6), dry * up * 0.6);
+	vec3 own = mix(soil * 0.8, t.rgb * 0.85, smoothstep(0.0, 0.4, up));
 	vec3 col = mix(own, blade, leafy);
 	col *= 1.0 + (gust - 0.45) * 0.5 * up;
 	col = mix(col, vec3(0.72, 0.78, 0.86), snow * smoothstep(0.35, 0.95, up) * 0.5 * (1.0 - leafy * 0.8));
@@ -76,5 +76,5 @@ void fragment(){
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.12;
-	BACKLIGHT = col * 0.5 * up;
+	BACKLIGHT = col * 0.35 * up;
 }

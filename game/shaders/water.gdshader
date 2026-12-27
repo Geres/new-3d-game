@@ -15,7 +15,7 @@ void fragment(){
 	vec2 rip = ripples(wp.xz, calm, crest);
 	vec3 ring = rings(wp.xz);
 	rip += ring.xy;
-	vec3 nw = normalize(vec3(rip.x * 0.2, 1.0, rip.y * 0.2));
+	vec3 nw = normalize(vec3(rip.x * 0.24, 1.0, rip.y * 0.24));
 	float bed = water_depth(wp.xz);
 	float deep = VERTEX.z - under(SCREEN_UV, INV_PROJECTION_MATRIX);
 	// дно ламається на хвилях, але предмети над водою не змазуються
@@ -42,7 +42,7 @@ void fragment(){
 	vec3 weedc = mix(vec3(0.10, 0.16, 0.035), vec3(0.24, 0.32, 0.08), texture(noise, wp.xz * 0.9).r);
 	ALBEDO = mix(col * (1.0 - pass * 0.85), mix(vec3(0.70, 0.78, 0.77), weedc, clamp(weed / max(solid, 0.001), 0.0, 1.0)), solid);
 	// вдалині гострий блиск розсипався б на цятки
-	ROUGHNESS = mix(mix(0.2, 0.05, calm), 0.8, solid);
+	ROUGHNESS = mix(mix(0.2, 0.09, calm), 0.8, solid);
 	SPECULAR = mix(0.55, 0.2, solid);
 	ALPHA = smoothstep(0.0, 0.1, deep) * smoothstep(-0.05, 0.06, bed + 0.05);
 }
