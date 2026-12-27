@@ -351,7 +351,7 @@ impl World {
         self.sun.set_color(mix(rgb(1.0, 0.95, 0.88), rgb(1.0, 0.62, 0.36), rgb(0.55, 0.7, 1.0)).lerp(tint, (w * 0.7) as f64));
         self.sun.set_param(Param::ENERGY, sun * (1.0 - dim * w * (1.0 - 0.6 * d)));
         // у бою камера далеко: туман рідшає, щоб поле читалося
-        self.sky.fog = if self.sky.field { fog * 0.6 } else { fog * (1.0 + thick * w) };
+        self.sky.fog = if self.sky.field { fog * 0.4 } else { fog * (1.0 + thick * w) };
         self.sky.amb = amb;
         let v = &mut self.env;
         v.set_fog_density(self.sky.fog);

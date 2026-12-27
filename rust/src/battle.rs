@@ -750,7 +750,7 @@ impl Battle {
             Land::Home => &[("Grass_Common_Short", 0.9, [1.0; 3]), ("Flower_3_Group", 0.6, [1.0; 3]), ("Fern_1", 0.36, [1.1; 3]), ("Clover_1", 0.9, [1.0; 3])],
             Land::Bog => &[("Grass_Wispy_Tall", 0.8, [0.75, 0.8, 0.5]), ("Fern_1", 0.6, [0.7, 0.85, 0.6]), ("Plant_7", 0.6, [0.7, 0.85, 0.6])],
             Land::Sand => &[("Grass_Wispy_Short", 0.8, [1.0, 0.8, 0.45])],
-            Land::Snow => &[("Grass_Wispy_Short", 0.45, [1.3, 1.25, 1.1])],
+            Land::Snow => &[("Grass_Wispy_Short", 0.45, [2.3, 1.45, 2.0])],
             _ => &[],
         };
         for (n, s, c) in green {
