@@ -14,8 +14,8 @@ float n(vec2 p){
 	return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 void fragment(){
-	float side = pow(abs(dot(normalize(NORMAL), normalize(VIEW))), core);
-	float u = 1.0 - UV.y;
+	float side = pow(clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0), core);
+	float u = clamp(1.0 - UV.y, 0.0, 1.0);
 	float st = n(vec2(UV.x * 14.0, u * 4.0 - TIME * speed)) * 0.7 + n(vec2(UV.x * 28.0, u * 9.0 - TIME * speed * 1.7)) * 0.3;
 	float g = side * (0.45 + 0.9 * st) + pow(side, 5.0) * 0.6;
 	if (pillar) {
@@ -24,6 +24,6 @@ void fragment(){
 		g *= smoothstep(0.0, 0.03, u) * smoothstep(1.0, 0.94, u) * smoothstep(u - 0.05, u, k * 6.0) * (1.0 - smoothstep(0.6, 1.0, k));
 	}
 	g *= power;
-	ALBEDO = mix(col.rgb, vec3(1.0, 1.0, 0.96), clamp(pow(side, 4.0) * power * 0.55, 0.0, 0.85)) * g * 1.5;
+	ALBEDO = mix(col.rgb, vec3(1.0, 1.0, 0.96), clamp(pow(side, 4.0) * power * 0.3, 0.0, 0.55)) * g * 1.5;
 	ALPHA = clamp(g * body, 0.0, 1.0);
 }

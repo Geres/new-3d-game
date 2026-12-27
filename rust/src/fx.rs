@@ -22,7 +22,7 @@ const STORM: Color = Color { r: 0.5, g: 0.62, b: 1.0, a: 1.0 };
 const LIFE: Color = Color { r: 0.5, g: 1.0, b: 0.4, a: 1.0 };
 const DARK: Color = Color { r: 0.55, g: 0.2, b: 1.0, a: 1.0 };
 const STEEL: Color = Color { r: 0.82, g: 0.9, b: 1.0, a: 1.0 };
-const DUST: Color = Color { r: 0.5, g: 0.43, b: 0.34, a: 0.55 };
+const DUST: Color = Color { r: 0.62, g: 0.54, b: 0.43, a: 0.8 };
 
 /// З чого зроблено частинку.
 #[derive(Clone, Copy, PartialEq)]
@@ -229,14 +229,14 @@ impl Fx {
         self.put(&st.commit().unwrap(), mt)
     }
     fn glow(&self, kind: i32, c: Vector3, hx: f32, hz: f32, yaw: f32, col: Color, power: f32, t: f32) {
-        let m = self.material(&self.kit.ground, 2, &[("kind", kind.to_variant()), ("col", col.to_variant()), ("power", power.to_variant()), ("body", self.body(0.4)), ("seed", rnd().to_variant())]);
+        let m = self.material(&self.kit.ground, 2, &[("kind", kind.to_variant()), ("col", vivid(col).to_variant()), ("power", power.to_variant()), ("body", self.body(0.4)), ("seed", rnd().to_variant())]);
         let n = self.patch(c, hx, hz, yaw, 0.12, &m);
         let mut m = m;
         self.drive(&n, t, false, move |k| m.set_shader_parameter("k", &k.to_variant()));
     }
     /// Хвиля, що розходиться землею.
     pub fn ring(&self, c: Vector3, r: f32, col: Color, t: f32) {
-        self.glow(0, c, r, r, 0.0, col, 1.5, t);
+        self.glow(0, c, r, r, 0.0, col, 1.25, t);
     }
     /// Пляма світла.
     pub fn pool(&self, c: Vector3, r: f32, col: Color, t: f32) {
@@ -299,7 +299,7 @@ impl Fx {
         self.put(&st.commit().unwrap(), mt)
     }
     fn streak(&self, kind: i32, lines: &[Vec<(Vector3, Vector3)>], col: Color, power: f32, t: f32) {
-        let m = self.material(&self.kit.trail, 3, &[("kind", kind.to_variant()), ("col", col.to_variant()), ("power", power.to_variant()), ("body", self.body(0.35))]);
+        let m = self.material(&self.kit.trail, 3, &[("kind", kind.to_variant()), ("col", vivid(col).to_variant()), ("power", power.to_variant()), ("body", self.body(0.35))]);
         let n = self.ribbon(lines, &m);
         let mut m = m;
         self.drive(&n, t, false, move |k| m.set_shader_parameter("k", &k.to_variant()));
@@ -382,7 +382,7 @@ impl Fx {
                 }
             }
         }
-        let set = [("col", col.to_variant()), ("power", power.to_variant()), ("core", core.to_variant()), ("pillar", pillar.to_variant()), ("body", self.body(0.4)), ("speed", (if pillar { 2.0f32 } else { 7.0 }).to_variant())];
+        let set = [("col", vivid(col).to_variant()), ("power", power.to_variant()), ("core", core.to_variant()), ("pillar", pillar.to_variant()), ("body", self.body(0.4)), ("speed", (if pillar { 2.0f32 } else { 7.0 }).to_variant())];
         let mt = self.material(&self.kit.beam, 3, &set);
         let n = self.put(&st.commit().unwrap(), &mt);
         let mut mt = mt;
@@ -395,7 +395,7 @@ impl Fx {
     pub fn shell(&self, c: Vector3, r: f32, col: Color, t: f32) {
         let mut b = SphereMesh::new_gd();
         (b.set_radius(r), b.set_height(r * 2.0), b.set_radial_segments(28), b.set_rings(14));
-        let mt = self.material(&self.kit.shell, 3, &[("col", col.to_variant()), ("power", 1.2f32.to_variant()), ("body", self.body(0.3))]);
+        let mt = self.material(&self.kit.shell, 3, &[("col", vivid(col).to_variant()), ("power", 1.2f32.to_variant()), ("body", self.body(0.3))]);
         let mut i = mi_at(&b, c + v3(0.0, r * 0.62, 0.0));
         i.set_material_override(&mt);
         i.set_scale(v3(1.0, 1.15, 1.0));
@@ -415,7 +415,7 @@ impl Fx {
     pub fn star(&self, p: Vector3, col: Color, size: f32, t: f32) {
         let mut q = QuadMesh::new_gd();
         q.set_size(v2(1.0, 1.0));
-        let mut m = sprite_mat(Some(&art::blob()), times(col, 2.0), true, BillboardMode::ENABLED);
+        let mut m = sprite_mat(Some(&art::blob()), times(col, 1.35), true, BillboardMode::ENABLED);
         m.set_flag(Flags::BILLBOARD_KEEP_SCALE, true);
         m.set_flag(Flags::DISABLE_FOG, true);
         m.set_render_priority(4);
@@ -493,13 +493,13 @@ impl Fx {
         let mesh: Gd<Mesh> = match d.look {
             Look::Glow | Look::Smoke => {
                 let glow = d.look == Look::Glow;
-                let mut m = sprite_mat(Some(&art::blob()), if glow { times(Color::WHITE, 1.7) } else { Color::WHITE }, glow && !self.pale, BillboardMode::PARTICLES);
+                let mut m = sprite_mat(Some(&art::blob()), if glow { times(Color::WHITE, if d.size > 0.2 { 1.5 } else { 1.7 }) } else { Color::WHITE }, glow && !self.pale && d.size <= 0.2, BillboardMode::PARTICLES);
                 m.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
                 m.set_flag(Flags::SRGB_VERTEX_COLOR, true);
                 m.set_flag(Flags::DISABLE_FOG, glow);
                 m.set_render_priority(if glow { 4 } else { 3 });
                 let mut q = QuadMesh::new_gd();
-                q.set_size(Vector2::ONE * d.size * 2.0);
+                q.set_size(Vector2::ONE * d.size * if d.size > 0.2 { 2.4 } else { 3.4 });
                 q.set_material(&m);
                 x.set_param_max(P::ANGLE, 360.0);
                 q.upcast()
@@ -511,7 +511,7 @@ impl Fx {
                 m.set_flag(Flags::DISABLE_FOG, true);
                 m.set_render_priority(4);
                 x.set_particle_flag(ParticleFlags::ALIGN_Y_TO_VELOCITY, true);
-                boxed(v3(d.size * 0.18, d.size * 2.4, d.size * 0.18), &m).upcast()
+                boxed(v3(d.size * 0.42, d.size * 3.6, d.size * 0.42), &m).upcast()
             }
             Look::Chip | Look::Leaf => {
                 let mut m = mat(Color::WHITE, 0.9, 0.0, 0.0);
@@ -522,7 +522,7 @@ impl Fx {
                 x.set_param_max(P::ANGLE, 360.0);
                 x.set_param_min(P::ANGULAR_VELOCITY, -540.0);
                 x.set_param_max(P::ANGULAR_VELOCITY, 540.0);
-                let s = d.size;
+                let s = d.size * 1.6;
                 prism(if d.look == Look::Chip { v3(s, s * 0.9, s * 1.1) } else { v3(s * 0.9, s * 1.7, s * 0.06) }, &m).upcast()
             }
         };
@@ -537,7 +537,7 @@ impl Fx {
     /// Клуби пилу колом.
     pub fn dust(&self, c: Vector3, r: f32, n: i32) {
         let col = if self.pale { rgba(0.86, 0.84, 0.82, 0.5) } else { DUST };
-        self.dots(self.ground(c) + v3(0.0, 0.2, 0.0), Dots { look: Look::Smoke, n, life: 1.0, col: [col, col], size: 0.34, grow: [0.5, 1.5], speed: [r * 0.7, r * 1.7], spread: 90.0, dir: Vector3::UP, fall: 0.2, r: r * 0.35, ring: true, damp: r * 2.0, pull: r * 2.5, ..Dots::default() });
+        self.dots(self.ground(c) + v3(0.0, 0.2, 0.0), Dots { look: Look::Smoke, n, life: 1.0, col: [col, col], size: 0.42, grow: [0.5, 1.5], speed: [r * 0.7, r * 1.7], spread: 90.0, dir: Vector3::UP, fall: 0.2, r: r * 0.35, ring: true, damp: r * 2.0, pull: r * 2.5, ..Dots::default() });
     }
     fn smoke(&self, p: Vector3, n: i32, col: Color, size: f32) {
         self.dots(p, Dots { look: Look::Smoke, n, life: 1.3, col: [col, col], size, grow: [0.5, 1.6], speed: [0.5, 1.6], spread: 50.0, fall: 1.0, r: size, pop: 0.7, ..Dots::default() });
@@ -675,12 +675,12 @@ impl Fx {
         self.star(from, SUN, 2.6, 0.5);
         self.dots(from, Dots { n: 26, life: 0.35, col: [SUN, EMBER], size: 0.1, speed: [0.2, 0.6], r: 1.8, pull: -26.0, fall: 0.0, ..Dots::default() });
         self.later(0.24, move |f| {
-            f.tube(from, end, [0.3, 0.62], SUN, 1.9, 1.1, false, 0.95);
-            f.tube(from, end, [0.75, 1.5], rgb(1.0, 0.6, 0.15), 0.55, 1.8, false, 1.0);
+            f.tube(from, end, [0.25, 0.5], SUN, 1.5, 1.1, false, 0.95);
+            f.tube(from, end, [0.75, 1.5], rgb(1.0, 0.5, 0.08), 0.85, 1.4, false, 1.0);
             let (mid, yaw) = ((p + d * (far * 0.5 + 0.8)), yaw_of(d));
             f.glow(3, mid, 1.7, far * 0.5 - 0.6, yaw, SUN, 1.5, 1.2);
             f.scar(Scar::Furrow, mid, 0.62, far * 0.5 - 0.6, yaw, 0.35, 1.0, FIRE, 0.75);
-            f.star(from, SUN, 3.4, 0.9);
+            f.star(from, SUN, 2.8, 0.9);
             f.star(end, SUN, 3.0, 0.8);
             f.flash(p + d * far * 0.45 + v3(0.0, 2.5, 0.0), SUN, 9.0, far + 3.0, 1.0);
             f.tremble(0.12);
@@ -732,7 +732,7 @@ impl Fx {
             fire(f, 80, 7.0);
             f.pillar(p, 1.5, 7.5, SUN, 0.95);
             f.ring(p, 3.6, EMBER, 0.75);
-            f.star(p + v3(0.0, 2.2, 0.0), SUN, 4.2, 0.6);
+            f.star(p + v3(0.0, 2.2, 0.0), EMBER, 3.0, 0.6);
             f.flash(p + v3(0.0, 2.5, 0.0), SUN, 9.0, 11.0, 0.9);
             f.sparks(p + v3(0.0, 1.5, 0.0), 40, FIRE, 8.0);
             // два вогняні крила
@@ -755,7 +755,7 @@ impl Fx {
     /// «Мить тиші»: крижане коло шириною `r`, на гребені виростають кристали.
     pub fn silence(&self, p: Vector3, r: f32, grand: bool) {
         self.ring(p, r * 1.12, rgb(0.6, 0.9, 1.0), 0.75);
-        self.scar(Scar::Frost, p, r, r, rnd() * TAU, 0.45, 0.8, ICE, 0.5);
+        self.scar(Scar::Frost, p, r, r, rnd() * TAU, 0.45, 0.8, ICE, 0.28);
         self.star(p + v3(0.0, 1.8, 0.0), ICE, 2.8, 0.5);
         self.flash(p + v3(0.0, 2.5, 0.0), ICE, 6.0, r + 4.0, 0.9);
         self.dots(p + v3(0.0, 0.6, 0.0), Dots { n: 60, life: 1.1, col: [rgb(0.95, 1.0, 1.0), ICE], size: 0.09, speed: [r * 1.2, r * 2.2], spread: 85.0, fall: -1.0, damp: r * 1.6, r: 0.4, ..Dots::default() });
@@ -824,7 +824,7 @@ impl Fx {
         self.pillar(c, 0.7 * k, 9.0, STORM, 0.4);
         self.ring(c, 2.6 * k, STORM, 0.55);
         self.pool(c, 2.8 * k, STORM, 0.5);
-        self.star(hit + v3(0.0, 0.5, 0.0), STORM, 2.8 * k, 0.35);
+        self.star(hit + v3(0.0, 0.5, 0.0), STORM, 1.9 * k, 0.35);
         self.flash(c + v3(0.0, 3.0, 0.0), rgb(0.65, 0.78, 1.0), 10.0 * k, 12.0, 0.5);
         self.scar(Scar::Scorch, c, 1.4 * k, 1.4 * k, 0.0, 0.15, 1.3, STORM, 0.8);
         self.sparks(hit, (30.0 * k) as i32, STORM, 9.0);
@@ -1139,6 +1139,10 @@ impl Fx {
         n.clone().add_child(&x);
         x.set_emitting(true);
     }
+}
+/// Насиченіша барва: яскраве сяйво на екрані й так біліє.
+fn vivid(c: Color) -> Color {
+    rgba(c.r.powf(1.6), c.g.powf(1.6), c.b.powf(1.6), c.a)
 }
 pub fn mix(a: Color, b: Color, k: f32) -> Color {
     a.lerp(b, k as f64)

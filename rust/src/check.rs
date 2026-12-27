@@ -3104,7 +3104,7 @@ async fn effects() {
     let of = |id: &str| b().stacks.iter().find(|s| s.id == *id).map(|s| (s.pos(), s.figs[0].clone())).unwrap();
     let blue = rgb(0.6, 0.8, 1.0);
     let show = std::env::var("SHOW").ok();
-    for (name, at) in [("sun", 0.62), ("titan", 0.3), ("burn", 0.22), ("rise", 0.85), ("glass", 0.42), ("night", 0.74), ("tusk", 0.72), ("storm", 0.1), ("heart", 0.26), ("spells", 0.3), ("spells2", 0.4), ("skills", 0.34), ("skills2", 0.3), ("hits", 0.14), ("scars", 3.0)] {
+    for (name, at) in [("sun", 0.62), ("titan", 0.3), ("burn", 0.22), ("rise", 0.85), ("glass", 0.42), ("night", 0.74), ("tusk", 0.72), ("storm", 0.1), ("heart", 0.26), ("spells", 0.36), ("spells2", 0.4), ("skills", 0.34), ("skills2", 0.3), ("hits", 0.14), ("scars", 3.0)] {
         if show.as_ref().is_some_and(|s| !s.split(',').any(|q| q == name)) {
             continue;
         }
@@ -3129,14 +3129,14 @@ async fn effects() {
                 "heart" => f.boughs(of("t_heart").0),
                 "spells" => {
                     for (i, s) in ["fire", "heal", "stone", "frost", "curse"].into_iter().enumerate() {
-                        f.spell(s, spot(0.2 + 0.15 * i as f32, if i % 2 == 0 { 0.25 } else { 0.75 }), blue);
+                        f.spell(s, spot(0.34 + 0.13 * i as f32, if i % 2 == 0 { 0.25 } else { 0.75 }), blue);
                     }
-                    let z = spot(0.92, 0.75);
+                    let z = spot(0.62, 0.0);
                     f.later(0.2, move |f| f.spell("bolt", z, blue));
                 }
                 "spells2" => {
                     for (i, s) in ["fury", "wind", "wolfcall", "hop", "icewall"].into_iter().enumerate() {
-                        f.spell(s, spot(0.2 + 0.16 * i as f32, if i % 2 == 0 { 0.25 } else { 0.75 }), blue);
+                        f.spell(s, spot(0.34 + 0.13 * i as f32, if i % 2 == 0 { 0.25 } else { 0.75 }), blue);
                     }
                 }
                 "skills" => {
