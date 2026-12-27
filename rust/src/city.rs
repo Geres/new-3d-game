@@ -113,7 +113,7 @@ impl World {
             m.set_uv1_scale(Vector3::ONE * s);
             m
         };
-        let stone = tri(rgb(0.62, 0.62, 0.62), 0.95, &res("res://assets/village/T_UnevenBrick_BaseColor.png"), 0.4);
+        let stone = tri(rgb(0.62, 0.62, 0.62), 0.95, &res("res://assets/village/T_UnevenBrick_BaseColor.jpg"), 0.4);
         let cap = tri(rgb(0.5, 0.48, 0.45), 0.9, &art::noise_tex(256, 0.03, 5, Some([rgb(0.45, 0.45, 0.47), rgb(1.0, 1.0, 0.98)])).upcast(), 0.5);
         for (z, up, stairs) in CITY_STEPS {
             let (z, up) = (*z, *up);

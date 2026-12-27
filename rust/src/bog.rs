@@ -169,6 +169,7 @@ impl World {
         }
         self.npc(&Look { tint: Some(rgb(0.55, 0.75, 0.7)), right: held("@staff", 1.0), ..folk("Female_Peasant", "Hair_Bob", rgb(0.3, 0.2, 0.12)) }, -22.5, 59.0, 200.0, "Idle_Talking");
         self.npc(&folk("Male_Peasant", "Hair_Balding Hair_Beard", rgb(0.6, 0.6, 0.58)), -29.5, 61.0, 120.0, "Fixing_Kneeling");
+        self.crowd(on(-26.0, 52.0), 13.0, 4, rgb(0.75, 0.9, 0.7));
         self.spot(Act::Odarka, -22.5, 59.0, 3.2, "Поговорити: Одарка-перевізниця");
         self.scroll(on(-13.0, 45.0), "Дошка на гаті", "«Хто йде далі, той іде сам. Дід Мочар не забирає силоміць. Він просто чекає, доки ти сядеш перепочити.»", "Прочитати дошку");
     }

@@ -351,8 +351,11 @@ fn turn_yaw(n: &mut Gd<Node3D>, to: f32, k: f32) {
     r.y += (to - r.y + PI).rem_euclid(TAU).min(TAU) * k - PI * k;
     n.set_rotation(r);
 }
-/// Спить чи ні: далі 55 метрів рухів не видно.
-fn wake(n: &Gd<Node3D>, awake: &mut bool, near: bool) -> bool {
+/// Спить чи ні: далі 55 метрів рухів не видно, а далі 80 не видно й самої людини.
+fn wake(n: &Gd<Node3D>, awake: &mut bool, near: bool, far: f32) -> bool {
+    if far > 0.0 && n.is_visible() == (far > 80.0) {
+        n.clone().set_visible(far <= 80.0);
+    }
     if near != *awake {
         *awake = near;
         if let Some(mut a) = art::player_of(n) {
@@ -377,7 +380,7 @@ impl Soul {
     fn step(&mut self, dt: f32, p: Vector3, dice: (f32, f32)) {
         let at = self.node.get_position();
         let far = dist2(at.x, at.z, p.x, p.z);
-        if !wake(&self.node, &mut self.awake, far < 55.0) {
+        if !wake(&self.node, &mut self.awake, far < 55.0, far) {
             return;
         }
         let Some(leg) = self.leg else {
@@ -432,7 +435,7 @@ impl Host {
         }
         let at = self.node.get_position();
         let far = dist2(at.x, at.z, p.x, p.z);
-        if !wake(&self.node, &mut self.awake, far < 55.0 && self.node.is_visible()) || !self.roam {
+        if !wake(&self.node, &mut self.awake, far < 55.0 && self.node.is_visible(), 0.0) || !self.roam {
             return;
         }
         if let Some(g) = self.goal {

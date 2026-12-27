@@ -245,10 +245,10 @@ impl HireCard {
         let mut node = panel(&style(rgba(0.1, 0.08, 0.075, 0.95), edge, 1, 6, 10.0));
         let mut v = vb(6);
         node.add_child(&v);
-        let (c, st) = stage(290.0, 180.0, 30.0, true, 0.45);
+        let (c, st) = stage(290.0, 150.0, 30.0, true, 0.45);
         v.add_child(&c);
         let col = vb(4);
-        min_size(&col, 290.0, 350.0);
+        min_size(&col, 290.0, 412.0);
         v.add_child(&col);
         HireCard { node, st, col, id: None }
     }

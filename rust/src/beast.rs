@@ -419,8 +419,8 @@ pub fn barky(m: &mut Gd<MeshInstance3D>, tint: Color, mossy: f32, ember: f32) {
     let key = format!("bark{tint:?}{mossy}{ember}");
     let q = C.with(|x| x.borrow().mats.get(&key).cloned()).unwrap_or_else(|| {
         let mut q = shader("bark");
-        q.set_shader_parameter("tex", &res::<Texture2D>("res://assets/nature/Bark_TwistedTree.png").to_variant());
-        q.set_shader_parameter("nrm", &res::<Texture2D>("res://assets/nature/Bark_TwistedTree_Normal.png").to_variant());
+        q.set_shader_parameter("tex", &res::<Texture2D>("res://assets/nature/Bark_TwistedTree.jpg").to_variant());
+        q.set_shader_parameter("nrm", &res::<Texture2D>("res://assets/nature/Bark_TwistedTree_Normal.jpg").to_variant());
         q.set_shader_parameter("tint", &tint.to_variant());
         q.set_shader_parameter("mossy", &mossy.to_variant());
         q.set_shader_parameter("ember", &ember.to_variant());
@@ -525,7 +525,7 @@ pub fn grow(s: &Gd<Node3D>, kind: &str) {
                     let leaf = nm.contains("Leaves") || nm.contains("Leaf");
                     let mut n = mat(if leaf { rgb(0.34, 0.4, 0.22) } else { match kind { "ember" => rgb(0.1, 0.08, 0.075), "swamp" => rgb(0.55, 0.54, 0.46), _ => rgb(0.7, 0.62, 0.52) } }, 1.0, 0.0, 0.0);
                     n.set_specular(0.1);
-                    n.set_texture(TextureParam::ALBEDO, &res::<Texture2D>(if leaf { "res://assets/nature/Leaves_NormalTree_C.png" } else { "res://assets/nature/Bark_TwistedTree.png" }));
+                    n.set_texture(TextureParam::ALBEDO, &res::<Texture2D>(if leaf { "res://assets/nature/Leaves_NormalTree_C.png" } else { "res://assets/nature/Bark_TwistedTree.jpg" }));
                     if leaf {
                         n.set_transparency(base_material_3d::Transparency::ALPHA_SCISSOR);
                         n.set_cull_mode(base_material_3d::CullMode::DISABLED);

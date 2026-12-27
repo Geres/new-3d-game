@@ -2159,16 +2159,17 @@ async fn hire_look() {
         let mut l = vec![];
         all_buttons(&screens::top().unwrap(), &mut l);
         let n = gs::g().army.len() + (gs::SLOTS - gs::g().army.len());
-        let k = db().u.recruits.iter().position(|q| *q == *id).unwrap();
+        let k = crate::far::mine(&db().u.recruits).iter().position(|q| *q == *id).unwrap();
         l[n + k].grab_focus();
     };
     let count = |id: &str| g().army.iter().filter(|a| a.0 == *id).map(|a| a.1).sum::<i32>();
-    for id in &db().u.recruits {
+    let mine = crate::far::mine(&db().u.recruits);
+    for id in &mine {
         pick(id);
         rt::frames(2).await;
         assert!(panel() == size, "{id}: вікно {} замість {size}", panel());
     }
-    let id = db().u.recruits.iter().find(|q| gs::can_hire(q) >= 5 && count(q) == 0).copied().unwrap();
+    let id = mine.iter().find(|q| gs::can_hire(q) >= 5 && count(q) == 0).copied().unwrap();
     pick(&id);
     rt::sleep(0.8).await;
     snap("hire_b").await;

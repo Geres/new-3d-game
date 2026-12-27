@@ -242,6 +242,7 @@ impl World {
         self.npc(&Look { tint: Some(rgb(0.75, 0.85, 1.05)), right: held("@staff", 1.0), ..folk("Female_Peasant", "Hair_Bob", rgb(0.82, 0.82, 0.85)) }, -22.0, 58.0, 130.0, "Idle_Talking");
         self.npc(&Look { tint: Some(rgb(0.8, 0.8, 0.9)), ..folk("Male_Peasant", "Hair_Beard Hair_Buzzed", rgb(0.45, 0.3, 0.18)) }, -29.0, 60.0, 60.0, "Idle_FoldArms");
         self.npc(&folk("Male_Peasant", "Hair_SlickBack Hair_Moustache", rgb(0.2, 0.15, 0.1)), -34.5, 69.2, 200.0, "Fixing_Kneeling");
+        self.crowd(on(-28.0, 60.0), 14.0, 4, rgb(0.85, 0.9, 1.1));
         self.spot(Act::Horytsvita, -22.0, 58.0, 3.2, "Поговорити: Горицвіта, старша Зимівника");
         self.portal(on(0.0, 97.0), rgb(0.45, 0.75, 1.0), 1.25, true);
         self.spot(Act::Gate("city"), 0.0, 97.0, 3.0, "Увійти в портал: місто Сутінь");

@@ -230,6 +230,7 @@ impl World {
         self.npc(&m, -32.8, 59.0, 110.0, "Idle_FoldArms");
         self.npc(&Look { tint: Some(TONE), ..folk("Female_Peasant", "Hair_Bob", rgb(0.2, 0.12, 0.08)) }, -25.4, 51.4, 30.0, "Idle");
         self.npc(&Look { tint: Some(rgb(0.9, 0.85, 0.7)), right: held("@spear", 1.0), ..folk("Male_Peasant", "Hair_Buzzed Hair_Beard", rgb(0.1, 0.08, 0.06)) }, -14.5, 50.0, 230.0, "Idle_FoldArms");
+        self.crowd(on(-26.0, 54.0), 14.0, 4, rgb(1.1, 0.95, 0.75));
         self.spot(Act::Solomia, -22.0, 60.0, 3.2, "Поговорити: караванниця Соломія");
         self.scroll(on(-13.0, 44.0), "Дорожній камінь", "«До Першої застави пів дня. Назад ніхто не питав.» Нижче свіжа крейда: «Не дивіться на вогонь довго. Він запам'ятовує.»", "Прочитати камінь");
     }
