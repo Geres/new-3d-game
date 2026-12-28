@@ -213,6 +213,14 @@ impl Battle {
                 acts.set_tooltip_text("Дії героїні");
             }
         }
+        // «Угода» демонів: окрема кнопка, хід не закінчує
+        if let Some(c) = mine.filter(|c| self.kin_of(*c) == "dm") {
+            let s = &self.stacks[c];
+            let tip = "Угода\nРаз за хід: загін віддає 10% здоров'я й до кінця ходу б'є на 30% сильніше.";
+            let t = tile(&painted("ab_deal", "curse", 58.0, rgb(1.0, 0.45, 0.3)), Tile { key: "b_deal", name: if s.plus.deal { "Угоду взято" } else { "Угода" }, tip, edge: rgb(0.9, 0.3, 0.2), on: free && self.deal_open(c), wait: 0 }, battle::do_deal);
+            acts.add_child(&t);
+            self.hud.keys.push(("b_deal", t));
+        }
         let mut base = self.hud.base.clone();
         clear_kids(&base);
         let up = self.stacks[self.hs].n > 0;
@@ -247,6 +255,7 @@ impl Battle {
             Mode::Abil if act => (format!("{}: обери ціль", self.stacks[self.me()].abil().unwrap().name), GOLD),
             Mode::Pet(id) if act => (format!("{}: обери ціль", db().m.acts[&id].name), rgb(0.6, 1.0, 0.65)),
             Mode::Spell(s) if act => (format!("{}: обери {}", db::spell(&s).name, if db::spell(&s).target == Kind::Cell { "вільний гекс" } else { "ціль" }), db::spell(&s).col),
+            Mode::Carry(_) if act => ("Куди нести: обери вільний гекс".into(), GOLD),
             Mode::Hop(_) if act => ("Перехід: обери вільний гекс".into(), db::spell("hop").col),
             _ if act && !self.stabs(self.me(), &self.route()).is_empty() => {
                 let l: Vec<&str> = self.stabs(self.me(), &self.route()).into_iter().map(|q| self.stacks[q].u.name.as_str()).collect();
@@ -305,6 +314,8 @@ impl Battle {
         let wind = format!("вітер +{}", s.wind.0);
         let sick = format!("отрута {} на раунд", s.poison.0);
         let ef: Vec<&str> = [(s.guard, "захист"), (s.lure > 0, "кличуть ворогів на себе"), (s.hush > 0, "німота: без умінь"), (s.spears, "стіна списів"), (s.sweep, "готує замах"), (s.weak > 0, "налякані"), (s.rage > 0, "натхнені"), (s.frozen, "скуті кригою"), (s.curse.0 + s.mark > 0, &curse), (s.fury.0 > 0, &fury), (s.wind.0 > 0, &wind), (s.poison.1 > 0, &sick), (s.slow, "приголомшені"), (s.stone > 0, &stone), (!s.retal, "уже відповідав")].into_iter().filter(|q| q.0).map(|q| q.1).collect();
+        let more = s.plus.tell();
+        let ef: Vec<&str> = more.iter().map(|q| q.as_str()).chain(ef).collect();
         let own = if !mine { s.abil().map(|a| format!("Уміння: {}{}", a.name, if s.cd > 0 { format!(", через {} р.", s.cd) } else { String::new() })) } else { None };
         let last = if !ef.is_empty() {
             (format!("Стан: {}", ef.join(", ")), rgb(0.7, 0.85, 1.0))
@@ -314,7 +325,11 @@ impl Battle {
             (s.u.trait_name.clone(), DIM)
         };
         v.add_child(&line(&last.0, 16, last.1));
-        let tip = format!("{}\n{}", s.u.trait_name, s.u.trait_text);
+        let mut tip = format!("{}\n{}", s.u.trait_name, s.u.trait_text);
+        if let Some(r) = db::race_of(&s.id) {
+            let on = !self.kin_of(i).is_empty();
+            tip += &format!("\n{}, риса народу «{}» {}\n{}", r.name, r.trait_name, if on { "діє" } else { "спить: треба три загони" }, r.trait_text);
+        }
         if let Some(mut p) = h.get_parent().and_then(|p| p.try_cast::<Control>().ok()) {
             p.set_tooltip_text(&g::call(&tip));
         }

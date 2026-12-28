@@ -10,7 +10,7 @@ T=$OUT/tree; rm -rf "$T"; mkdir -p "$T"/{core,data,music,sounds,tools,engine-win
 for p in characters animals nature village props interface; do mkdir -p "$T/$p/packs"; mv "$OUT/pcks/$p.pck" "$T/$p/packs/"; done
 mv "$OUT/pcks/core.pck" "$T/core/PopilIPrysiaha.pck"; rmdir "$OUT/pcks"
 mkdir "$T/data/data" "$T/music/music" "$T/sounds/sounds"
-cp rust/data/*.json "$T/data/data/"
+cp -r rust/data/*.json rust/data/lands "$T/data/data/"
 cp game/assets/music/*.ogg "$T/music/music/"
 cp game/assets/sfx/*.ogg "$T/sounds/sounds/"
 cp dist/Onovyty-hru.cmd dist/onovyty.ps1 "$T/tools/"

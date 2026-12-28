@@ -94,6 +94,8 @@ pub struct State {
     pub tiers: bool,
     /// Лідерство спільне на все військо, а дерево вмінь коротше (2.12).
     pub pool: bool,
+    /// Замість прибраних загонів стоять ті, що їх заступили (2.13).
+    pub folk: bool,
     /// Руни на речах.
     pub runes: Map<Vec<Id>>,
     pub stage: i32,
@@ -159,6 +161,14 @@ pub struct State {
     pub medals: Map<i32>,
     /// Підказки, які вже показано.
     pub tips: Vec<Id>,
+    /// Кроки великої історії: земля (або її фінал) і скільки вже пройдено.
+    pub tale: Map<i32>,
+    /// 0 звичайний світ, 1 правда відкрита, 2 після кінця.
+    pub dawn: i32,
+    /// Загони, про які вже сказано «Новий загін!».
+    pub known: Vec<Id>,
+    /// Супутники, що зараз не поруч.
+    pub away: Vec<Id>,
 }
 
 fn map<T>(l: Vec<(&str, T)>) -> Map<T> {
@@ -198,6 +208,7 @@ impl Default for State {
             triple: true,
             tiers: true,
             pool: true,
+            folk: true,
             runes: Map::new(),
             stage: 0,
             won: vec![],
@@ -247,6 +258,10 @@ impl Default for State {
             feats: vec![],
             medals: Map::new(),
             tips: vec![],
+            tale: Map::new(),
+            dawn: 0,
+            known: vec![],
+            away: vec![],
         }
     }
 }
@@ -424,7 +439,7 @@ pub fn other_item(id: &str) -> Option<Id> {
 fn fill_stock(s: &mut State) {
     let u = &db().u;
     let keep = db().c.hire.iter().map(|q| &q.2);
-    for l in [&u.recruits, &u.recruits_city, &u.recruits_snow, &u.recruits_camp, &u.recruits_bog, &u.recruits_sand].into_iter().chain(keep) {
+    for l in [&u.recruits, &u.recruits_city, &u.recruits_snow, &u.recruits_camp, &u.recruits_bog, &u.recruits_sand].into_iter().chain(u.recruits_far.values()).chain(keep) {
         for i in l {
             s.stock.entry(*i).or_insert([0, 36, 12, 4, 1, 1][db::unit(i).tier.clamp(0, 5) as usize]);
         }
@@ -653,9 +668,57 @@ pub fn load_text(t: &str) -> bool {
         fill_stock(s);
         s.tiers = true;
     }
+    if !g().folk {
+        renew_folk(&mut gm());
+    }
     fit();
     sync();
     true
+}
+/// Прибрані загони стають найближчими з тих, що лишилися; сила загону зберігається.
+fn renew_folk(s: &mut State) {
+    let swap = &db().u.swap;
+    let turn = |id: &mut Id, n: &mut i32| {
+        if let Some(to) = swap.get(id) {
+            let k = db::power(id, 1) / db::power(to, 1).max(0.1);
+            *n = ((*n as f32 * k).round() as i32).clamp(1, db::most(to));
+            *id = *to;
+        }
+    };
+    for l in [&mut s.army, &mut s.reserve] {
+        let mut out: Squads = vec![];
+        for mut a in std::mem::take(l) {
+            let was = a.0;
+            turn(&mut a.0, &mut a.1);
+            if a.0 != was {
+                // гілки й риси старого загону новому не пасують, досвід лишається
+                a.3 = 0;
+            }
+            match out.iter_mut().find(|q| q.0 == a.0 && q.3 == a.3) {
+                Some(q) => q.1 = (q.1 + a.1).min(db::most(&a.0)),
+                None => out.push(a),
+            }
+        }
+        *l = out;
+    }
+    for q in s.hurt.iter_mut() {
+        let was = q.0;
+        turn(&mut q.0, &mut q.1);
+        if q.0 != was {
+            q.3 = 0;
+        }
+    }
+    let gone: Vec<Id> = s.fallen.keys().chain(s.stock.keys()).filter(|k| swap.contains_key(*k)).copied().collect();
+    for k in gone {
+        if let Some(mut n) = s.fallen.shift_remove(&k) {
+            let mut id = k;
+            turn(&mut id, &mut n);
+            *s.fallen.entry(id).or_insert(0) += n;
+        }
+        s.stock.shift_remove(&k);
+    }
+    fill_stock(s);
+    s.folk = true;
 }
 
 /// До 1.5 таланти були колом: повертаємо їхні прибавки й віддаємо очки для нового дерева.
@@ -1638,6 +1701,9 @@ pub fn side_list() -> Vec<(&'static db::Side, String)> {
 }
 
 pub fn quest() -> (&'static str, String) {
+    if let Some(q) = crate::tale::quest() {
+        return q;
+    }
     let s = g();
     let n = |l: &[&str]| l.iter().filter(|x| s.won.iter().any(|w| *w == **x)).count();
     if s.land == "sand" || s.sand > 0 {

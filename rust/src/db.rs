@@ -15,6 +15,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_STACK: i32 = 10;
 /// Скільки воїнів щонайбільше тримає загін такого рангу.
 pub const MOST: [i32; 6] = [10, 10, 10, 9, 6, 3];
+/// Скільки загонів однієї раси треба, щоб подіяла риса народу.
+pub const KIN: usize = 3;
 pub fn most(id: &str) -> i32 {
     MOST[unit(id).tier.clamp(0, 5) as usize]
 }
@@ -264,6 +266,23 @@ pub struct Unit {
     /// Дві гілки, з яких обирає гвардія.
     #[serde(default)]
     pub ways: Vec<Way>,
+    /// Народ: el, dk, gn, or, gb, dm, un, an.
+    #[serde(default)]
+    pub race: Option<Id>,
+    /// Більше не наймають; лишився для старих боїв і збережень.
+    #[serde(default)]
+    pub retired: bool,
+}
+/// Народ і його риса: діє, коли у війську три й більше його загони.
+#[derive(Deserialize)]
+pub struct Race {
+    pub name: String,
+    pub land: Id,
+    pub icon: Id,
+    #[serde(deserialize_with = "color")]
+    pub col: Color,
+    pub trait_name: String,
+    pub trait_text: String,
 }
 /// Гілка поліпшення загону: відсотки здоров'я й шкоди, прибавки, нові особливості.
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -553,10 +572,29 @@ pub struct BattleDef {
     /// Мета, коли просто перемогти замало.
     #[serde(default)]
     pub goal: Option<crate::battle::goal::Goal>,
+    /// Ватажок (перший у списку ворогів) має другу фазу.
+    #[serde(default)]
+    pub phase2: Option<Phase>,
     /// Поле рядками, перший — бік ворога: пробіл — поза полем, крапка — вільно, літера — перешкода з `battle::BLOCKS`.
     pub map: Vec<String>,
 }
 
+/// Друга фаза: на якій частці здоров'я (%), що каже, кого кличе, чим сильнішає (rage, heal, def, spd).
+#[derive(Deserialize, Debug)]
+pub struct Phase {
+    pub at: i32,
+    /// Власне ім'я ватажка й у скільки разів (%) він дужчий за звичайного.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "full")]
+    pub might: i32,
+    #[serde(default)]
+    pub say: String,
+    #[serde(default)]
+    pub summon: Vec<(Id, i32)>,
+    #[serde(default)]
+    pub buff: Map<i32>,
+}
 #[derive(Deserialize, Debug)]
 pub struct Weapon {
     pub model: Id,
@@ -684,6 +722,285 @@ pub struct LandDef {
     pub zones: Vec<Zone>,
     pub pois: Vec<Poi>,
     pub camps: Vec<Mark>,
+    /// Земля з даних: рельєф, барви й оздоба, з яких її будує `wild.rs`.
+    #[serde(default)]
+    pub wild: Option<WildDef>,
+}
+/// Нова земля: коридор від брами до брами через зали й кишені. Файл пише `dev/lands.py`.
+#[derive(Deserialize, Debug)]
+pub struct WildDef {
+    /// Чий набір неба, звуків і живності брати за основу.
+    pub base: Id,
+    /// Половина сторони, м (кратна 64).
+    pub size: i32,
+    /// Головна дорога від входу до фіналу.
+    pub path: Vec<[f32; 2]>,
+    /// Коротша назва раси чи краю для пам'ятників: el, gn, salt…
+    pub kin: Id,
+    pub walls: Id,
+    /// Що лежить унизу: water, lava, glow, ash, cloud; порожньо, якщо нічого.
+    #[serde(default)]
+    pub liquid: String,
+    pub tone: WildTone,
+    /// Дороги коридору: x, z, висота, півширина.
+    pub lanes: Vec<Vec<[f32; 4]>>,
+    /// Зали: x, z, півосі, поворот у градусах, висота, 1 якщо прямокутна.
+    pub halls: Vec<[f32; 7]>,
+    pub outs: Vec<Out>,
+    /// Розколини впоперек усього: лінія, півширина, дно, крутість.
+    #[serde(default)]
+    pub cuts: Vec<Cut>,
+    /// Пагорби за межею коридору: x, z, радіус, висота, крутість 0..1.
+    #[serde(default)]
+    pub mounds: Vec<[f32; 5]>,
+    #[serde(default)]
+    pub decks: Vec<DeckDef>,
+    #[serde(default)]
+    pub roof: Option<Roof>,
+    pub gate_in: [f32; 2],
+    pub gate_out: [f32; 2],
+    /// Рівні досяжні місця для мешканців, завдань і боїв.
+    pub spots: Map<[f32; 2]>,
+    #[serde(default)]
+    pub decor: Vec<Decor>,
+    #[serde(default)]
+    pub scatter: Vec<Scatter>,
+    /// Завали на зрізах: зникають, коли здолано названого ворога.
+    #[serde(default)]
+    pub seals: Vec<Seal>,
+    /// Світло без речі: x, висота над землею, z, барва, сила, відстань.
+    #[serde(default)]
+    pub lamps: Vec<[f32; 8]>,
+}
+/// Що стоїть за межею коридору в цій стороні землі.
+#[derive(Deserialize, Debug)]
+pub struct Out {
+    pub x: f32,
+    pub z: f32,
+    pub r: f32,
+    /// Висота стін над дорогою; якщо є `to`, земля натомість спадає до цієї висоти.
+    #[serde(default)]
+    pub up: f32,
+    #[serde(default)]
+    pub to: Option<f32>,
+    /// На скількох метрах стіна сягає висоти.
+    pub soft: f32,
+    #[serde(default)]
+    pub rough: f32,
+    /// Висота далеких верхів.
+    #[serde(default)]
+    pub peak: f32,
+    /// Висота уступів, 0 без них.
+    #[serde(default)]
+    pub step: f32,
+    /// Нерівність самої дороги.
+    #[serde(default)]
+    pub floor: f32,
+    pub tint: [f32; 4],
+}
+#[derive(Deserialize, Debug)]
+pub struct Cut {
+    pub p: Vec<[f32; 2]>,
+    pub w: f32,
+    pub to: f32,
+    pub soft: f32,
+}
+#[derive(Deserialize, Debug)]
+pub struct DeckDef {
+    pub a: [f32; 3],
+    pub b: [f32; 3],
+    pub w: f32,
+    pub kind: Id,
+    /// Наскільки середина вища за краї; від'ємне провисає.
+    #[serde(default)]
+    pub arc: f32,
+    /// Міст з'являється, коли здолано цього ворога.
+    #[serde(default)]
+    pub need: Option<Id>,
+}
+#[derive(Deserialize, Debug)]
+pub struct Seal {
+    pub x: f32,
+    pub z: f32,
+    pub yaw: f32,
+    /// Півширина проходу.
+    pub w: f32,
+    pub need: Id,
+    pub kind: Id,
+}
+#[derive(Deserialize, Debug)]
+pub struct Roof {
+    /// Висота склепіння над дорогою й розмах його нерівностей.
+    pub y: f32,
+    pub rough: f32,
+    /// Де є склепіння: x, z, радіус. Порожньо, якщо всюди.
+    #[serde(default)]
+    pub areas: Vec<[f32; 3]>,
+}
+#[derive(Deserialize, Debug)]
+pub struct Decor {
+    pub kind: Id,
+    pub x: f32,
+    pub z: f32,
+    #[serde(default)]
+    pub yaw: f32,
+    #[serde(default = "whole")]
+    pub s: f32,
+    /// Підняти чи втопити, м; у воді й хмарах лік іде від поверхні, якщо `float`.
+    #[serde(default)]
+    pub dy: f32,
+    #[serde(default)]
+    pub float: bool,
+    /// Нахил у градусах.
+    #[serde(default)]
+    pub lean: f32,
+    /// Висить під склепінням.
+    #[serde(default)]
+    pub hang: bool,
+}
+fn whole() -> f32 {
+    1.0
+}
+#[derive(Deserialize, Debug)]
+pub struct Scatter {
+    pub kind: Id,
+    pub n: i32,
+    pub s: [f32; 2],
+    /// Смуга від краю коридору: від'ємні метри всередині, додатні за ним.
+    pub band: [f32; 2],
+    /// Найменша відстань між сусідами.
+    #[serde(default)]
+    pub gap: f32,
+    /// Які висоти годяться.
+    #[serde(default)]
+    pub alt: Option<[f32; 2]>,
+    /// Найкрутіший схил: 1 рівне, 0 стрімке.
+    #[serde(default)]
+    pub flat: f32,
+    #[serde(default)]
+    pub sink: f32,
+    #[serde(default)]
+    pub lean: f32,
+    #[serde(default)]
+    pub tint: Option<[f32; 3]>,
+    /// Лише в цих краях.
+    #[serde(default)]
+    pub zones: Vec<Id>,
+    /// Звідки видно, м; 0 завжди.
+    #[serde(default)]
+    pub far: f32,
+    /// Висить під склепінням.
+    #[serde(default)]
+    pub hang: bool,
+    /// Плаває на поверхні рідини.
+    #[serde(default)]
+    pub float: bool,
+    #[serde(default)]
+    pub dy: [f32; 2],
+}
+type C3 = [f32; 3];
+type C4 = [f32; 4];
+/// Барви землі.
+#[derive(Deserialize, Debug)]
+pub struct WildTone {
+    pub low: C3,
+    pub high: C3,
+    pub path: C3,
+    pub path2: C3,
+    pub rock: C3,
+    pub rock2: C3,
+    pub shore: C3,
+    /// Візерунок ґрунту й дороги: 0 трава, 1 стежка, 2 скеля, 3 пісок, 4 сніг, 5 болото, 6 бруківка, 7 попіл.
+    pub face: f32,
+    pub road: f32,
+    #[serde(default)]
+    pub gloss: f32,
+    /// Жили, що світяться: барва й сила.
+    #[serde(default)]
+    pub vein: C4,
+    /// Шапки на рівному верху скель: барва й частка.
+    #[serde(default)]
+    pub cap: C4,
+    /// Смуги порід на стінах: 0..1.
+    #[serde(default)]
+    pub strata: f32,
+    /// Рідина: мілина, глибина, світіння.
+    #[serde(default)]
+    pub liq: C3,
+    #[serde(default)]
+    pub liq2: C3,
+    pub sky: SkyDef,
+    #[serde(default)]
+    pub dusk: Option<SkyDef>,
+    #[serde(default)]
+    pub night: Option<SkyDef>,
+    /// Густина туману.
+    pub fog: f32,
+    /// Барва й сила сонця.
+    pub sun: C4,
+    /// Нахил і поворот світила, коли доба не минає.
+    #[serde(default)]
+    pub sun_at: [f32; 2],
+    pub amb: f32,
+    #[serde(default)]
+    pub amb_col: Option<C3>,
+    pub sat: f32,
+    #[serde(default)]
+    pub cave: Option<Cave>,
+    #[serde(default)]
+    pub grass: Option<Lawn>,
+    #[serde(default)]
+    pub fall: Option<Fall>,
+    /// Клуби туману над землею: барва й сила.
+    #[serde(default)]
+    pub mist: Option<C4>,
+    /// Довгі звуки землі та їхня гучність.
+    #[serde(default)]
+    pub air: Vec<(String, f32)>,
+}
+#[derive(Deserialize, Debug)]
+pub struct SkyDef {
+    pub top: C3,
+    pub hor: C3,
+    pub haze: C3,
+    pub ground: C3,
+    pub sun: C3,
+    pub lit: C3,
+    pub shade: C3,
+    pub cover: f32,
+    pub veil: f32,
+    pub glow: f32,
+    pub murk: f32,
+    #[serde(default)]
+    pub warm: f32,
+    #[serde(default)]
+    pub night: f32,
+}
+/// Світло під склепінням.
+#[derive(Deserialize, Debug)]
+pub struct Cave {
+    pub haze: C3,
+    pub fog: f32,
+    pub amb_col: C3,
+    pub amb: f32,
+    pub sun: C4,
+}
+#[derive(Deserialize, Debug)]
+pub struct Lawn {
+    /// Який набір трав сіяти.
+    pub set: Id,
+    /// Барва кінчиків стебел і її частка.
+    pub tip: C4,
+}
+/// Частки, що завжди в повітрі: попіл, пелюстки, спори, іскри.
+#[derive(Deserialize, Debug)]
+pub struct Fall {
+    pub round: f32,
+    pub size: [f32; 2],
+    pub go: C3,
+    pub share: f32,
+    pub col: C4,
+    pub sway: f32,
 }
 /// Край землі зі своїм краєвидом.
 #[derive(Deserialize, Debug)]
@@ -721,6 +1038,14 @@ pub struct Units {
     pub recruits_bog: Vec<Id>,
     pub recruits_sand: Vec<Id>,
     pub recruits_camp: Vec<Id>,
+    /// Кого наймають у нових землях: земля -> загони.
+    #[serde(default)]
+    pub recruits_far: Map<Vec<Id>>,
+    #[serde(default)]
+    pub races: Map<Race>,
+    /// Хто заступає зниклий загін у старих збереженнях: старий -> новий.
+    #[serde(default)]
+    pub swap: Map<Id>,
 }
 #[derive(Deserialize)]
 pub struct Magic {
@@ -989,6 +1314,8 @@ pub struct Db {
     pub lands: Map<LandDef>,
     pub notes: Vec<(String, String)>,
     pub side: Vec<Side>,
+    /// Велика історія.
+    pub tale: crate::tale::Tale,
 }
 
 thread_local! {
@@ -1011,8 +1338,8 @@ fn load() -> Db {
 /// `open` — читати відкриті файли з теки гри, інакше лише вбудовані.
 fn tables(open: bool) -> Db {
     macro_rules! t {
-        ($n:literal) => {
-            files::table($n, include_str!(concat!("../data/", $n, ".json")), open)
+        ($($n:literal),+) => {
+            files::table(concat!($($n),+), include_str!(concat!("../data/", $($n,)+ ".json")), open)
         };
     }
     let mut u: Units = t!("units");
@@ -1020,15 +1347,31 @@ fn tables(open: bool) -> Db {
         v.id = Some(*k);
     }
     let b: Battles = t!("battles");
-    let w: WorldData = t!("world");
-    Db { c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), gr: t!("growth"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
+    let mut w: WorldData = t!("world");
+    let mut tale: crate::tale::Tale = t!("tale");
+    macro_rules! wild {
+        ($($n:literal)*) => { $(w.lands.insert($n.into(), t!("lands/", $n));)* };
+    }
+    wild!("salt" "pale" "deep" "drown" "silver" "under" "steppe" "dump" "ashsea" "cloud" "rift");
+    // побічні завдання й місця боїв нових земель живуть поруч з їхньою історією
+    w.side.extend(std::mem::take(&mut tale.side).into_iter().filter(|d| w.lands.contains_key(&d.land)));
+    for (land, l) in std::mem::take(&mut tale.sites) {
+        if let Some(d) = w.lands.get_mut(&land) {
+            for s in l {
+                if !d.sites.iter().any(|q| q.id == s.id) {
+                    d.sites.push(s);
+                }
+            }
+        }
+    }
+    Db { tale, c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), gr: t!("growth"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
 }
 impl Db {
     /// Чи сходяться посилання між таблицями. Повертає першу розбіжність.
     fn check(&self) -> Option<String> {
         let unit = |i: &Id| self.u.units.contains_key(i);
         for (k, b) in &self.battles {
-            if let Some(q) = b.enemies.iter().chain(&b.army).find(|q| !unit(&q.0)) {
+            if let Some(q) = b.enemies.iter().chain(&b.army).chain(b.phase2.iter().flat_map(|f| &f.summon)).find(|q| !unit(&q.0)) {
                 return Some(format!("у бою {k} загін {}, якого немає в units.json", q.0));
             }
             if let Some(l) = b.loot.filter(|l| !self.i.items.contains_key(l)) {
@@ -1042,6 +1385,12 @@ impl Db {
         }
         if let Some(q) = self.c.hire.iter().flat_map(|q| &q.2).find(|q| !unit(q)) {
             return Some(format!("на заставі наймають {q}, а в units.json такого немає"));
+        }
+        if let Some(q) = self.u.recruits_far.values().flatten().chain(self.u.swap.values()).find(|q| !unit(q)) {
+            return Some(format!("у списках найму чи замін є {q}, а загону такого немає"));
+        }
+        if let Some((k, _)) = self.u.units.iter().find(|q| q.1.race.is_some_and(|r| !self.u.races.contains_key(&r))) {
+            return Some(format!("у загону {k} невідома раса"));
         }
         None
     }
@@ -1175,10 +1524,14 @@ pub fn might(u: &Unit, n: i32) -> f32 {
 }
 
 impl BattleDef {
+    /// Вишкіл загону за його місцем у списку: ватажок двофазного бою стоїть перший і дужчий за решту.
+    pub fn hard_of(&self, i: usize) -> i32 {
+        self.phase2.as_ref().filter(|_| i == 0).map_or(self.hard, |p| self.hard * p.might / 100)
+    }
     /// Сила ворогів на обраній складності.
     pub fn might(&self, diff: i32) -> f32 {
         let d = if self.drill { 1 } else { diff };
-        self.enemies.iter().map(|e| might(foe(e.0, d, self.hard), e.1)).sum()
+        self.enemies.iter().enumerate().map(|(i, e)| might(foe(e.0, d, self.hard_of(i)), e.1)).sum()
     }
 }
 pub fn rating(mine: f32, theirs: f32) -> (&'static str, Color) {
@@ -1191,6 +1544,10 @@ pub fn rating(mine: f32, theirs: f32) -> (&'static str, Color) {
     }
 }
 
+/// Риса народу цього загону.
+pub fn race_of(id: &str) -> Option<&'static Race> {
+    unit(id).race.and_then(|r| db().u.races.get(&r))
+}
 /// Історія загону й порада, як ним битися: `загін|історія|порада`.
 pub fn about(id: &str) -> Option<(&'static str, &'static str)> {
     include_str!("../data/about.txt").lines().find_map(|l| {

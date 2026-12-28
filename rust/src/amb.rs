@@ -22,15 +22,17 @@ fn wish() -> Vec<(&'static str, f32)> {
     let w = world::w();
     let (dark, bad) = (w.dark(), if cfg().weather { w.sky.now } else { 0.0 });
     let (day, calm) = (1.0 - dark, 1.0 - 0.85 * bad);
-    let mut l = match w.land {
+    let own = crate::wild::tone(w.land).filter(|t| !t.air.is_empty());
+    let mut l = match w.land.base() {
+        _ if own.is_some() => own.unwrap().air.iter().map(|q| (crate::db::Id::new(&q.0).s(), q.1)).collect(),
         Land::Home => vec![("loop_birds", 0.34 * day * calm), ("loop_crickets", 0.24 * dark * calm), ("loop_rain", 0.62 * ss(0.15, 0.9, bad)), ("loop_wind", 0.14 + 0.3 * bad)],
         Land::City => vec![("loop_ghost", 0.34), ("loop_wind", 0.16 + 0.15 * bad)],
-        Land::Crypt => vec![("loop_ghost", 0.5)],
+        Land::Crypt | Land::Wild(_) => vec![("loop_ghost", 0.5)],
         Land::Snow => vec![("loop_wind", 0.4), ("loop_storm", 0.6 * ss(0.15, 0.9, bad))],
         Land::Bog => vec![("loop_frogs", 0.2 + 0.2 * dark), ("loop_crickets", 0.14 * dark * calm), ("loop_rain", 0.55 * ss(0.15, 0.9, bad)), ("loop_wind", 0.1 + 0.2 * bad)],
         Land::Sand => vec![("loop_wind", 0.26), ("loop_crickets", 0.12 * dark * calm), ("loop_storm", 0.6 * ss(0.15, 0.9, bad))],
     };
-    if matches!(w.land, Land::Home | Land::Bog) {
+    if matches!(w.land, Land::Home | Land::Bog) || w.land.wild() && w.t.water.is_some() {
         let k = (1.0 - w.t.river(at.x, at.z).max(0.0) / 26.0).clamp(0.0, 1.0);
         l.push(("loop_river", if w.land == Land::Bog { 0.12 } else { 0.42 } * k * k));
     }
@@ -52,10 +54,10 @@ pub fn frame(dt: f32) {
 
 /// Крок по тому, що під ногами: сніг, пісок, камінь, дошки мосту, вода.
 pub fn step(p: Vector3, horse: bool) {
-    let land = world::w().land;
+    let land = world::w().land.base();
     let k = if horse { 1.25 } else { 1.0 };
     let g = y(p.x, p.z);
-    let (n, v) = if p.y > g + 0.3 && g < WATER + 1.2 {
+    let (n, v) = if p.y > g + 0.3 && (g < WATER + 1.2 || crate::terrain::ground().deck(p).is_some()) {
         ("wood", 0.34)
     } else if g < WATER - 0.05 && land != Land::Snow {
         ("water", 0.36)
