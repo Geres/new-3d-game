@@ -230,10 +230,12 @@ BATTLE pale_2 | Тіло без голови | bone | 0.15 | 1.0 | un_headless 1
 BATTLE pale_3 | Чужі кістки | bone | 0.35 | 1.05 | un_archers 10, ash_knights 10, un_guards 10, ash_archers 9 | Кістяки йдуть у ногу, а з очниць сиплеться сіре.
 BATTLE pale_4 | Ті, що на порозі | bone | 0.5 | 1.05 | un_knights 6, un_guards 10, un_knights 5, un_mourners 7 | Лицар підносить руку: далі не можна. Рука тремтить. Він знає, хто перед ним.
 BATTLE pale_5 | Те, що йде слідом | ruin | 0.65 | 1.1 | ash_knights 10, embers 10, ash_wolves 10, fire_elementals 3, ash_archers 10 | Попіл сиплеться з неба рівно там, де ти стоїш.
+GOAL hold | 7 | | Мета: вистояти сім раундів. Попіл іде слідом за тобою хвиля за хвилею. | 3 ash_walkers 10, 5 ash_knights 10
 BATTLE pale_6 | Варта Полина | bone | 0.8 | 1.12 | un_vampires 6, un_archers 10, un_knights 6, un_ghosts 8 | «Не з ненависті, капітанко. З обов'язку. Ви ж розумієте.»
 BATTLE pale_7 | Без договору оренди | bone | 0.35 | 0.95 | un_guards 10, un_vampires 5, un_archers 9 | «Ми тут лежали ще до паркану!»
 BATTLE pale_8 | Засідка на мертвій дорозі | ruin | 0.55 | 1.05 | un_ghosts 9, whisperers 9, un_mourners 8, un_archers 10 | Сміх іде з-за спини. З чиєї, не зрозуміти.
 BATTLE pale_9 | Почет сера Боримира | bone | 0.7 | 1.1 | un_knights 8, un_guards 10, un_ghosts 9, un_archers 10 | «Плащ? Який плащ? А-а, той жахливий плащ!»
+GOAL head | 0 | | Мета: здолати самого сера Боримира, він попереду. Решта почту лише свідки. |
 BATTLE pale_10 | Крадії полудня | bone | 0.9 | 1.15 | un_vampires 8, un_mourners 9, un_ghosts 10, un_guards 10, night_hags 8 | Старший чистить зуби хвилинною стрілкою.
 BATTLE pale_boss | Король Полин | bone | 1 | 1.35 | un_lich 1, un_knights 8, un_mourners 9, un_vampires 7, un_archers 10 | Він підводить руку, і з усіх пагорбів одночасно підводяться голови.
 PHASE 50 | Вставайте! Я ще не всіх порахував! | un_guards 10, un_ghosts 8 | heal=15 rage=20

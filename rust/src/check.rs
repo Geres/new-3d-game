@@ -4502,28 +4502,69 @@ fn picked_lands() -> Vec<&'static str> {
     let only = std::env::var("L").unwrap_or_default();
     crate::tale::ORDER.into_iter().filter(|l| db().lands.contains_key(*l) && (only.is_empty() || only.split(',').any(|q| q == *l))).collect()
 }
-/// Чи можна дійти до кожної людини, знахідки й цілі. `FIX земля ...` друкує, що треба пересунути.
+/// Чи можна дійти до кожної людини, знахідки й цілі тоді, коли до них доходить історія. `FIX земля ...` друкує, що треба пересунути.
 async fn tale_spots() {
     let mut bad = 0;
     for l in picked_lands() {
         gm().tale.insert(Id::new(l), 0);
         go_land(l).await;
         let Some(q) = w().def.wild.as_ref() else { continue };
-        let walk = crate::wild::Walk::new(&w(), q.gate_in);
-        for (n, x, z) in crate::tale::places(l) {
-            if !walk.hits(x, z, 2.6) {
-                bad += 1;
-                // найближче досяжне й вільне місце
-                let q = (1..1600).map(|k| (k as f32 * 2.4, 1.1 * (k as f32).sqrt())).map(|(a, r)| (x + r * a.cos(), z + r * a.sin())).find(|q| {
-                    walk.hits(q.0, q.1, 1.2) && w().def.sites.iter().all(|s| dist2(s.x, s.z, q.0, q.1) > 17.5) && w().uses.iter().all(|u| dist2(u.pos.x, u.pos.z, q.0, q.1) > 4.0)
-                });
-                match q {
-                    Some(q) => godot_print!("FIX {l} {n} {:.1} {:.1} (було {x:.0},{z:.0})", q.0, q.1),
-                    None => godot_print!("LOST {l} {n} {x:.1},{z:.1}"),
+        let open = || w().t.decks.iter().for_each(|d| d.open.set(d.need.is_none_or(|b| gs::won(&b))));
+        open();
+        let mut walk = crate::wild::Walk::new(&w(), q.gate_in);
+        let steps = &db().tale.lands[l].steps;
+        let places = crate::tale::places(l);
+        let mut seen = vec![];
+        let mut look = |walk: &crate::wild::Walk, n: &str, bad: &mut i32| {
+            let Some((_, x, z)) = places.iter().find(|q| q.0 == n) else { return };
+            if seen.contains(&n.to_string()) {
+                return;
+            }
+            seen.push(n.to_string());
+            if walk.hits(*x, *z, 2.6) {
+                return;
+            }
+            *bad += 1;
+            // найближче досяжне й вільне місце
+            let q = (1..6000).map(|k| (k as f32 * 2.4, 1.1 * (k as f32).sqrt())).map(|(a, r)| (x + r * a.cos(), z + r * a.sin())).find(|q| {
+                walk.hits(q.0, q.1, 1.2) && w().def.sites.iter().all(|s| dist2(s.x, s.z, q.0, q.1) > 17.5) && w().uses.iter().all(|u| dist2(u.pos.x, u.pos.z, q.0, q.1) > 4.0)
+            });
+            match q {
+                Some(q) => godot_print!("FIX {l} {n} {:.1} {:.1} (було {x:.0},{z:.0})", q.0, q.1),
+                None => godot_print!("LOST {l} {n} {x:.1},{z:.1}"),
+            }
+        };
+        for (i, s) in steps.iter().enumerate() {
+            match s.kind {
+                crate::tale::Kind::Talk => look(&walk, &format!("npc:{}", crate::tale::foe_of(s)), &mut bad),
+                crate::tale::Kind::Battle => {
+                    let id = crate::tale::foe_of(s);
+                    let p = w().def.sites.iter().find(|q| q.id == id).map(|q| (q.x, q.z));
+                    if let Some((x, z)) = p
+                        && !walk.hits(x, z, 14.0)
+                    {
+                        bad += 1;
+                        godot_print!("BLOCK {l} крок {i} бій {id}: туди ще не дійти");
+                    }
+                    gm().won.push(id);
+                    // чи відчинив цей бій якусь дорогу
+                    if q.decks.iter().any(|d| d.need == Some(id)) || q.seals.iter().any(|s| s.need == id) {
+                        open();
+                        walk = crate::wild::Walk::new(&w(), q.gate_in);
+                    }
+                }
+                _ => {
+                    look(&walk, &format!("step:{}", s.id), &mut bad);
+                    for k in 0..s.n.len() {
+                        look(&walk, &format!("step:{}:{k}", s.id), &mut bad);
+                    }
                 }
             }
         }
-        godot_print!("SPOTS {l}: місць {}, лихих разом {bad}", crate::tale::places(l).len());
+        for n in &places {
+            look(&walk, &n.0, &mut bad);
+        }
+        godot_print!("SPOTS {l}: місць {}, лихих разом {bad}", places.len());
     }
     assert!(bad == 0, "історія: {bad} місць, куди не дійти");
 }
@@ -4575,7 +4616,7 @@ async fn steps_of(l: &str) {
         match s.kind {
             crate::tale::Kind::Talk => {
                 let k = crate::tale::npc_of(s).expect("людини немає на землі");
-                go(|a| matches!(a, Act::Tale(n) if *n == k)).await;
+                go(|a| matches!(a, Act::Tale(n) if *n == k) || crate::tale::stand_in(a) == Some(k)).await;
             }
             crate::tale::Kind::Gather => {
                 let l: Vec<Use> = w().uses.iter().filter(|u| matches!(u.act, Act::Pick(_))).cloned().collect();

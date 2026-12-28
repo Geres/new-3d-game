@@ -267,7 +267,11 @@ pub struct Battle {
     cine: Option<Cine>,
     moved: bool,
     /// Кого треба вберегти, скільки хвиль підмоги вже прийшло, погода й наслідок.
+<<<<<<< HEAD
     dear: Option<usize>,
+=======
+    charge: Option<usize>,
+>>>>>>> 4c41c0c22c59c5f64f699903e7219df425e678fe
     came: usize,
     pub sky: i32,
     won: bool,
@@ -500,7 +504,11 @@ pub fn start_as(id: Id, def: &'static BattleDef, mana: Option<i32>, fast: f32, a
         fx,
         cine: None,
         moved: false,
+<<<<<<< HEAD
         dear: None,
+=======
+        charge: None,
+>>>>>>> 4c41c0c22c59c5f64f699903e7219df425e678fe
         came: 0,
         sky: goal::weather(world::w().land),
         won: false,
@@ -515,9 +523,15 @@ pub fn start_as(id: Id, def: &'static BattleDef, mana: Option<i32>, fast: f32, a
     mine.extend(if def.drill { g::squads(&def.army) } else { g().army.clone() });
     x.place(&mine, 0);
     x.place(&g::squads(&def.enemies), 1);
+<<<<<<< HEAD
     x.ward();
     SKY.set(x.sky);
     x.unite();
+=======
+    x.unite();
+    x.ward();
+    SKY.set(x.sky);
+>>>>>>> 4c41c0c22c59c5f64f699903e7219df425e678fe
     if !def.drill {
         def.enemies.iter().for_each(|q| crate::deeds::meet(q.0));
         x.pal();
@@ -2281,7 +2295,11 @@ impl Battle {
             v *= 1.25;
         }
         // ті, кого бережуть, ваблять ворога найдужче
+<<<<<<< HEAD
         if self.dear == Some(d) {
+=======
+        if self.charge == Some(d) {
+>>>>>>> 4c41c0c22c59c5f64f699903e7219df425e678fe
             v = v * 1.5 + 1.0;
         }
         let me = &self.stacks[a];
@@ -2420,7 +2438,11 @@ async fn run() {
                 continue;
             }
             // кого бережуть, той не ходить
+<<<<<<< HEAD
             if b().dear == Some(c) {
+=======
+            if b().charge == Some(c) {
+>>>>>>> 4c41c0c22c59c5f64f699903e7219df425e678fe
                 bm().stacks[c].guard = true;
                 continue;
             }
@@ -2473,7 +2495,11 @@ async fn run() {
             bm().check_end();
         }
         let mut x = bm();
+<<<<<<< HEAD
         if !x.over && x.stood() {
+=======
+        if !x.over && x.endured() {
+>>>>>>> 4c41c0c22c59c5f64f699903e7219df425e678fe
             x.over = true;
             x.won = true;
             toast("Вистояли!");

@@ -20,6 +20,10 @@ fn open_portals() {
 }
 
 pub async fn interact(u: Use) {
+    if let Some(k) = crate::tale::stand_in(&u.act) {
+        crate::tale::meet(k).await;
+        return;
+    }
     match u.act {
         Act::Elder => elder().await,
         Act::Recruiter => {

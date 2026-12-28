@@ -69,6 +69,7 @@ def fit1(E,T,swap,seed,keep,extra):
         for z in range(14):
             if room()*HARDEST>=T and z>=extra: break
             free=sorted(E[keep:],key=lambda e:FULL(e[0]))
+            if not free: break
             if extra: r.shuffle(free)
             for e in free:
                 k=next((k for k in KIN if e[0] in k),[]); have=[x[0] for x in E]
@@ -275,6 +276,7 @@ def load(path):
                 q['anim']='Idle_Talking'
                 if len(a)>5 and a[5]: q['on']=[int(x) for x in a[5].split('-')]
                 q['idle']=[x.strip() for x in a[6].split('//')] if len(a)>6 and a[6] else []
+                if q['look'].startswith('='): q['same']=q['look'][1:]
                 names[a[0]]=a[1]; ALL.setdefault(a[0],a[1]); L['npcs'].append(q)
             elif w=='STEP':
                 o=opts(a[4]) if len(a)>4 else {}
@@ -337,7 +339,7 @@ def load(path):
                 E=[[q.split()[0],int(q.split()[1])] for q in a[5].split(',')]
                 chief=E[0][0] if a[0].endswith('_boss') or a[0]=='last' else None
                 if chief: E=E[1:]
-                E,h,tot=fit(E,T*(.72 if chief else 1),True,a[0]); o=opts(a[7]) if len(a)>7 else {}
+                E,h,tot=fit(E,T*(.72 if chief else 1),True,a[0],int(opts(a[7]).get('keep',0)) if len(a)>7 else 0); o=opts(a[7]) if len(a)>7 else {}
                 q=float(a[4]); n=need(lv)
                 B=dict(name=a[1],enemies=E,gold=int(T*.20/10+.5)*10,xp=int(n*(.12+.30*q)*.5/5+.5)*5,intro=a[6],map=field(a[0],a[2]))
                 if chief:
@@ -352,6 +354,12 @@ def load(path):
                     if p: out['sites'].setdefault(land,[]).append(dict(id=a[0],x=p[0],z=p[1],yaw=float(o.get('yaw',0))))
                 B['might_']=T; battles[a[0]]=B
                 if chief: B['phase2']['name']=a[8] if len(a)>8 else a[1]
+            elif w=='GOAL':
+                # GOAL kind | раундів | кого берегти | слова | раунд загін n, ...
+                B=list(battles.values())[-1]; q={'kind':a[0],'n':int(a[1] or 0),'text':a[3]}
+                if a[2]: q['who']=[a[2].split()[0],int(a[2].split()[1])]
+                if len(a)>4 and a[4]: q['waves']=[[int(x.split()[0]),x.split()[1],int(x.split()[2])] for x in a[4].split(',')]
+                B['goal']=q
             elif w=='PHASE': # PHASE at | репліка | кого кличе | лють, загоєння
                 o=opts(a[3]) if len(a)>3 else {}
                 B=list(battles.values())[-1]
@@ -482,7 +490,7 @@ for k,b in battles.items():
     s=tuple(sorted(map(tuple,b['enemies'])))
     if s in seen: warn.append(f'однакове військо: {k} і {seen[s]}')
     seen[s]=k
-    for u,_ in b['enemies']+b.get('phase2',{}).get('summon',[]):
+    for u,_ in b['enemies']+b.get('phase2',{}).get('summon',[])+[x[1:] for x in b.get('goal',{}).get('waves',[])]+([b['goal']['who']] if b.get('goal',{}).get('who') else []):
         if u not in U and u not in TIER: warn.append(f'{k}: немає загону {u}')
 for l in out['finale'].values():
     if l['opens'] is None: l.pop('opens')

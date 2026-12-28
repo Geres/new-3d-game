@@ -52,6 +52,9 @@ pub struct Npc {
     /// Що каже, коли крок не про нього: від початку землі до її кінця.
     #[serde(default)]
     pub idle: Vec<String>,
+    /// Ця людина вже стоїть на землі (староста, ліхтарник...): нової постаті не треба.
+    #[serde(default)]
+    pub same: String,
 }
 fn idle() -> String {
     "Idle_Talking".into()
@@ -208,10 +211,12 @@ pub fn route(land: &str, to: &'static str) -> &'static str {
     if i(to) > i(land) { next(land) } else { prev(land) }.unwrap_or(to)
 }
 /// Земля змінила вигляд: правда відкрита, а кінець ще не настав.
+#[allow(dead_code)]
 pub fn changed(land: &str) -> bool {
     g().dawn == 1 && TURNED.contains(&land)
 }
 /// Кінець позаду: землі живі, море має обрій, пси не гарчать.
+#[allow(dead_code)]
 pub fn healed() -> bool {
     g().dawn >= 2
 }
@@ -307,7 +312,7 @@ pub fn goals(w: &World) -> Vec<Goal> {
 /// Постаті й речі історії, що зараз стоять на землі.
 #[derive(Default)]
 pub struct Cast {
-    folk: Vec<(usize, Gd<Node3D>, Vector3)>,
+    folk: Vec<(usize, Option<Gd<Node3D>>, Vector3)>,
     pub bits: Vec<(usize, Gd<Node3D>, Vector3)>,
     glows: Vec<Gd<MeshInstance3D>>,
     key: Option<(Id, usize)>,
@@ -321,9 +326,11 @@ impl Cast {
         let (_, t) = chapter(&g().land)?;
         self.folk.iter().find(|q| t.npcs[q.0].id == *id).map(|q| q.2)
     }
-    fn node(&self, id: &str) -> Option<Gd<Node3D>> {
+    /// Де зараз ноги того, хто говорить: за ключем або ім'ям.
+    fn feet(&self, id: &str) -> Option<Vector3> {
         let (_, t) = chapter(&g().land)?;
-        self.folk.iter().find(|q| t.npcs.get(q.0).is_some_and(|n| n.id == *id || n.name == id)).map(|q| q.1.clone())
+        let q = self.folk.iter().find(|q| t.npcs.get(q.0).is_some_and(|n| n.id == *id || n.name == id))?;
+        Some(q.1.as_ref().filter(|n| n.is_instance_valid()).map_or(q.2, |n| n.get_position()))
     }
 }
 pub fn dress(look: &str) -> (Option<Look>, Option<(Id, usize)>) {
@@ -367,10 +374,26 @@ impl World {
                 self.uses.retain(|u| !matches!(u.act, Act::Side(k) if k == i));
             }
         }
+        // так само й ті, хто має ще й побічне завдання: історія підходить до них, а не ставить двійника
+        let twin = |n: &Npc| db().side.iter().position(|d| d.who == n.name && d.land == g().land && d.folk() && d.mate.is_none());
         let on_now = |n: &Npc| n.on.is_none_or(|q| (q[0]..=q[1]).contains(&(step as i32)));
         self.strike(|k| !same || !on_now(&t.npcs[k]));
         for (k, n) in t.npcs.iter().enumerate() {
             if !on_now(n) || self.tale.folk.iter().any(|q| q.0 == k) || (n.x == 0.0 && n.z == 0.0) {
+                continue;
+            }
+            if !n.same.is_empty() {
+                if let Some(pos) = self.uses.iter().find(|u| stands(&u.act) == n.same).map(|u| u.pos) {
+                    self.tale.folk.push((k, None, pos));
+                }
+                continue;
+            }
+            if let Some(i) = twin(n) {
+                let d = &db().side[i];
+                let at = on(d.x, d.z);
+                self.tale.folk.push((k, None, at));
+                self.uses.retain(|u| !matches!(u.act, Act::Side(q) if q == i));
+                self.uses.push(Use { act: Act::Tale(k), pos: at, r: 3.2, label: format!("Поговорити: {}", n.name) });
                 continue;
             }
             let (x, z) = match self.tale.spots.get(&(key, k)) {
@@ -382,7 +405,7 @@ impl World {
                 }
             };
             let node = self.person(&n.look, x, z, n.yaw, &n.anim);
-            self.tale.folk.push((k, node, on(x, z)));
+            self.tale.folk.push((k, Some(node), on(x, z)));
             self.uses.push(Use { act: Act::Tale(k), pos: on(x, z), r: 3.2, label: format!("Поговорити: {}", n.name) });
         }
         // речі поточного кроку
@@ -422,9 +445,11 @@ impl World {
         let old = std::mem::take(&mut self.tale.folk);
         for q in old {
             if gone(q.0) {
-                self.evict(&q.1);
                 let k = q.0;
-                kill(Some(q.1));
+                if let Some(n) = q.1 {
+                    self.evict(&n);
+                    kill(Some(n));
+                }
                 self.uses.retain(|u| !matches!(u.act, Act::Tale(i) if i == k));
             } else {
                 self.tale.folk.push(q);
@@ -588,22 +613,22 @@ pub async fn play(key: &str, lines: &'static [(String, String)]) {
         }
         // супутник, якого немає поруч, мовчить
         let mate = db().c.mates.get(who.as_str());
-        if mate.is_some() && !has_mate(who) && w().tale.node(who).is_none() {
+        if mate.is_some() && !has_mate(who) && w().tale.feet(who).is_none() {
             continue;
         }
-        let (name, node) = match who.as_str() {
+        let (name, feet) = match who.as_str() {
             "hero" => (g::hero_name(), None),
             _ => {
                 let npc = chapter(&g().land).and_then(|c| c.1.npcs.iter().find(|n| n.id == *who.as_str()));
                 let name = mate.map(|m| m.name.clone()).or(npc.map(|n| n.name.clone())).unwrap_or(who.clone());
                 {
-                    let n = w().tale.node(&name);
-                    let n = n.or_else(|| w().tale.node(who)).or_else(|| keep::beside(who));
+                    let n = w().tale.feet(&name);
+                    let n = n.or_else(|| w().tale.feet(who)).or_else(|| keep::beside(who).map(|n| n.get_position()));
                     (name, n)
                 }
             }
         };
-        let at = node.filter(|n| n.is_instance_valid()).map(|n| n.get_position() + v3(0.0, 1.55, 0.0)).filter(|q| q.distance_to(me()) < 30.0);
+        let at = feet.map(|n| n + v3(0.0, 1.55, 0.0)).filter(|q| q.distance_to(me()) < 30.0);
         if let Some(c) = &mut cine
             && !std::mem::take(&mut held)
         {
@@ -622,6 +647,25 @@ pub async fn play(key: &str, lines: &'static [(String, String)]) {
         snd::music(&w().def.music);
     }
 }
+/// Кого зі старих мешканців землі історія впізнає.
+fn stands(a: &Act) -> &'static str {
+    match a {
+        Act::Elder => "elder",
+        Act::Pylyp => "pylyp",
+        Act::Horytsvita => "hory",
+        Act::Odarka => "odarka",
+        Act::Solomia => "solomia",
+        _ => "-",
+    }
+}
+/// Чи говорить зараз історія з цим старим мешканцем: номер його в главі.
+pub fn stand_in(a: &Act) -> Option<usize> {
+    let k = stands(a);
+    let (_, i, s) = now()?;
+    let (_, t) = chapter(&g().land)?;
+    let _ = i;
+    t.npcs.iter().position(|n| n.same == k && s.kind == Kind::Talk && s.at.name() == n.id.s())
+}
 /// Говорить із мешканцем історії.
 pub async fn meet(k: usize) {
     let Some((key, t)) = chapter(&g().land) else { return };
@@ -632,6 +676,12 @@ pub async fn meet(k: usize) {
     {
         play(&format!("{key}.{}", s.id), &s.lines).await;
         step_done().await;
+        return;
+    }
+    // та сама людина може мати й власну справу
+    let own = db().side.iter().position(|d| d.who == n.name && d.land == g().land && d.folk() && d.mate.is_none() && g::side_state(&d.id) < 2 && g::side_open(d));
+    if let Some(i) = own {
+        crate::story::side(i).await;
         return;
     }
     if n.idle.is_empty() {

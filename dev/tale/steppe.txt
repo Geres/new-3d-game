@@ -184,7 +184,8 @@ BATTLE steppe_5 | Той, хто не ліг | steppe | 0.7 | 1.1 | black_knight
 BATTLE steppe_6 | Випробування орди | steppe | 0.88 | 1.14 | or_elephant 4, or_ogre 4, or_shamans 9, or_drums 10, or_fangs 9 | «Не вб'ємо, то поважатимемо! Уб'ємо, то теж поважатимемо!»
 BATTLE steppe_7 | Лопати й шаблі | steppe | 0.3 | 0.95 | sellswords 10, gb_thieves 10, gb_barrels 10, knights 9, gb_troll 3 | З кургану долітає лайка. Дуже давня й дуже влучна.
 BATTLE steppe_8 | Ловці з Барахолки | dump | 0.5 | 1.02 | gb_rockets 9, gb_rats 10, gb_slings 10, gb_troll 4, gb_barrels 10 | Орел дивиться на них так, що двоє вже перепросили.
-BATTLE steppe_9 | Триста незадоволених | steppe | 0.7 | 1.08 | or_shamans 9, un_ghosts 10, un_headless 4, or_fangs 9, whisperers 10 | «За нашої пам'яті так зброю не тримали!»
+BATTLE steppe_9 | Триста незадоволених | steppe | 0.7 | 1.08 | or_shamans 9, un_ghosts 10, un_headless 4, or_fangs 9, whisperers 10 | «За нашої пам'яті так зброю не тримали!» | keep=5
+GOAL ritual | 5 | | Мета: упокоїти найголоснішого предка за п'ять раундів, доки він не покликав решту триста. | 6 un_ghosts 10
 BATTLE steppe_10 | Мала орда | steppe | 0.85 | 1.12 | gb_rats 10, gb_hut 3, gb_rockets 9, gb_thieves 10, gb_troll 4 | Прапор завбільшки з носовичок. Крик завбільшки з бурю.
 BATTLE steppe_11 | Біля каменя | ash | 0.95 | 1.2 | great_fire 5, ash_knights 10, ash_lords 2, fire_elementals 9, ash_archers 10 | Вони обмацують повітря, наче скло. | at=pocket5 yaw=40
 BATTLE steppe_boss | Хан Карагай | steppe | 1 | 1.4 | or_khan 1, or_elephant 4, or_ogre 5, or_shamans 9, or_fangs 9 | Він кланяється. Потім плює на долоні.

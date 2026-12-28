@@ -373,6 +373,9 @@ impl World {
     pub fn evict(&mut self, n: &Gd<Node3D>) {
         let at = n.get_position();
         self.hosts.retain(|h| {
+            if !h.node.is_instance_valid() {
+                return false;
+            }
             if h.node != *n {
                 return true;
             }
