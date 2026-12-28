@@ -60,8 +60,9 @@ void fragment(){
 	float w_r = smoothstep(0.2, 0.36, slope + edge * 0.09);
 	col = mix(col, rock, w_r);
 	// жили: тонкі звивисті лінії, що дихають
-	float vn = texture(noise, p * 0.035 + wp.y * vec2(0.021, 0.013)).r;
-	float vm = texture(noise, p * 0.11 + 0.4).r;
+	vec2 vp = mix(p, vec2(p.x + p.y * 0.8, wp.y * 1.3), smoothstep(0.25, 0.5, slope));
+	float vn = texture(noise, vp * 0.035).r;
+	float vm = texture(noise, vp * 0.11 + 0.4).r;
 	float line = smoothstep(0.022, 0.0, abs(vn - 0.5) + (vm - 0.5) * 0.03) * smoothstep(0.42, 0.62, a * 0.6 + vm * 0.5) * (1.0 - w_p * 0.9);
 	float heat = smoothstep(0.075, 0.0, abs(vn - 0.5)) * smoothstep(0.42, 0.62, a * 0.6 + vm * 0.5) * (1.0 - w_p * 0.9);
 	float ro = mix(0.95, 0.35, gloss * (0.4 + 0.6 * smoothstep(0.35, 0.7, c)));

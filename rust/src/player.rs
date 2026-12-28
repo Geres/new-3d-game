@@ -31,6 +31,8 @@ pub struct Player {
     speed: f32,
     cam_pos: Vector3,
     dist: f32,
+    /// Останнє тверде місце під ногами.
+    safe: Vector3,
     shape: Gd<CapsuleShape3D>,
 }
 thread_local!(static P: &'static RefCell<Option<Player>> = Box::leak(Box::new(RefCell::new(None))));
@@ -113,7 +115,7 @@ impl Player {
         horse.set_visible(riding);
         horse.set_position(v3(s.horse[0], y(s.horse[0], s.horse[1]), s.horse[1]));
         horse.set_rotation(v3(0.0, 0.6, 0.0));
-        let mut p = Player { body, cam, mounted: false, active: false, riding, yaw: s.yaw, pitch: -0.22, horse, hero, vis, host, t, lamps, anim: "", hanim: "", face: s.yaw + PI, step: 0.0, speed: 0.0, cam_pos: Vector3::ZERO, dist: 4.0, shape };
+        let mut p = Player { body, cam, mounted: false, active: false, riding, yaw: s.yaw, pitch: -0.22, horse, hero, vis, host, t, lamps, anim: "", hanim: "", face: s.yaw + PI, step: 0.0, speed: 0.0, cam_pos: Vector3::ZERO, dist: 4.0, safe: pos, shape };
         p.play("Idle", 1.0);
         p.hplay("Graze", 1.0);
         p.snap();
@@ -150,6 +152,7 @@ impl Player {
     pub fn place(&mut self, p: Vector3) {
         self.body.set_position(p);
         self.body.set_velocity(Vector3::ZERO);
+        self.safe = p;
         self.snap();
     }
     pub fn snap(&mut self) {
@@ -237,6 +240,12 @@ impl Player {
         let v = self.body.get_velocity();
         let mut hv = v3(v.x, 0.0, v.z).move_toward(dir * top, dt * if self.mounted { 14.0 } else { 26.0 });
         let nx = pos + hv.normalized_or_zero() * 0.9;
+        if self.t.land.wild() && hv.length() > 0.1 && self.t.blocked(pos, nx) {
+            // біля урвища не стаємо як укопані, а йдемо вздовж краю
+            let along = [v3(hv.x, 0.0, 0.0), v3(0.0, 0.0, hv.z)].into_iter().filter(|v| v.length() > 0.4 && !self.t.blocked(pos, pos + v.normalized() * 0.9)).max_by(|a, b| a.length().total_cmp(&b.length()));
+            hv = along.unwrap_or(Vector3::ZERO);
+        }
+        let nx = pos + hv.normalized_or_zero() * 0.9;
         if (hv.length() > 0.1 && self.t.blocked(pos, nx)) || nx.x.abs().max(nx.z.abs()) > crate::terrain::edge() {
             hv = Vector3::ZERO;
         }
@@ -247,6 +256,17 @@ impl Player {
         let gy = y(pos.x, pos.z);
         if pos.y < gy - 1.0 {
             self.body.set_position(v3(pos.x, gy + 0.2, pos.z));
+        }
+        if self.t.land.wild() {
+            // хто все ж зісковзнув у воду, лаву чи хмари, повертається на останнє тверде місце
+            if pos.y < crate::terrain::WATER - 0.9 {
+                let p = self.safe;
+                self.place(p + v3(0.0, 0.2, 0.0));
+                return;
+            }
+            if self.body.is_on_floor() && pos.y > crate::terrain::WATER + 0.2 && self.body.get_floor_normal().y > 0.85 && (gy > crate::terrain::WATER || pos.y > gy + 0.5) {
+                self.safe = pos;
+            }
         }
         self.speed = flat(self.body.get_velocity()).length();
         if dir.length() > 0.1 {

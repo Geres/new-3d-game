@@ -503,7 +503,7 @@ impl Terrain {
             Land::Wild(_) => {
                 // прірва, лава чи глибінь: ступити можна лише на поміст
                 let g = self.height(to.x, to.z);
-                (g < WATER - 0.55 || g < from.y - 3.5) && self.deck(v3(to.x, from.y, to.z)).is_none_or(|d| d < from.y - 1.2)
+                (g < WATER - 0.2 || g < from.y - 1.05) && self.deck(v3(to.x, from.y, to.z)).is_none_or(|d| d < from.y - 1.2)
             }
             _ => false,
         }
