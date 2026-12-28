@@ -4,12 +4,14 @@ uniform sampler2D wave : repeat_enable, filter_linear_mipmap_anisotropic;
 // глибина дна по всій землі: 0 — на 2.6 нижче води, 1 — на 0.8 вище
 uniform sampler2D bed_tex : repeat_disable, filter_linear;
 uniform float bog = 0.0;
+// половина сторони землі
+uniform float half_ = 512.0;
 // героїня: де стоїть і наскільки глибоко ввійшла
 uniform vec4 hero = vec4(9999.0, 0.0, 9999.0, 0.0);
 varying vec3 wp;
 void vertex(){ wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 
-float water_depth(vec2 p){ return 2.6 - texture(bed_tex, (p + 512.5) / 1025.0).r * 3.4; }
+float water_depth(vec2 p){ return 2.6 - texture(bed_tex, (p + half_ + 0.5) / (half_ * 2.0 + 1.0)).r * 3.4; }
 
 // нахил поверхні; `calm` 0..1 гасить брижі вдалині, де вони лише миготіли б
 vec2 ripples(vec2 p, float calm, out float crest){

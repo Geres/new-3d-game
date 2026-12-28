@@ -2330,19 +2330,20 @@ async fn choose_hero(again: bool) -> bool {
 }
 
 // ---------- карта ----------
-/// Скільки метрів видно на карті: уся земля або околиці.
-const VIEW: [f32; 2] = [1024.0, 330.0];
+/// Скільки метрів видно на карті околиць.
+const NEARBY: f32 = 330.0;
 fn paint_map(o: &mut Gd<Control>, sel: Option<usize>, near: bool, tex: &Gd<Texture2D>) {
     let w = world::w();
     let pl = player::p();
-    let span = VIEW[near as usize];
-    let lim = 512.0 - span * 0.5;
+    let half = crate::terrain::half();
+    let span = if near { NEARBY } else { half * 2.0 };
+    let lim = half - span * 0.5;
     let mid = if near { v2(pl.pos().x.clamp(-lim, lim), pl.pos().z.clamp(-lim, lim)) } else { Vector2::ZERO };
     let k = 640.0 / span;
     let pt = |x: f32, z: f32| (v2(x, z) - mid) * k + v2(320.0, 320.0);
     let inside = |p: Vector2| p.x > 6.0 && p.y > 6.0 && p.x < 634.0 && p.y < 634.0;
-    let from = v2(mid.x - span * 0.5 + 512.0, mid.y - span * 0.5 + 512.0);
-    o.draw_texture_rect_region(tex, Rect2::new(Vector2::ZERO, v2(640.0, 640.0)), Rect2::new(from, v2(span, span)));
+    let from = v2(mid.x - span * 0.5 + half, mid.y - span * 0.5 + half) * (512.0 / half);
+    o.draw_texture_rect_region(tex, Rect2::new(Vector2::ZERO, v2(640.0, 640.0)), Rect2::new(from, v2(span, span) * (512.0 / half)));
     let (fh, fb) = (head(), bold());
     let tag = |o: &mut Gd<Control>, p: Vector2, t: &str, c: Color, s: i32| {
         if !inside(p) {

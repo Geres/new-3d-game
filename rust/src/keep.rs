@@ -199,7 +199,7 @@ pub fn follow(dt: f32) {
             q.face = angle_to(q.face, yaw, (dt * 3.0).min(1.0));
         }
         // на мосту земля нижче за настил
-        let ground = y(pos.x, pos.z);
+        let ground = crate::terrain::footing(pos);
         pos.y = if at.y - y(at.x, at.z) > 0.8 && (at - pos).length() < 5.0 { at.y } else { ground };
         q.node.set_position(pos);
         q.node.set_rotation(v3(0.0, q.face, 0.0));

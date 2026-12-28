@@ -411,7 +411,8 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
         l.set_param(light_3d::Param::ENERGY, 0.7);
         root.add_child(&l);
     }
-    let land = ground().land;
+    let own = ground().land;
+    let land = own.base();
     let fx = fx::Fx::new(&root, if id == "c_stairs" { 0.24 } else { 0.07 }, matches!(land, Land::Snow | Land::Sand));
     let mut x = Battle {
         hud: Hud::new(),
@@ -525,7 +526,7 @@ impl Battle {
             let p = self.local(lx, lz);
             let mark = self.mark_at(i);
             let mut inb = (self.off..self.off + self.len).contains(&(i / COLS));
-            inb &= !(matches!(self.land, Land::Home | Land::Bog) && p.y < WATER + 0.3) && t.normal(p.x, p.z).y >= 0.8;
+            inb &= !((matches!(self.land, Land::Home | Land::Bog) || t.land.wild()) && p.y < WATER + 0.3) && t.normal(p.x, p.z).y >= 0.8;
             inb &= near.iter().all(|q| dist2(q[0], q[1], p.x, p.z) >= q[2] + 0.75);
             let kind = BLOCKS.iter().find(|q| q.0 == mark);
             // будинок чи стовбур посеред поля теж прикриває
@@ -698,7 +699,7 @@ impl Battle {
         let (land, mid) = (self.land, self.pos.y);
         let free = |p: Vector3, r: f32| {
             (p.y - mid).abs() < 2.2
-                && !(matches!(land, Land::Home | Land::Bog) && p.y < WATER + 0.25)
+                && !((matches!(land, Land::Home | Land::Bog) || ground().land.wild()) && p.y < WATER + 0.25)
                 && ground().normal(p.x, p.z).y > 0.82
                 && field.iter().all(|c| dist2(c.x, c.z, p.x, p.z) > R + r + 0.12)
                 && near.iter().all(|q| dist2(q[0], q[1], p.x, p.z) > q[2] + r)
@@ -713,7 +714,7 @@ impl Battle {
             Land::Crypt => (&[("village/Prop_Brick1", 1.0, 0.4), ("village/Prop_Brick4", 1.0, 0.4), ("nature/Rock_Medium_3", 0.2, 0.4)], &[("nature/Rock_Medium_2", 0.6, 1.0), ("village/Prop_Brick2", 1.6, 0.6)]),
             Land::Snow => (&[("nature/Rock_Medium_1", 0.3, 0.5), ("nature/Rock_Medium_2", 0.22, 0.4)], &[("nature/Rock_Medium_3", 1.0, 1.4), ("nature/DeadTree_1", 0.4, 0.8), ("nature/Rock_Medium_1", 0.7, 1.1), ("nature/DeadTree_3", 0.36, 0.8)]),
             Land::Bog => (&[("nature/Mushroom_Laetiporus", 1.0, 0.3), ("nature/Rock_Medium_3", 0.24, 0.4), ("nature/Mushroom_Common", 1.4, 0.3)], &[("nature/DeadTree_5", 0.42, 0.8), ("nature/Rock_Medium_2", 0.8, 1.2), ("nature/DeadTree_2", 0.36, 0.8)]),
-            Land::Sand => (&[("nature/Rock_Medium_1", 0.3, 0.5), ("nature/Rock_Medium_3", 0.22, 0.4)], &[("nature/Rock_Medium_2", 1.0, 1.5), ("nature/Rock_Medium_1", 0.7, 1.1), ("nature/DeadTree_4", 0.34, 0.8)]),
+            Land::Sand | Land::Wild(_) => (&[("nature/Rock_Medium_1", 0.3, 0.5), ("nature/Rock_Medium_3", 0.22, 0.4)], &[("nature/Rock_Medium_2", 1.0, 1.5), ("nature/Rock_Medium_1", 0.7, 1.1), ("nature/DeadTree_4", 0.34, 0.8)]),
         };
         let tone = match land {
             _ if ash => rgb(0.5, 0.46, 0.46),

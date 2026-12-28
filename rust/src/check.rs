@@ -107,6 +107,9 @@ pub async fn run() {
     if has("walk") {
         walk().await;
     }
+    if has("walk") || has("roads") {
+        roads().await;
+    }
     if has("ui") {
         uis().await;
     }
@@ -300,7 +303,9 @@ pub async fn run() {
             let mut s = gm();
             (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
         }
-        for (land, x, z, yaw, n, t) in l {
+        // V=salt,pale знімає лише ці землі: так їх ділять між серверами
+        let only = std::env::var("V").unwrap_or_default();
+        for (land, x, z, yaw, n, t) in l.into_iter().filter(|q| only.is_empty() || only.split(',').any(|v| v == q.0)) {
             if g().land != *land {
                 go_land(Id::new(&land).s()).await;
             }
@@ -2104,6 +2109,114 @@ async fn walk() {
     snap("w3").await;
     game::lock(true);
     pm().active = false;
+}
+/// Нові землі: від входу досяжне все, що має бути досяжне, і героїня справді проходить головну дорогу пішки.
+/// L=salt,deep лише ці землі; RUN=0 без прогулянки.
+async fn roads() {
+    let only = std::env::var("L").unwrap_or_default();
+    let mut bad = 0;
+    for l in crate::wild::NEW.into_iter().filter(|l| only.is_empty() || only.split(',').any(|q| q == *l)) {
+        let t0 = std::time::Instant::now();
+        go_land(l).await;
+        let built = t0.elapsed().as_secs_f32();
+        let def = w().def;
+        let q = def.wild.as_ref().unwrap();
+        let walk = crate::wild::Walk::new(&w(), q.gate_in);
+        let mut miss = 0;
+        // чи не вилізти за стіни
+        let h = w().t.h;
+        let out: Vec<(i32, i32)> = (-h..=h).flat_map(|j| (-h..=h).map(move |i| (i, j))).filter(|(i, j)| walk.seen[0][((j + h) * (h * 2 + 1) + i + h) as usize] && w().t.open(*i as f32, *j as f32) > 6.0).collect();
+        if out.len() > 60 {
+            godot_print!("ROAD {l}: за стіни вилазить {} м², напр. {:?}", out.len(), out.iter().step_by(out.len() / 9).collect::<Vec<_>>());
+        }
+        for (n, x, z, r) in crate::wild::wanted(def) {
+            if !walk.hits(x, z, r) {
+                miss += 1;
+                godot_print!("ROAD {l}: не дійти: {n} {x:.0},{z:.0} висота {:.1}, край {:.1}", w().t.height(x, z), w().t.open(x, z));
+            }
+        }
+        // місце бою має бути рівне й вільне: інакше поле вийде дірявим
+        for s in &def.sites {
+            let c = on(s.x, s.z);
+            let rough = (0..12).map(|k| k as f32 * TAU / 12.0).filter(|a| (on(s.x + a.cos() * 9.0, s.z + a.sin() * 9.0).y - c.y).abs() > 1.6).count();
+            let near = w().blockers.iter().filter(|q| dist2(q[0], q[1], s.x, s.z) < q[2] + 8.0).count();
+            if rough > 2 || near > 6 {
+                godot_print!("ROAD {l}: тісно в бою {} {:.0},{:.0}: нерівно {rough}, перешкод {near}", s.id, s.x, s.z);
+            }
+        }
+        godot_print!("ROAD {l}: місць {}, недосяжних {miss}, відкрито {} тис. м², вузлів {}, збудовано за {built:.1} с", crate::wild::wanted(def).len(), walk.area() / 1000, w().root.get_child_count());
+        bad += miss;
+        if std::env::var("RUN").is_ok_and(|r| r == "0") {
+            continue;
+        }
+        let way = walk.way(q.gate_out[0], q.gate_out[1], 3.0);
+        if way.is_empty() {
+            continue;
+        }
+        bad += stroll(l, &way).await;
+    }
+    assert!(bad == 0, "нові землі: {bad} негараздів");
+}
+/// Веде героїню тілом і фізикою вздовж шляху. Повертає, скільки разів вона застрягла чи випала.
+async fn stroll(l: &str, way: &[[f32; 2]]) -> i32 {
+    const K: i32 = 8;
+    let mut e = Engine::singleton();
+    let was = e.get_physics_ticks_per_second();
+    e.set_time_scale(K as f64);
+    e.set_physics_ticks_per_second(was * K);
+    e.set_max_physics_steps_per_frame(8 * K);
+    let hold = |on: bool| {
+        for a in ["fwd", "sprint"] {
+            if on { Input::singleton().action_press(a) } else { Input::singleton().action_release(a) }
+        }
+    };
+    let start = on(way[0][0], way[0][1]);
+    wm().follow(start, true);
+    pm().place(start + v3(0.0, 0.3, 0.0));
+    pm().active = true;
+    hold(true);
+    let (mut i, mut idle, mut bad, mut n) = (0usize, 0, 0, 0);
+    while i + 2 < way.len() {
+        let pos = p().pos();
+        let was = i;
+        // найдальша точка шляху, до якої вже дійшли
+        for k in i..(i + 14).min(way.len()) {
+            if dist2(way[k][0], way[k][1], pos.x, pos.z) < 1.9 {
+                i = k;
+            }
+        }
+        let t = way[(i + 3).min(way.len() - 1)];
+        pm().yaw = (-(t[0] - pos.x)).atan2(-(t[1] - pos.z));
+        idle = if i > was { 0 } else { idle + 1 };
+        n += 1;
+        if n % 6 == 0 {
+            wm().follow(pos, false);
+        }
+        let floor = crate::terrain::footing(pos + v3(0.0, 0.6, 0.0));
+        let fell = pos.y < floor - 1.5 || pos.y < crate::terrain::WATER - 1.2;
+        if fell || idle > 90 {
+            bad += 1;
+            godot_print!("ROAD {l}: {} біля {:.1},{:.1} висота {:.1}, земля {:.1}; ціль {:.1},{:.1}", if fell { "випала" } else { "застрягла" }, pos.x, pos.z, pos.y, floor, t[0], t[1]);
+            i = (i + 12).min(way.len() - 1);
+            idle = 0;
+            let q = way[i];
+            // наступна точка може бути на мосту
+            let y = w().t.decks.iter().filter(|d| d.open.get()).filter_map(|d| d.over(q[0], q[1], 0.2)).fold(on(q[0], q[1]).y, f32::max);
+            wm().follow(v3(q[0], y, q[1]), true);
+            pm().place(v3(q[0], y + 0.3, q[1]));
+            if bad > 12 {
+                break;
+            }
+        }
+        rt::next_frame().await;
+    }
+    hold(false);
+    pm().active = false;
+    e.set_time_scale(1.0);
+    e.set_physics_ticks_per_second(was);
+    e.set_max_physics_steps_per_frame(8);
+    godot_print!("ROAD {l}: пройдено {i} м із {}, негараздів {bad}", way.len());
+    bad
 }
 async fn uis() {
     window(async { let _ = screens::talk("Маркіян", "Попільники стоять на Старому хуторі, тримають міст через Вільшу й саму заставу. Якщо їх не спинити, до снігу від Вільшанки лишиться сажа.", &["Я присягала боронити ці землі.", "Спершу скажи, чим заплатите.", "Далі"]).await; }, "u0").await;

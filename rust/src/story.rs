@@ -191,6 +191,7 @@ fn lucky(n: i32) -> i32 {
 fn bounty() -> (f32, i32) {
     use crate::terrain::Land;
     match w().land {
+        l @ Land::Wild(_) => crate::wild::bounty(l),
         Land::Home => (0.7, 1),
         Land::City => (1.2, 1),
         Land::Snow => (1.8, 1),
@@ -786,6 +787,7 @@ async fn camp() {
             0 => {
                 let land = w().land;
                 let l = match land {
+                    Land::Wild(_) => w().hands(),
                     Land::Snow => &db().u.recruits_snow,
                     Land::Bog => &db().u.recruits_bog,
                     Land::Sand => &db().u.recruits_sand,

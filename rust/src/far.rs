@@ -3,7 +3,7 @@ use crate::art::{self, Part, merged, part};
 use crate::db::{Id, Look, Poi, db};
 use crate::flora::Dice;
 use crate::g::{self, g, toast};
-use crate::terrain::{CHUNKS, EDGE, Land, Terrain, on, y};
+use crate::terrain::{Land, edge, on, y};
 use crate::util::*;
 use crate::world::{Act, World, folk, noble};
 use godot::classes::*;
@@ -89,7 +89,8 @@ pub fn recruits(k: &str) -> &'static [Id] {
         "recruits_bog" => &u.recruits_bog,
         "recruits_sand" => &u.recruits_sand,
         "recruits_camp" => &u.recruits_camp,
-        _ => &u.recruits,
+        // «recruits_salt» і решта нових земель
+        k => k.strip_prefix("recruits_").and_then(|l| u.recruits_far.get(l)).unwrap_or(if k == "recruits" { &u.recruits } else { &u.recruits_camp }),
     }
 }
 pub fn poi_key(land: Land, i: usize) -> Id {
@@ -103,6 +104,8 @@ impl World {
         }
         for (i, p) in self.def.pois.iter().enumerate() {
             match p.kind.s() {
+                "hamlet" if self.land.wild() => self.wild_hamlet(i, p),
+                "well" | "view" if self.land.wild() => self.wild_poi(i, p),
                 "hamlet" => self.hamlet(i, p),
                 "shrine" => self.shrine(i, p),
                 "well" => self.well(i, p),
@@ -126,13 +129,14 @@ impl World {
         self.t.road(x, z) > road && (self.land == Land::City || self.t.river(x, z) > 10.5 || (self.land == Land::Bog && h > 0.2)) && self.t.normal(x, z).y > 0.74 && self.def.flats.iter().all(|f| (x - f[0]).abs() > f[2] || (z - f[1]).abs() > f[2] || dist2(x, z, f[0], f[1]) > f[2] + 1.0) && self.quiet(x, z) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) > 3.5) && self.def.stones.iter().all(|b| dist2(x, z, b.x, b.z) > 4.0) && self.def.finds.iter().all(|b| dist2(x, z, b.x, b.z) > 1.6)
     }
     /// Колізія, що з'являється лише поруч із героїнею.
-    fn lazy(&mut self, x: f32, z: f32, r: f32, h: f32) {
+    pub(crate) fn lazy(&mut self, x: f32, z: f32, r: f32, h: f32) {
         self.stream.solids.entry(cell(x, z)).or_default().push([x, z, r, h]);
         self.blockers.push([x, z, r]);
     }
     /// Ліси, каміння й гриби далеких теренів.
     pub fn far_wood(&mut self) {
-        if self.land == Land::Crypt {
+        // нові землі розсипають усе самі, за своїми списками
+        if self.land == Land::Crypt || self.land.wild() {
             return;
         }
         // за туманом Кряжа й Драговини дерев однаково не видно
@@ -141,13 +145,13 @@ impl World {
             Land::Bog => 200.0,
             _ => 260.0,
         };
-        let mut d = Dice(0x9E37_79B9_7F4A_7C15 ^ (self.land as u64 + 3) * 7_919);
+        let mut d = Dice(0x9E37_79B9_7F4A_7C15 ^ (self.land.num() as u64 + 3) * 7_919);
         let mut dens = FastNoiseLite::new_gd();
         dens.set_seed(61);
         dens.set_frequency(0.02);
         let mut used: HashSet<(i32, i32)> = HashSet::new();
         let mut sets: indexmap::IndexMap<(&'static str, [u32; 3]), Vec<Transform3D>> = indexmap::IndexMap::new();
-        let lim = EDGE + 6.0;
+        let lim = edge() + 6.0;
         for _ in 0..62000 {
             let (x, z) = (d.range(-lim, lim), d.range(-lim, lim));
             if x.abs().max(z.abs()) < INNER || (self.land == Land::City && x.abs() < 62.0 && (-108.0..92.0).contains(&z)) {
@@ -231,7 +235,7 @@ impl World {
                 ("Bush_Common", 9, (0.5, 0.9), [0.6, 0.7, 0.45], &["autumn"]),
                 ("Mushroom_Common", 14, (0.5, 1.1), [1.0, 1.0, 1.0], &["pine", "autumn"]),
             ],
-            Land::City => &[],
+            Land::City | Land::Wild(_) => &[],
             Land::Snow => &[
                 ("Fern_1", 40, (0.5, 0.9), [0.7, 1.0, 0.6], &["spring"]),
             ],
@@ -263,7 +267,7 @@ impl World {
             for _ in 0..s.n {
                 let (x, z) = ((c.0 as f32 + d.next()) * CELL, (c.1 as f32 + d.next()) * CELL);
                 let (turn, size) = (d.next(), d.range(s.size.0, s.size.1));
-                if x.abs().max(z.abs()) < 101.0 || x.abs().max(z.abs()) > EDGE + 4.0 || !s.zones.contains(&self.t.zone(x, z)) || self.t.road(x, z) < 2.5 {
+                if x.abs().max(z.abs()) < 101.0 || x.abs().max(z.abs()) > edge() + 4.0 || !s.zones.contains(&self.t.zone(x, z)) || self.t.road(x, z) < 2.5 {
                     continue;
                 }
                 let h = y(x, z);
@@ -295,13 +299,14 @@ impl World {
             return;
         }
         if self.stream.chunks.is_empty() {
-            for i in 0..CHUNKS * CHUNKS {
+            let side = self.t.chunks();
+            for i in 0..side * side {
                 // під землею потрібен лише клаптик довкола
-                let (mx, mz) = Terrain::middle(i % CHUNKS, i / CHUNKS);
+                let (mx, mz) = self.t.middle(i % side, i / side);
                 if self.land == Land::Crypt && mx.abs().max(mz.abs()) > 200.0 {
                     continue;
                 }
-                let m = self.t.chunk(i % CHUNKS, i / CHUNKS, if self.land == Land::Crypt { 1 } else { 4 });
+                let m = self.t.chunk(i % side, i / side, if self.land == Land::Crypt { 1 } else { 4 });
                 self.root.add_child(&m);
                 self.stream.chunks.push((m.upcast(), None));
             }
@@ -310,10 +315,11 @@ impl World {
                 return;
             }
         }
+        let side = self.t.chunks();
         let mut budget = if all { usize::MAX } else { 1 };
         for i in 0..self.stream.chunks.len() {
-            let (cx, cz) = (i % CHUNKS, i / CHUNKS);
-            let (mx, mz) = Terrain::middle(cx, cz);
+            let (cx, cz) = (i % side, i / side);
+            let (mx, mz) = self.t.middle(cx, cz);
             let d = (mx - p.x).abs().max((mz - p.z).abs());
             let q = &mut self.stream.chunks[i];
             if q.1.is_none() && d < 128.0 && budget > 0 {
@@ -506,6 +512,11 @@ impl World {
             Land::City => (rgb(0.36, 0.36, 0.42), rgb(0.7, 0.55, 1.0)),
             Land::Snow => (rgb(0.62, 0.7, 0.78), rgb(0.4, 0.75, 1.0)),
             Land::Bog => (rgb(0.34, 0.4, 0.32), rgb(0.45, 1.0, 0.6)),
+            Land::Wild(_) => {
+                let t = crate::wild::tone(self.land).unwrap();
+                let c = |k: usize| (t.rock2[k] * 1.6).min(0.8);
+                (rgb(c(0), c(1), c(2)), if t.liq == [0.0; 3] { rgb(1.0, 0.78, 0.4) } else { rgb(t.liq[0], t.liq[1], t.liq[2]).lerp(rgb(1.0, 0.8, 0.5), 0.35) })
+            }
             _ => (rgb(0.7, 0.52, 0.36), rgb(1.0, 0.5, 0.25)),
         };
         let s = mat(stone, 0.95, 0.0, 0.0);

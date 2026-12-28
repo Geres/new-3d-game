@@ -315,6 +315,7 @@ fn shut() {
     HUD.with(|h| *h.borrow_mut() = None);
     player::put(None);
     world::put(None);
+    crate::wild::drop_all();
     NEAR.with(|n| *n.borrow_mut() = None);
     SIEGE.set(None);
     LOCK.set(false);
@@ -382,6 +383,8 @@ fn usable(u: &Use) -> bool {
     match &u.act {
         Act::Chest => !s.chest,
         Act::Box { key, need, .. } => !g::found(key) && need.is_none_or(g::found),
+        Act::Gate(to) if w().land.wild() => crate::wild::place(to) < crate::wild::place(w().land.id()) || crate::wild::open(to),
+        Act::Gate(to) if crate::wild::NEW.contains(to) => crate::wild::open(to),
         Act::Gate("city") => w().land != crate::terrain::Land::Home || s.stage >= 4,
         Act::Gate("snow") => s.city >= 6,
         Act::Gate("bog") => s.snow >= 6,
@@ -738,6 +741,7 @@ pub async fn go_land(to: &'static str) {
     snd::play("magic", 0.9);
     let from = g().land;
     let (x, z, yaw) = match (to, from.s()) {
+        _ if crate::wild::NEW.contains(&to) => crate::wild::arrive(to, &from).unwrap(),
         ("city", "crypt") => (30.0, -28.0, PI),
         ("city", "snow") => (10.0, -69.0, PI),
         ("city", _) => (1.0, 73.0, 0.0),
