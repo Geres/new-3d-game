@@ -200,7 +200,7 @@ SIDE cl_seed | Земля в кишені | Покоївка Хмаринка | 
 INTRO: Нащо тобі земля, питаєте? А я ніколи не тримала. Я народилася на хмарі. Чула, вона брудна, холодна, і з неї все росте.
 ASK: Мандрівники заносять її на чоботях. По дрібці. Назбирай мені з трьох місць. Я посаджу цибулину. Не небесну. Звичайну, від якої плачуть.
 FIND: Зібрати землю | Глина, вільшанська. Моя. З моїх же чобіт. | gold | mid5-9,8
-FIND: Зібрати землю | Степовий порох. Чхнула, і він чхнув у відповідь. | gold | mid6+8,-7
+FIND: Зібрати землю | Степовий порох. {Чхнула~Чхнув}, і він чхнув у відповідь. | gold | mid6+8,-7
 FIND: Зібрати землю | Чорнозем. Хтось колись приніс його сюди навмисно. У вузлику. | gold | pocket6+4,4
 DONE: Посадила! Полила! Нігті чорні, дивися! Чорні! Яка краса! ...А коли зійде?
 OK: Завтра | Завтра... Слово яке смачне. Візьми попону, я виткала з хмари. Твій кінь пахне землею, йому пасуватиме.
@@ -215,11 +215,11 @@ BATTLE cloud_2 | Міст над водоспадами | cloud | 0.2 | 1.0 | an
 BATTLE cloud_3 | Зала суду | cloud | 0.35 | 1.05 | an_judges 9, an_lion 4, an_angels 9, an_seraph 4, an_wardens 10 | «Пункт перший!» Удар. «Пункт другий!» Удар.
 BATTLE cloud_4 | Сад Сонячної Руки | cloud | 0.55 | 1.08 | an_seraph 6, an_lion 5, an_angels 9, an_heralds 10, an_judges 9 | Кам'яна рука тримає сонце. Сонце дивиться з цікавістю.
 BATTLE cloud_5 | Семеро й тур | cloud | 0.7 | 1.1 | an_archangel 1, an_seraph 6, an_lion 6, an_judges 9, an_angels 9 | Небо стало рядами. Рівними, гарними, без кінця.
-BATTLE cloud_6 | Ваги Світу | cloud | 0.88 | 1.14 | an_dragon 1, an_archangel 1, an_lion 6, an_seraph 6, an_judges 9 | Шальки хитаються. На одній ти. На другій тихо кладуть пір'їну.
+BATTLE cloud_6 | Ваги Світу | cloud | 0.88 | 1.14 | an_dragon 1, an_archangel 1, an_lion 6, an_angels 9, an_seraph 6 | Шальки хитаються. На одній ти. На другій тихо кладуть пір'їну.
 BATTLE cloud_7 | Ревізори хмар | cloud | 0.3 | 0.95 | an_judges 9, an_angels 9, an_wardens 10, an_lion 5, an_heralds 10 | «Відро зайве. Дід зайвий. Ви зайві.»
 BATTLE cloud_8 | Глушники | cloud | 0.5 | 1.02 | an_seraph 5, an_lion 4, an_heralds 10, an_angels 9, wind_spirits 10 | Тримають хмару за краї, мов простирадло над кліткою.
 BATTLE cloud_9 | Комора прохань | cloud | 0.7 | 1.08 | an_archangel 1, an_judges 9, an_lion 5, an_wardens 10, an_seraph 5 | Скрині шепочуть. Варта вдає, що не чує.
-BATTLE cloud_10 | Клітка з подушкою | cloud | 0.95 | 1.2 | an_lion 6, an_archangel 2, an_angels 9, an_seraph 5, an_judges 9 | «Він спокійний! Йому добре! Він просто не ворушиться!»
+BATTLE cloud_10 | Клітка з подушкою | cloud | 0.95 | 1.2 | an_lion 6, an_archangel 2, an_heralds 10, an_seraph 5, an_judges 9 | «Він спокійний! Йому добре! Він просто не ворушиться!»
 BATTLE cloud_boss | Архангел Терезій | cloud | 1 | 1.4 | an_archangel 1, an_dragon 2, an_seraph 6, an_lion 6, an_judges 9 | Він розгортає крила, і стає так ясно, що видно кожну зморшку. Своїх він не має.
 PHASE 50 | Прошу занотувати: я змушений. | an_angels 9, an_wardens 10 | heal=20 def=5
 BATTLE r_cloud1 | Ранкова розминка | cloud | 0 | 0.36 | an_novices 10, an_slingers 10, an_wardens 9 | «Раз, два! Вдих! Удар!»
