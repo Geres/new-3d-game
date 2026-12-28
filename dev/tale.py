@@ -112,7 +112,7 @@ def load(path):
     for no,l in enumerate(raw,1):
         l=l.rstrip()
         if not l or l.startswith('//'): continue
-        w=l.split(' ',1)[0]; a=[x.strip() for x in l[len(w):].split('|')]
+        w=l.split(' ',1)[0]; w='FIND' if w=='FIND:' else w; a=[x.strip() for x in l[len(w):].lstrip(':').split('|')]
         try:
             if w=='NAME': L['name']=a[0]
             elif w=='OPENS': L['opens']=a[0]
@@ -274,6 +274,10 @@ def said(o,h=False):
 for t in said(out): # жіночий рід у словах героя поза дужками
     for m in re.findall(r"\b[а-щьюяєіїґ']+(?:ла|лася|ена|ана|ита)\b|\bсама\b",re.sub(r'\{[^}]*\}','',t.lower())):
         if m not in FEM: warn.append(f'рід? {m}: {t[:70]}')
+for t in every(out): # те саме, коли до героя звертаються
+    q=re.sub(r'\{[^}]*\}','',t)
+    for m in re.findall(r"\b[Тт]и\b[^.!?:;«»]{0,45}?\b([а-щьюяєіїґ']+(?:ла|лася|ена|ана|ита)|сама|одна|рада|готова|жива|мертва)\b",q)+re.findall(r"\b([Кк]апітанка|[Дд]очко|[Дд]івчино)\b",q):
+        if m not in FEM and t[:40]+m not in FEM: warn.append(f'рід до героя? {m}: {t[:110]}')
 used=set()
 for q in out['side']:
     c=q['choices'][0]
@@ -310,4 +314,4 @@ from collections import Counter
 print({k:len(out[k]['steps']) for k in ORDER if k in out},'фінал',{k:len(v['steps']) for k,v in out['finale'].items()},'останнє',len(out['last'].get('steps',[])))
 print('завдань',Counter(q['land'] for q in out['side']),'записок',{k:len(v) for k,v in out['notes'].items()},'боїв',len(battles))
 print('реплік у сценарії',sum(s.count('\n- `') for s in script),'знаків',sum(len(t) for t in every(out)))
-for q in sorted(set(warn))[:60]: print(' !',q)
+for q in sorted(set(warn)): print(' !',q)
