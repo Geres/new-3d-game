@@ -101,7 +101,7 @@ pub fn input(e: &Gd<InputEvent>) -> bool {
         let mut l = vec![];
         buttons(&top.upcast(), &mut l);
         let text = |b: &Gd<Button>| b.get_text().to_string();
-        if let Some(b) = l.last_mut().filter(|b| ["Готово", "Ще подумаю", "Закрити", "Далі", "Відступити", "Вийти", "Бувай", "Назад", "Мандрувати далі"].contains(&text(b).as_str())) {
+        if let Some(b) = l.last_mut().filter(|b| ["Готово", "Ще подумаю", "Закрити", "Далі", "Відступити", "Вийти", "Бувай", "Назад", "Мандрувати далі", "Відійти", "Лишитися тут", "Ще побуду тут"].contains(&text(b).as_str())) {
             b.emit_signal("pressed", &[]);
         } else if let Some(b) = l.first_mut().filter(|b| text(b) == "Продовжити") {
             b.emit_signal("pressed", &[]);

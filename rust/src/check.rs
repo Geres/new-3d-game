@@ -4606,19 +4606,22 @@ async fn steps_of(l: &str) {
 async fn tale_look() {
     pass_land("home");
     gm().stage = 4;
-    go_land("salt").await;
+    // перші слова землі чекали б на гравця: їх тут ніхто не прогортає
     gm().tale.insert("salt".into(), 0);
-    wm().cast();
+    go_land("salt").await;
     let u = w().uses.iter().find(|u| matches!(u.act, Act::Tale(0))).cloned().unwrap();
     pm().place(u.pos + v3(0.0, 0.3, 2.4));
     rt::frames(20).await;
     rt::spawn(story::interact(u));
     rt::sleep(1.2).await;
     snap("tale_talk").await;
+    draw(false);
     shut_top();
     rt::sleep(1.0).await;
     snap("tale_hero").await;
-    while screens::busy() {
+    draw(false);
+    let t0 = std::time::Instant::now();
+    while screens::busy() && t0.elapsed().as_secs() < 60 {
         shut_top();
         rt::frames(4).await;
     }
