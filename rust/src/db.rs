@@ -737,6 +737,48 @@ pub struct WildDef {
     #[serde(default)]
     pub lamps: Vec<[f32; 8]>,
 }
+/// Змінене обличчя землі: 1 правда відкрита, 2 після кінця. Файл пише `dev/faces.py`.
+#[derive(Deserialize, Debug, Default)]
+#[serde(default)]
+pub struct Turn {
+    /// Небо дня, вечора й ночі.
+    pub sky: Option<SkyDef>,
+    pub dusk: Option<SkyDef>,
+    pub night: Option<SkyDef>,
+    pub fog: Option<f32>,
+    /// Барва сонця й множник сили.
+    pub sun: Option<C4>,
+    pub amb: Option<f32>,
+    pub sat: Option<f32>,
+    /// Замість звичних часток у повітрі: попіл, пелюстки, краплі.
+    pub fall: Option<Fall>,
+    /// Без жодних часток.
+    pub still: bool,
+    /// Туман над землею лишається.
+    pub mist: Option<C4>,
+    /// Барви, жили й шапки нових земель.
+    pub paint: Map<Vec<f32>>,
+    /// Відтінок ґрунту всієї землі з часткою.
+    pub soil: C4,
+    /// Де розтав сніг: x, z, радіус.
+    pub melt: Vec<[f32; 3]>,
+    /// Вода відступила: вище цього рівня все як було, нижче дно підіймається; друге число каже, яка частка глибини лишилася.
+    pub drain: Option<[f32; 2]>,
+    /// Відтінок листя.
+    pub leaf: Option<C3>,
+    /// Одна порода замість іншої.
+    pub swap: Map<Id>,
+    /// Чого вже немає: початки назв.
+    pub hide: Vec<Id>,
+    pub decks: Vec<DeckDef>,
+    pub decor: Vec<Decor>,
+    pub scatter: Vec<Scatter>,
+    /// Хутори стоять згорілими, люди прозорі.
+    pub burnt: bool,
+    /// Барви землі з даних, уже з правками.
+    #[serde(skip)]
+    pub tone: Option<WildTone>,
+}
 /// Що стоїть за межею коридору в цій стороні землі.
 #[derive(Deserialize, Debug)]
 pub struct Out {
@@ -931,6 +973,45 @@ pub struct WildTone {
     /// Довгі звуки землі та їхня гучність.
     #[serde(default)]
     pub air: Vec<(String, f32)>,
+}
+impl WildTone {
+    fn turned(&self, t: &Turn) -> WildTone {
+        let mut q = self.clone();
+        for (k, v) in &t.paint {
+            let three = |c: &mut C3| c.copy_from_slice(&v[..3]);
+            let four = |c: &mut C4| c.copy_from_slice(&v[..4]);
+            match k.s() {
+                "low" => three(&mut q.low),
+                "high" => three(&mut q.high),
+                "path" => three(&mut q.path),
+                "path2" => three(&mut q.path2),
+                "rock" => three(&mut q.rock),
+                "rock2" => three(&mut q.rock2),
+                "shore" => three(&mut q.shore),
+                "liq" => three(&mut q.liq),
+                "liq2" => three(&mut q.liq2),
+                "cap" => four(&mut q.cap),
+                "vein" => four(&mut q.vein),
+                "tip" => {
+                    if let Some(g) = &mut q.grass {
+                        four(&mut g.tip);
+                    }
+                }
+                "face" => q.face = v[0],
+                k => panic!("обличчя землі: невідома барва {k}"),
+            }
+        }
+        if let Some(s) = &t.sky {
+            (q.sky, q.dusk, q.night) = (s.clone(), t.dusk.clone(), t.night.clone());
+        }
+        q.fog = t.fog.unwrap_or(q.fog);
+        q.sun = t.sun.unwrap_or(q.sun);
+        q.amb = t.amb.unwrap_or(q.amb);
+        q.sat = t.sat.unwrap_or(q.sat);
+        q.mist = t.mist.or(q.mist.filter(|_| !t.still));
+        q.fall = t.fall.clone().or(q.fall.filter(|_| !t.still));
+        q
+    }
 }
 #[derive(Deserialize, Clone, Debug, Default)]
 pub struct SkyDef {
@@ -1272,6 +1353,8 @@ pub fn traits_of(way: i32) -> [i32; 2] {
 }
 
 pub struct Db {
+    /// Обличчя земель у фіналі: перше, коли правда відкрита, друге після кінця.
+    pub faces: Map<Vec<Turn>>,
     pub gr: Growth,
     pub aw: Awards,
     pub guide: Vec<Chapter>,
@@ -1319,7 +1402,15 @@ fn tables(open: bool) -> Db {
         ($($n:literal)*) => { $(w.lands.insert($n.into(), t!("lands/", $n));)* };
     }
     wild!("home" "city" "snow" "bog" "sand" "salt" "pale" "deep" "drown" "silver" "under" "steppe" "dump" "ashsea" "cloud" "rift");
-    Db { c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), gr: t!("growth"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
+    // барви змінених земель: ті самі, крім того, що названо
+    let mut faces: Map<Vec<Turn>> = t!("faces");
+    for (l, v) in &mut faces {
+        let Some(q) = w.lands.get(l).and_then(|d| d.wild.as_ref()).filter(|q| q.heart.is_none()) else { continue };
+        for t in v {
+            t.tone = Some(q.tone.turned(t));
+        }
+    }
+    Db { faces, c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), gr: t!("growth"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
 }
 impl Db {
     /// Чи сходяться посилання між таблицями. Повертає першу розбіжність.

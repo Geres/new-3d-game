@@ -159,6 +159,8 @@ pub struct State {
     pub medals: Map<i32>,
     /// Підказки, які вже показано.
     pub tips: Vec<Id>,
+    /// 0 звичайний світ, 1 правда відкрита, 2 після кінця.
+    pub dawn: i32,
 }
 
 fn map<T>(l: Vec<(&str, T)>) -> Map<T> {
@@ -247,6 +249,7 @@ impl Default for State {
             feats: vec![],
             medals: Map::new(),
             tips: vec![],
+            dawn: 0,
         }
     }
 }

@@ -242,7 +242,7 @@ impl Terrain {
             };
         }
         t.shape_wild(def, q, Some(&core));
-        if damp {
+        if damp && !crate::wild::turn_of(land).is_some_and(|t| t.drain.is_some()) {
             t.water = Some(t.sea());
         }
         let t = Rc::new(t);
@@ -392,11 +392,14 @@ impl Terrain {
     }
     /// Наскільки земля випалена, 0–1.
     pub fn ash(&self, x: f32, z: f32) -> f32 {
-        if self.land != Land::Home {
+        if self.land != Land::Home || crate::wild::turn_of(self.land).is_some_and(|t| !t.burnt) {
             return 0.0;
         }
-        if x.abs().max(z.abs()) > 105.0 {
+        if !crate::wild::turn_of(self.land).is_some_and(|t| t.burnt) && x.abs().max(z.abs()) > 105.0 {
             return if self.zone(x, z) == "burnt" { 0.45 } else { 0.0 };
+        }
+        if crate::wild::turn_of(self.land).is_some_and(|t| t.burnt) {
+            return 0.72;
         }
         // відбудована застава вже не жевріє
         let fort = if crate::g::g().stage >= 4 { 0.42 } else { 1.0 };

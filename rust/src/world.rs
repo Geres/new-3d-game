@@ -286,6 +286,7 @@ impl World {
     /// Створює землю й усе на ній. Поки йде завантаження, `ld` показує поступ.
     pub async fn build(id: Id, mut host: Gd<Node>, ld: &Loader) -> World {
         let land = Land::of(&id);
+        crate::wild::face(g().dawn);
         let mut root = node3();
         host.add_child(&root);
         let t = Terrain::build(land, &mut root);
@@ -870,7 +871,7 @@ impl World {
         e.set_glow_bloom(0.04);
         e.set_glow_hdr_bleed_threshold(1.1);
         e.set_adjustment_enabled(true);
-        e.set_adjustment_saturation(0.78);
+        e.set_adjustment_saturation(crate::wild::turn_of(self.land).and_then(|t| t.sat).unwrap_or(0.78));
         e.set_adjustment_contrast(1.07);
         e.set_ssao_radius(1.4);
         e.set_ssao_intensity(2.2);
@@ -1067,6 +1068,9 @@ impl World {
     /// Будинок із модулів по 2 м: стіни, вікна, двері, дах.
     #[allow(clippy::too_many_arguments)]
     pub fn house(&mut self, x: f32, z: f32, ry: f32, w: i32, d: i32, floors: i32, brick: bool, tone: Color, roofless: bool) {
+        // у світі, що вже згорів, хати стоять чорні й без дахів
+        let burnt = crate::wild::turn_of(self.land).is_some_and(|t| t.burnt);
+        let (tone, roofless) = if burnt { (rgb(0.24, 0.21, 0.2), true) } else { (tone, roofless) };
         let (hw, hd) = (w as f32 / 2.0, d as f32 / 2.0);
         let mut gy = y(x, z);
         for (a, b) in [(-hw, -hd), (hw, -hd), (-hw, hd), (hw, hd)] {
@@ -1221,7 +1225,7 @@ impl World {
         i
     }
     pub fn npc(&mut self, d: &Look, x: f32, z: f32, ry: f32, anim: &str) -> Gd<Node3D> {
-        let mut n = art::human(d);
+        let mut n = art::human(&self.shade_of(d));
         n.set_position(on(x, z));
         n.set_rotation_degrees(v3(0.0, ry, 0.0));
         self.add(&n);
@@ -1235,6 +1239,11 @@ impl World {
         self.blockers.push([x, z, 0.4]);
         self.host(&n, c, anim);
         n
+    }
+    /// Мешканці землі, яка вже згоріла, прозорі.
+    pub fn shade_of(&self, d: &Look) -> Look {
+        let ghost = crate::wild::turn_of(self.land).is_some_and(|t| t.burnt);
+        Look { fog: d.fog || ghost, hair_col: d.hair_col.filter(|_| !ghost), ..d.clone() }
     }
     pub fn portal(&mut self, p: Vector3, c: Color, s: f32, open: bool) {
         let mut o = art::portal(c, s);

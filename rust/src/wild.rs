@@ -1,7 +1,7 @@
 //! Нові землі з даних: коридор із залів і кишень, стіни, мости, склепіння, рідини й оздоба.
 //! Самі землі описано в `rust/data/lands/*.json`; ті файли складає `dev/lands.py`.
 use crate::art::{self, merged};
-use crate::db::{LandDef, Lawn, Look, Map, Poi, Scatter, WildDef, WildTone, db};
+use crate::db::{LandDef, Lawn, Look, Map, Poi, Scatter, Turn, WildDef, WildTone, db};
 use crate::flora::Dice;
 use crate::forge::{self, aim};
 use crate::g::{self, g};
@@ -34,9 +34,27 @@ pub fn base(k: u8) -> Land {
 }
 pub fn tone(l: Land) -> Option<&'static WildTone> {
     match l {
-        Land::Wild(k) => Some(&def(k).tone),
+        Land::Wild(k) => turn_of(l).and_then(|t| t.tone.as_ref()).or(Some(&def(k).tone)),
         _ => None,
     }
+}
+thread_local!(static DAWN: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
+/// Запам'ятовує, яке обличчя має світ, доки земля стоїть.
+pub fn face(dawn: i32) {
+    DAWN.set(dawn);
+}
+/// Змінене обличчя землі у фіналі, якщо воно зараз є.
+pub fn turn_of(l: Land) -> Option<&'static Turn> {
+    let k = DAWN.get();
+    if k < 1 { None } else { db().faces.get(l.id())?.get(k as usize - 1) }
+}
+/// Частки, що завжди в повітрі.
+pub fn fall(l: Land) -> Option<&'static crate::db::Fall> {
+    if l.wild() { tone(l)?.fall.as_ref() } else { turn_of(l)?.fall.as_ref() }
+}
+/// Чи пройдено сторожа зрізу. Те, що чекало на «dawn», відчиняється разом із правдою.
+fn past(need: &str) -> bool {
+    DAWN.get() > 0 || g::won(need)
 }
 /// Набір трав землі.
 pub fn lawn(l: Land) -> Option<&'static str> {
@@ -480,13 +498,22 @@ impl Terrain {
             }
         }
         // помости лягають кінцями на землю
-        for d in &q.decks {
+        let turned = turn_of(self.land);
+        // вода відступила: дно підіймається, і ним можна йти
+        if let Some([top, left]) = turned.and_then(|t| t.drain) {
+            for h in &mut self.hm {
+                if *h < top {
+                    *h = top + (*h - top) * left;
+                }
+            }
+        }
+        for d in q.decks.iter().chain(turned.iter().flat_map(|t| &t.decks)) {
             let dir = v2(d.b[0] - d.a[0], d.b[2] - d.a[2]).normalized_or_zero();
             let end = |p: [f32; 3], s: f32| {
                 let c = self.cell(p[0] + dir.x * s * 2.2, p[2] + dir.y * s * 2.2);
                 v3(p[0], if p[1] < -900.0 { self.hm[c] + 0.06 } else { p[1] }, p[2])
             };
-            let deck = Deck { a: end(d.a, -1.0), b: end(d.b, 1.0), w: d.w, arc: d.arc, lap: d.lap, kind: d.kind.s(), need: d.need, open: std::cell::Cell::new(d.need.is_none_or(|b| g::won(&b))) };
+            let deck = Deck { a: end(d.a, -1.0), b: end(d.b, 1.0), w: d.w, arc: d.arc, lap: d.lap, kind: d.kind.s(), need: d.need, open: std::cell::Cell::new(d.need.is_none_or(|b| past(&b))) };
             for (p, s) in [(deck.a, -1.0), (deck.b, 1.0)] {
                 let r = d.w * 0.5 + 3.5;
                 for j in range(p.z - r, p.z + r) {
@@ -513,13 +540,31 @@ impl Terrain {
             }
             self.decks.push(deck);
         }
+        if let Some(t) = turned {
+            let spring = [0.2, 0.27, 0.12, 0.92];
+            for k in 0..nn {
+                if t.soil[3] > 0.0 {
+                    let c = &mut self.tint[k];
+                    let a = t.soil[3];
+                    *c = [lerp(c[0], t.soil[0], a), lerp(c[1], t.soil[1], a), lerp(c[2], t.soil[2], a), c[3].max(a)];
+                }
+                let (x, z) = (world(k % n), world(k / n));
+                let w = t.melt.iter().map(|m| ss(m[2], m[2] * 0.7, dist2(x, z, m[0], m[1]) + warp(x, z) * 9.0)).fold(0.0, f32::max);
+                if w > 0.0 {
+                    let c = self.tint[k];
+                    self.tint[k] = std::array::from_fn(|e| lerp(c[e], spring[e], w));
+                }
+            }
+        }
         for k in 0..nn {
             let own = match self.land {
                 Land::Home | Land::Bog => (6.0 + self.hm[k] * 5.0).max(0.0),
                 Land::Wild(_) => ((self.hm[k] - WATER) * 5.0 + 3.0).max(0.0),
                 _ => 99.0,
             };
-            self.riv[k] = lerp(own, self.riv[k].min(99.0), core(k));
+            // розтале озеро вже не крига
+            let own = if turned.is_some() && self.land == Land::Snow { 99.0 } else { own };
+            self.riv[k] = if turned.is_some() { own } else { lerp(own, self.riv[k].min(99.0), core(k)) };
         }
         if let Some(r) = &q.roof {
             let v = Vault { n1: Box::new(noise(seed + 31, 0.021, 4)), n2: Box::new(noise(seed + 32, 0.06, 2)), broad: broad.h.clone(), side: broad.n, h: h0 as f32, q: r };
@@ -547,7 +592,7 @@ impl Terrain {
         if matches!(q.liquid.as_str(), "lava" | "glow") {
             m.set_shader_parameter("under", &four([t.liq[0], t.liq[1], t.liq[2], 1.0]));
         }
-        if q.liquid.is_empty() {
+        if q.liquid.is_empty() || turn_of(self.land).is_some_and(|t| t.drain.is_some()) {
             return;
         }
         let bed = self.sea();
@@ -714,6 +759,10 @@ fn thing(kind: &str, seed: u64) -> Thing {
     }
     let m = monument::build(kind, seed);
     Thing { mesh: monument::mesh(kind, seed), lights: m.lights, solid: m.solid, posts: m.posts }
+}
+/// Чи зникло це зі зміною землі.
+fn gone(t: Option<&Turn>, kind: &str) -> bool {
+    t.is_some_and(|t| t.hide.iter().any(|h| kind.starts_with(h.s())))
 }
 /// Зайняті місця: x, z, радіус.
 struct Taken(HashMap<(i32, i32), Vec<[f32; 3]>>);
@@ -944,7 +993,7 @@ impl World {
     pub(crate) fn unlock(&mut self, first: bool) {
         let Some(w) = self.wild.as_mut() else { return };
         for l in &mut w.locks {
-            let on = g::won(&l.need);
+            let on = past(&l.need);
             if l.done || (!on && !first) {
                 continue;
             }
@@ -965,11 +1014,14 @@ impl World {
     // ---------- пам'ятники й розсип ----------
     fn adorn(&mut self, q: &'static WildDef) {
         let mut made: HashMap<(String, u64), Thing> = HashMap::new();
-        for (i, d) in q.decor.iter().enumerate() {
+        let turned = turn_of(self.land);
+        let dry = self.t.water.is_none();
+        for (i, d) in q.decor.iter().filter(|d| !gone(turned, &d.kind)).chain(turned.iter().flat_map(|t| &t.decor)).enumerate() {
             let seed = (i % 4) as u64 + 1;
             let o = made.entry((d.kind.to_string(), seed)).or_insert_with(|| thing(&d.kind, seed)).clone();
-            let ground = if d.hang { self.vault(d.x, d.z).unwrap_or(30.0) + 1.0 } else if d.float { WATER } else { self.t.height(d.x, d.z) };
-            let p = v3(d.x, ground + d.dy, d.z);
+            let ground = if d.hang { self.vault(d.x, d.z).unwrap_or(30.0) + 1.0 } else if d.float && !dry { WATER } else { self.t.height(d.x, d.z) };
+            // те, що плавало, лягає на дно
+            let p = v3(d.x, ground + if d.float && dry { (d.dy * 0.3).max(-1.2) } else { d.dy }, d.z);
             let b = turn(d.yaw) * Basis::from_axis_angle(v3(0.0, 0.0, 1.0), rad(d.lean));
             let t = xform(b.scaled(Vector3::ONE * d.s), p);
             let mut m = mi(&o.mesh);
@@ -1007,7 +1059,7 @@ impl World {
             t.add(s.x, s.z, 16.5);
         }
         d.boxes.iter().for_each(|b| t.add(b.x, b.z, 3.0));
-        d.finds.iter().for_each(|b| t.add(b.x, b.z, 1.6));
+        d.finds.iter().for_each(|b| t.add(b.x, b.z, 2.1));
         d.stones.iter().for_each(|b| t.add(b.x, b.z, 3.4));
         d.camps.iter().for_each(|b| t.add(b.x, b.z, 8.0));
         d.pois.iter().for_each(|p| t.add(p.x, p.z, match p.kind.s() { "hamlet" => 17.0, "altar" | "school" => 8.0, "shrine" => 6.5, _ => 4.0 }));
@@ -1034,7 +1086,8 @@ impl World {
     }
     fn strew(&mut self, q: &'static WildDef) {
         let mut taken = self.busy(q);
-        for (i, s) in q.scatter.iter().enumerate() {
+        let turned = turn_of(self.land);
+        for (i, s) in q.scatter.iter().filter(|s| !gone(turned, &s.kind)).chain(turned.iter().flat_map(|t| &t.scatter)).enumerate() {
             self.strew_one(i, s, &mut taken);
         }
     }
@@ -1043,12 +1096,15 @@ impl World {
         (0..4).for_each(|_| {
             d.next();
         });
-        let kind = s.kind.s();
+        let turned = turn_of(self.land);
+        let kind = turned.and_then(|t| t.swap.get(&s.kind)).unwrap_or(&s.kind).s();
+        let dry = self.t.water.is_none();
         let nature = kind.starts_with("nature/");
         let grown = kind.strip_prefix("own/");
         let own = !nature && !kind.contains('/');
         let many = if own { if s.n < 12 { 2 } else { 3 } } else { 1 };
-        let tint = s.tint.map_or(Color::WHITE, col);
+        let leaf = turned.and_then(|t| t.leaf).filter(|_| nature && !kind.contains("Rock"));
+        let tint = leaf.map_or(s.tint.map_or(Color::WHITE, col), col);
         let shapes: Vec<(crate::world::MeshPart, Thing)> = (0..many)
             .map(|k| {
                 if nature {
@@ -1085,6 +1141,7 @@ impl World {
             if g < s.band[0] || g > s.band[1] {
                 continue;
             }
+            // дно, що стало сушею, теж чиясь дорога: речі там стоять рідше
             // у серці старої землі все стоїть за рукотворним планом
             if g < 0.6 && heart.is_some_and(|b| x > b[0] && x < b[2] && z > b[1] && z < b[3]) {
                 continue;
@@ -1108,7 +1165,7 @@ impl World {
                     continue;
                 }
                 v + 1.2
-            } else if s.float {
+            } else if s.float && !dry {
                 WATER
             } else {
                 h
@@ -1126,10 +1183,11 @@ impl World {
             };
             let ax = v3(a.cos(), 0.0, a.sin());
             let b = Basis::from_axis_angle(ax, rad(lean * s.lean)) * Basis::from_axis_angle(Vector3::UP, turn_);
+            let dy = if s.float && dry { (dy * 0.3).max(-1.2) } else { dy };
             let t = xform(b.scaled(Vector3::ONE * size), v3(x, y0 + dy - s.sink * size * (0.6 + 0.4 * sink), z));
             sets[k].push(t);
             made += 1;
-            if !s.hang && !s.float && solid > 0.05 && g < solid + 2.0 {
+            if !s.hang && (!s.float || dry) && solid > 0.05 && g < solid + 2.0 {
                 self.lazy(x, z, solid.min(11.0), 5.0);
             }
             // світні речі зрідка дають справжнє світло, лише біля дороги
@@ -1157,8 +1215,11 @@ impl World {
             Land::Snow => {
                 for i in 0..m.0.get_surface_count() {
                     if let Some(mut s) = m.0.surface_get_material(i).and_then(|x| x.try_cast::<ShaderMaterial>().ok()) {
-                        s.set_shader_parameter("snow", &0.85.to_variant());
+                        s.set_shader_parameter("snow", &(if turn_of(self.land).is_some() { 0.0 } else { 0.85 }).to_variant());
                     }
+                }
+                if turn_of(self.land).is_some() {
+                    return;
                 }
                 if path.contains("Rock") || path.contains("Dead") {
                     crate::snow::cap(&m.0);
@@ -1292,7 +1353,7 @@ impl Walk {
             for j in -9i32..=9 {
                 for i in -9i32..=9 {
                     let k = ((s.z.round() as i32 + j + h) * m + s.x.round() as i32 + i + h) as usize;
-                    if ((i * i + j * j) as f32) < (s.w + 2.0).powi(2) && !g::won(&s.need) {
+                    if ((i * i + j * j) as f32) < (s.w + 2.0).powi(2) && !past(&s.need) {
                         free[0][k] = false;
                     }
                 }

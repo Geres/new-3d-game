@@ -15,7 +15,7 @@ use godot::prelude::*;
 
 const TONE: Color = Color::from_rgb(0.5, 0.55, 0.68);
 fn dawn() -> bool {
-    g::won("c_lady")
+    g::won("c_lady") || crate::wild::turn_of(crate::terrain::Land::City).is_some()
 }
 
 impl World {
@@ -34,6 +34,21 @@ impl World {
     }
     fn city_light(&mut self) {
         let (k, e, s) = (&mut self.sky, &mut self.env, &mut self.sun);
+        if let Some(t) = crate::wild::turn_of(self.land) {
+            // туман зник, і вперше видно все місто
+            let c = t.sun.unwrap_or([1.0, 0.95, 0.88, 1.0]);
+            let tone = Tone::day(self.land);
+            let fog = t.fog.unwrap_or(0.0035);
+            k.paint(&tone);
+            e.set_fog_density(fog);
+            e.set_fog_light_color(tone.haze);
+            s.set_color(rgb(c[0], c[1], c[2]));
+            s.set_param(Param::ENERGY, 1.35 * c[3]);
+            s.set_rotation_degrees(v3(-30.0, 58.0, 0.0));
+            k.sun = v4(-30.0, 58.0, 1.0);
+            k.fog = fog;
+            return;
+        }
         if dawn() {
             k.paint(&Tone::free());
             e.set_fog_density(0.007);

@@ -36,7 +36,7 @@ fn share(name: &str, v: impl ToGodot) {
 pub struct Tone {
     top: Color,
     hor: Color,
-    haze: Color,
+    pub haze: Color,
     ground: Color,
     sun: Color,
     lit: Color,
@@ -71,6 +71,9 @@ impl Tone {
         if let Some(t) = wild::tone(l) {
             return Tone::of(&t.sky);
         }
+        if let Some(s) = wild::turn_of(l).and_then(|t| t.sky.as_ref()) {
+            return Tone::of(s);
+        }
         let base = Tone { top: rgb(0.13, 0.33, 0.6), hor: rgb(0.54, 0.7, 0.82), haze: rgb(0.62, 0.7, 0.75), ground: rgb(0.22, 0.2, 0.17), sun: rgb(1.0, 0.93, 0.8), lit: rgb(0.98, 0.97, 0.94), shade: rgb(0.48, 0.56, 0.68), cover: 0.44, veil: 0.45, glow: 1.0, murk: 12.0, warm: 0.0, night: 0.0 };
         match l {
             Land::Snow => Tone { top: rgb(0.17, 0.37, 0.64), hor: rgb(0.63, 0.75, 0.86), haze: rgb(0.66, 0.74, 0.82), ground: rgb(0.45, 0.5, 0.58), lit: rgb(0.97, 0.98, 1.0), shade: rgb(0.52, 0.61, 0.74), cover: 0.4, veil: 0.6, ..base },
@@ -84,6 +87,9 @@ impl Tone {
         if let Some(t) = wild::tone(l) {
             let day = Tone::of(&t.sky);
             return t.dusk.as_ref().map_or_else(|| Tone { hor: day.hor.lerp(rgb(1.0, 0.5, 0.2), 0.7), haze: day.haze.lerp(rgb(0.9, 0.54, 0.33), 0.6), sun: rgb(1.0, 0.6, 0.3), lit: day.lit.lerp(rgb(1.0, 0.67, 0.47), 0.7), warm: 1.0, ..day.clone() }, Tone::of);
+        }
+        if let Some(s) = wild::turn_of(l).and_then(|t| t.dusk.as_ref()) {
+            return Tone::of(s);
         }
         let base = Tone { top: rgb(0.17, 0.27, 0.46), hor: rgb(1.0, 0.5, 0.2), haze: rgb(0.9, 0.54, 0.33), ground: rgb(0.2, 0.15, 0.14), sun: rgb(1.0, 0.6, 0.3), lit: rgb(1.0, 0.67, 0.47), shade: rgb(0.34, 0.33, 0.45), warm: 1.0, veil: 0.6, glow: 1.1, murk: 11.0, ..Tone::day(l) };
         match l {
@@ -217,7 +223,7 @@ fn forecast(l: Land, now: f32) -> f32 {
     let salt = l.num() * 7 + 3;
     let n = wave(now * 6.0, salt) * 0.7 + wave(now * 17.0, salt + 1) * 0.3;
     // частки, що завжди в повітрі, заступають негоду
-    if wild::tone(l).is_some_and(|t| t.fall.is_some()) {
+    if wild::fall(l).is_some() || wild::turn_of(l).is_some_and(|t| t.still) {
         return 0.0;
     }
     match l.base() {
@@ -257,12 +263,14 @@ impl Sky {
         e.set_sky(&s);
         // темне небо без цього йде сходинками
         crate::util::root().set_use_debanding(true);
-        let own = wild::tone(self.land).and_then(|t| t.fall.as_ref());
+        let own = wild::fall(self.land);
+        let turned = wild::turn_of(self.land);
         let mut fall = match self.land.base() {
             _ if own.is_some() => own.map(|q| {
                 let k = [0.4, 0.7, 1.0].map(|k| (k * 1500.0 * q.share) as i32);
                 Swarm::new(root, "fall", k, v3(26.0, 12.0, 26.0))
             }),
+            _ if turned.is_some_and(|t| t.still) => None,
             Land::City => None,
             Land::Snow => Some(Swarm::new(root, "fall", [450, 900, 1500], v3(24.0, 13.0, 24.0))),
             Land::Sand => Some(Swarm::new(root, "fall", [300, 600, 1000], v3(26.0, 9.0, 26.0))),
@@ -285,6 +293,8 @@ impl Sky {
         }
         self.fall = fall;
         let mist = match self.land.base() {
+            // туман зійшов разом із правдою
+            _ if !self.land.wild() && turned.is_some_and(|t| t.mist.is_none()) => None,
             _ if self.land.wild() => wild::tone(self.land).and_then(|t| t.mist).map(|_| ([0, 14, 22], v3(64.0, 3.4, 64.0), v2(20.0, 5.0))),
             Land::City | Land::Bog => Some(([0, 16, 26], v3(64.0, 3.0, 64.0), v2(19.0, 4.6))),
             Land::Snow => Some(([0, 12, 20], v3(60.0, 2.6, 60.0), v2(20.0, 4.2))),
@@ -392,9 +402,15 @@ impl World {
             Land::Bog => sun *= 0.72,
             _ => {}
         }
+        let turned = wild::turn_of(l).filter(|_| !l.wild());
+        let fog = turned.and_then(|t| t.fog).unwrap_or(fog);
+        if let Some(t) = turned {
+            sun *= lerp(t.sun.map_or(1.0, |s| s[3]), 1.0, d);
+            amb *= lerp(t.amb.unwrap_or(1.0), 1.0, d);
+        }
         let grey = rgb(0.86, 0.9, 0.96).lerp(rgb(0.55, 0.7, 1.0), d as f64);
         let tint = if l.base() == Land::Sand { rgb(1.0, 0.74, 0.48) } else { grey };
-        let noon = wild::tone(l).map_or(rgb(1.0, 0.95, 0.88), |t| rgb(t.sun[0], t.sun[1], t.sun[2]));
+        let noon = wild::tone(l).map(|t| t.sun).or(turned.and_then(|t| t.sun)).map_or(rgb(1.0, 0.95, 0.88), |s| rgb(s[0], s[1], s[2]));
         self.sun.set_color(mix(noon, rgb(1.0, 0.62, 0.36), rgb(0.55, 0.7, 1.0)).lerp(tint, (w * 0.7) as f64));
         self.sun.set_param(Param::ENERGY, sun * (1.0 - dim * w * (1.0 - 0.6 * d)));
         // у бою камера далеко: туман рідшає, щоб поле читалося
@@ -485,7 +501,7 @@ impl Sky {
         let light = |day: Color, night: Color| day.lerp(night, dark as f64);
         if let Some(f) = &mut self.fall {
             // напрям, швидкість, частка, барва, гойдання
-            let own = wild::tone(self.land).and_then(|t| t.fall.as_ref());
+            let own = wild::fall(self.land);
             let (go, share, col, sway) = match self.land.base() {
                 _ if own.is_some() => {
                     let q = own.unwrap();
