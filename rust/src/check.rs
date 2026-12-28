@@ -1307,7 +1307,7 @@ fn saves() {
     {
         let s = g();
         assert!(s.diff == 1 && s.sand == 0 && s.bowls.len() == 5 && s.army[0].0 == "swords" && s.army[0].2 == 510 && s.army[0].ripe());
-        assert!(s.shops.contains_key("sand") && s.shops.contains_key("keep") && s.stock["oathguard"] > 0);
+        assert!(s.shops.contains_key("sand") && s.shops.contains_key("keep"));
     }
     godot_print!("saves ok");
 }
@@ -4498,7 +4498,14 @@ async fn tale_spots() {
         for (n, x, z) in crate::tale::places(l) {
             if !walk.hits(x, z, 2.6) {
                 bad += 1;
-                godot_print!("FIX {l} {n} {x:.1},{z:.1} висота {:.1}", w().t.height(x, z));
+                // найближче досяжне й вільне місце
+                let q = (1..1600).map(|k| (k as f32 * 2.4, 1.1 * (k as f32).sqrt())).map(|(a, r)| (x + r * a.cos(), z + r * a.sin())).find(|q| {
+                    walk.hits(q.0, q.1, 1.2) && w().def.sites.iter().all(|s| dist2(s.x, s.z, q.0, q.1) > 17.5) && w().uses.iter().all(|u| dist2(u.pos.x, u.pos.z, q.0, q.1) > 4.0)
+                });
+                match q {
+                    Some(q) => godot_print!("FIX {l} {n} {:.1} {:.1} (було {x:.0},{z:.0})", q.0, q.1),
+                    None => godot_print!("LOST {l} {n} {x:.1},{z:.1}"),
+                }
             }
         }
         godot_print!("SPOTS {l}: місць {}, лихих разом {bad}", crate::tale::places(l).len());

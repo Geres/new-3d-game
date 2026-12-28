@@ -588,7 +588,7 @@ pub async fn play(key: &str, lines: &'static [(String, String)]) {
         }
         // супутник, якого немає поруч, мовчить
         let mate = db().c.mates.get(who.as_str());
-        if mate.is_some() && !has_mate(who) {
+        if mate.is_some() && !has_mate(who) && w().tale.node(who).is_none() {
             continue;
         }
         let (name, node) = match who.as_str() {

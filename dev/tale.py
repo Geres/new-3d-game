@@ -13,7 +13,8 @@ W=json.load(open(D+'world.json')); LANDS=dict(W['lands'])
 if os.path.isdir(D+'lands'):
     for f in os.listdir(D+'lands'):
         if f.endswith('.json'): LANDS[f[:-5]]=json.load(open(D+'lands/'+f))
-FIX=json.load(open(R+'/dev/tale/places.json')) if os.path.exists(R+'/dev/tale/places.json') else {}
+FIX={}
+MOVE=json.load(open(R+'/dev/tale/places.json')) if os.path.exists(R+'/dev/tale/places.json') else {}
 warn=[]
 FEM=set((open(R+'/dev/tale/fem.ok',encoding='utf8').read() if os.path.exists(R+'/dev/tale/fem.ok') else '').split())
 # ---------- сила: та сама формула, що в db::might
@@ -244,6 +245,7 @@ if os.path.exists(R+'/dev/tale/items.txt'):
         open(D+'items.json','w',encoding='utf8').write(raw)
     ITEMS=whole['items']
 out=dict(side=[],notes={},sites={},finale={},last={},titles=[],scenes={}); script=[]; battles={}
+ALL={}
 def new(): return dict(name='',arrive=[],npcs=[],steps=[],grants=[],road=[],end=[],opens=None)
 def load(path):
     key=os.path.basename(path)[:-4]
@@ -273,7 +275,7 @@ def load(path):
                 q['anim']='Idle_Talking'
                 if len(a)>5 and a[5]: q['on']=[int(x) for x in a[5].split('-')]
                 q['idle']=[x.strip() for x in a[6].split('//')] if len(a)>6 and a[6] else []
-                names[a[0]]=a[1]; L['npcs'].append(q)
+                names[a[0]]=a[1]; ALL.setdefault(a[0],a[1]); L['npcs'].append(q)
             elif w=='STEP':
                 o=opts(a[4]) if len(a)>4 else {}
                 S=dict(id=a[0],kind=a[1],goal=a[3]); side=None
@@ -403,6 +405,40 @@ for f in files:
     if os.path.exists(P+f): load(P+f)
     else: warn.append('немає файлу '+f)
 for b_ in battles.values(): b_.pop('might_',None)
+# хто говорить, але живе в іншій землі: замість ключа його ім'я
+def voices(L):
+    own={n['id'] for n in L['npcs']}
+    for ls in [L['arrive'],L['end']]+[s[k] for s in L['steps'] for k in('before','lines')]:
+        for q in ls:
+            if q[0][0]=='*' or q[0]=='hero' or q[0] in own or q[0] in MATES or not q[0].isascii(): continue
+            if q[0] in ALL: q[0]=ALL[q[0]]
+            else: warn.append(f'хто такий {q[0]}?')
+for l in list(ORDER): voices(out[l])
+for l in list(out['finale'].values())+[out['last']]: voices(l)
+# супутник говорить лише там, де він уже поруч
+JOIN=dict(taras='home',mriana='city',hnat='snow',kvitka='bog',iskra='sand')
+for l in ORDER:
+    own={n['id'] for n in out[l]['npcs']}
+    said_={q[0] for ls in [out[l]['arrive'],out[l]['end']]+[s[k] for s in out[l]['steps'] for k in('before','lines')] for q in ls}|{r[0] for r in out[l]['road']}
+    for m,j_ in JOIN.items():
+        if m in said_ and m not in own and (ORDER.index(l)<ORDER.index(j_) or m=='taras' and l in('under','steppe','dump','sand','ashsea')): warn.append(f'{l}: {m} говорить, а його тут іще (вже) немає')
+# місця, які перевірка tale_spots попросила пересунути
+for l,m in MOVE.items():
+    for k,xz in m.items():
+        q=k.split(':'); hit=0
+        for L in [out.get(l),out['finale'].get(l)]:
+            if not L: continue
+            for n in L['npcs']:
+                if q[0]=='npc' and n['id']==q[1]: n['x'],n['z']=xz; hit=1
+            for s in L['steps']:
+                if q[0]=='step' and s['id']==q[1]:
+                    if len(q)>2 and len(s.get('n',[]))>int(q[2]): s['n'][int(q[2])]=xz
+                    elif len(q)==2 and s['kind']=='reach': s['at']=xz
+                    hit=1
+        for d in out['side']:
+            if q[0]=='side' and d['id']==q[1]:
+                x=d if len(q)<3 else d['spots'][int(q[2])]; x['x'],x['z']=xz; hit=1
+        if not hit: warn.append(f'places.json: {l} {k} вже немає')
 # перевірки тексту
 def every(o):
     if isinstance(o,str): yield o
