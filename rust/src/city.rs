@@ -248,6 +248,6 @@ impl World {
         self.add(&mi_at(&q, c + v3(0.0, 1.1, -1.15)));
         self.lantern(28.0, -30.0, true);
         self.spot(Act::Gate("crypt"), 31.0, -32.0, 3.0, "Спуститися в підземелля під каплицею");
-        self.story_box("city_chest", on(40.0, 29.0), -60.0, 2.8, 180, "r_blood", None);
+        self.story_box("city_chest", on(40.0, 29.0), -60.0, 2.8, 180, "", None);
     }
 }

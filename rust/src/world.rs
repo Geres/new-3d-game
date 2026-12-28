@@ -60,7 +60,8 @@ pub enum Act {
     Lens(usize),
     Gate(&'static str),
     Sign(&'static str, &'static str),
-    Box { key: Id, gold: i32, items: Vec<Id>, node: Gd<Node3D>, need: Option<&'static str> },
+    Box { key: Id, gold: i32, items: Vec<Id>, gems: i32, node: Gd<Node3D>, need: Option<&'static str> },
+    School(usize),
     Find(usize, Id),
     Stone(usize),
 }
@@ -717,6 +718,7 @@ impl World {
         self.age_in -= dt;
         if self.age_in <= 0.0 {
             self.age_in = 2.0;
+            self.dangers();
             self.revive(p);
         }
         if !self.def.cycle {
@@ -1241,7 +1243,7 @@ impl World {
         if g::found(key) {
             self.open_chest(&n, true);
         }
-        self.uses.push(Use { act: Act::Box { key: key.into(), gold, items: vec![item.into()], node: n, need }, pos: p, r, label: "Відкрити скриню".into() });
+        self.uses.push(Use { act: Act::Box { key: key.into(), gold, items: if item.is_empty() { vec![] } else { vec![item.into()] }, gems: 4, node: n, need }, pos: p, r, label: "Відкрити скриню".into() });
     }
     fn boxes(&mut self) {
         for q in &self.def.boxes {
@@ -1253,7 +1255,7 @@ impl World {
                 let l = self.glow(p + v3(0.0, 0.9, 0.0), rgb(1.0, 0.75, 0.35), 1.6);
                 self.glows.insert(q.key, l);
             }
-            self.uses.push(Use { act: Act::Box { key: q.key, gold: q.gold, items: q.items.clone(), node: n, need: None }, pos: p, r: 2.8, label: "Відкрити скриню".into() });
+            self.uses.push(Use { act: Act::Box { key: q.key, gold: q.gold, items: q.items.clone(), gems: q.gems, node: n, need: None }, pos: p, r: 2.8, label: "Відкрити скриню".into() });
         }
     }
     /// Камені мандрів.
@@ -1298,8 +1300,8 @@ impl World {
                 "sack" => (vec![part("props/Pouch_Large", xf(0.0, 0.0, 0.0, k * 50.0, 1.7)), part("props/Coin_Pile", xf(0.35, 0.0, 0.2, 0.0, 1.6))], rgb(1.0, 0.75, 0.3), "Обшукати торбу"),
                 "flag" => (vec![], rgb(1.0, 0.45, 0.35), "Підняти прапорець"),
                 kind => {
-                    let l = vec![part("props/Stool", xf(0.0, 0.0, 0.0, k * 40.0, 1.0)), part("props/Scroll_1", xf(0.0, 0.5, 0.0, k * 70.0, 1.3))];
-                    if kind == "note" { (l, rgb(1.0, 0.9, 0.6), "Прочитати записку") } else { (l, rgb(0.45, 0.7, 1.0), "Узяти сторінку закляття") }
+                    let l = vec![part("props/Stool", xf(0.0, 0.0, 0.0, k * 40.0, 1.0)), if kind == "note" { part("props/Scroll_1", xf(0.0, 0.5, 0.0, k * 70.0, 1.3)) } else { part("props/Potion_1", xf(0.0, 0.5, 0.0, k * 70.0, 1.8)) }];
+                    if kind == "note" { (l, rgb(1.0, 0.9, 0.6), "Прочитати записку") } else { (l, rgb(0.45, 0.7, 1.0), "Узяти рунний кристал") }
                 }
             };
             let mut n = if f.kind == "flag" { flag() } else { merged(&parts, Color::WHITE) };
@@ -1336,6 +1338,35 @@ impl World {
         }
         self.sites.insert(id, st);
     }
+    /// Напис над ворогами: хто це й наскільки вони небезпечні саме зараз. Видно здалеку, щоб шукати ворога по силі.
+    fn danger(&self, id: Id, at: Vector3) -> Gd<Label3D> {
+        let (t, c) = db::rating(g::power(), db::battle(&id).might(g().diff));
+        let mut l = Label3D::new_alloc();
+        l.set_name("Danger");
+        l.set_text(&format!("{}\n{t}", db::battle(&id).name));
+        l.set_font(&crate::ui::bold());
+        l.set_font_size(44);
+        l.set_outline_size(14);
+        l.set_modulate(c);
+        l.set_billboard_mode(godot::classes::base_material_3d::BillboardMode::ENABLED);
+        l.set_draw_flag(label_3d::DrawFlags::DISABLE_DEPTH_TEST, true);
+        l.set_pixel_size(0.011);
+        l.set_position(at + v3(0.0, 6.6, 0.0));
+        l.set_visibility_range_end(85.0);
+        l
+    }
+    /// Сила війська змінилася: написи над ворогами теж.
+    pub fn dangers(&self) {
+        let mine = g::power();
+        for (id, s) in self.sites.iter().filter(|(_, s)| s.live && s.filled) {
+            if let Some(l) = s.node.get_node_or_null("Danger") {
+                let (t, c) = db::rating(mine, db::battle(id).might(g().diff));
+                let mut l: Gd<Label3D> = l.cast();
+                l.set_text(&format!("{}\n{t}", db::battle(id).name));
+                l.set_modulate(c);
+            }
+        }
+    }
     /// Розставляє постаті ворогів і межу бою.
     pub fn muster(&mut self, id: Id) {
         let d = db::battle(&id);
@@ -1345,6 +1376,7 @@ impl World {
             (Muster { pos: s.pos, yaw: s.yaw, r: s.r }, s.node.clone())
         };
         root.add_child(&ring(st.pos, st.r));
+        root.add_child(&self.danger(id, st.pos));
         let b = Basis::from_axis_angle(Vector3::UP, st.yaw);
         let (fw, sd) = (b * v3(0.0, 0.0, -1.0), b * v3(1.0, 0.0, 0.0));
         let len = d.enemies.len() as f32;

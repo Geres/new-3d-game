@@ -277,7 +277,7 @@ impl World {
         self.solid(p.x, p.z, 0.7, 2.0);
         self.glow(p + v3(0.0, 1.4, 0.0), rgb(1.0, 0.7, 0.4), 1.6);
         self.spot(Act::Sign("Камінь п'яти вогнів", "«П'ятеро нас на варті. Торкнешся одного, озвуться й обидва сусіди: хто спав, той прокинеться, хто горів, той засне. Коли заснуть усі, брама відчиниться.»"), p.x, p.z, 2.6, "Прочитати камінь");
-        self.story_box("bowl_chest", on(O.x + 11.5, O.y + 4.0), -110.0, 2.8, 420, "t_watch", Some("bowls"));
+        self.story_box("bowl_chest", on(O.x + 11.5, O.y + 4.0), -110.0, 2.8, 420, "", Some("bowls"));
     }
     fn bowl_state(&mut self) {
         let on = g().bowls.clone();
