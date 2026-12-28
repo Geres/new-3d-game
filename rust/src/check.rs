@@ -1617,6 +1617,7 @@ async fn press(t: &str) {
 }
 /// Вівтарі: сторожа, загадка, дар на вибір, карта; у кожній землі ще й один бій зі сторожею.
 async fn altars(quick: bool) {
+    battle::FEEBLE.set(true);
     gs::cfg_mut().tips = false;
     for l in ["city", "snow", "bog", "sand", "home"] {
         {

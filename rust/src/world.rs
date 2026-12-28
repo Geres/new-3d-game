@@ -1350,7 +1350,9 @@ impl World {
         l.set_modulate(c);
         l.set_billboard_mode(godot::classes::base_material_3d::BillboardMode::ENABLED);
         l.set_draw_flag(label_3d::DrawFlags::DISABLE_DEPTH_TEST, true);
-        l.set_pixel_size(0.011);
+        // завжди читається: розмір на екрані не залежить від відстані
+        l.set_draw_flag(label_3d::DrawFlags::FIXED_SIZE, true);
+        l.set_pixel_size(0.0007);
         l.set_position(at + v3(0.0, 6.6, 0.0));
         l.set_visibility_range_end(85.0);
         l
