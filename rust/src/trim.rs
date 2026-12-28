@@ -8,6 +8,12 @@ use godot::prelude::*;
 
 /// Одна оздоба: назва й кольори через «|», наприклад `cape|0.4,0.05,0.05|0.8,0.6,0.2|1`.
 pub fn put(sk: &mut Gd<Skeleton3D>, s: &str) {
+    if s.starts_with('+') {
+        return crate::folk::put(sk, s);
+    }
+    if s.starts_with('~') {
+        return crate::folk::mist(sk, s);
+    }
     let mut p = s.split('|');
     let k = p.next().unwrap_or("");
     let mut col = |d: Color| -> Color {
@@ -312,6 +318,9 @@ fn runes(sk: &mut Gd<Skeleton3D>, c: Color) {
     n.set_name("Orbit");
     let me = n.clone();
     on(&n, "ready", move || {
+        if !me.is_instance_valid() {
+            return;
+        }
         let mut t = me.clone().create_tween();
         t.set_loops();
         t.tween_property(&me, "rotation:y", &TAU.to_variant(), 14.0).from(&0.0f32.to_variant());

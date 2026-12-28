@@ -254,6 +254,33 @@ pub fn kind_of(u: &db::Unit) -> &'static str {
     }
 }
 /// Усе, що вміє загін: знак (`значок=картинка`, якщо є мальована), назва, пояснення, колір.
+/// Скільки загонів того самого народу стоїть у строю.
+pub fn kin_count(id: &str) -> usize {
+    let r = db::unit(id).race;
+    g::g().army.iter().filter(|q| r.is_some() && db::unit(&q.0).race == r).count()
+}
+/// Народи війська: у кого вже діє риса, а кому ще бракує загонів. Порожньо, коли раси в строю немає.
+pub fn kin_row() -> Option<Gd<Control>> {
+    let army = g::g().army.clone();
+    let mut row = hb(14);
+    let mut any = false;
+    for (k, r) in &db::db().u.races {
+        let n = army.iter().filter(|q| db::unit(&q.0).race == Some(*k)).count();
+        if n == 0 {
+            continue;
+        }
+        any = true;
+        let on = n >= db::KIN;
+        let c = if on { r.col } else { DIM };
+        let mut q = hb(6);
+        q.add_child(&icon(&r.icon, 24.0, c));
+        q.add_child(&label(&if on { format!("{}: «{}» діє", r.name, r.trait_name) } else { format!("{} {n}/{}", r.name, db::KIN) }, 18, c));
+        q.set_mouse_filter(control::MouseFilter::PASS);
+        q.set_tooltip_text(&g::call(&format!("Риса народу «{}»: {} Діє, коли в строю три загони.", r.trait_name, r.trait_text)));
+        row.add_child(&q);
+    }
+    if any { Some(row.upcast()) } else { row.free(); None }
+}
 pub fn skills_of(u: &db::Unit, now: &Shown) -> Vec<(String, String, String, Color)> {
     let hero = now.id == "hero";
     let mut l = vec![("star".to_string(), u.trait_name.clone(), u.trait_text.clone(), TEXT)];
@@ -266,6 +293,11 @@ pub fn skills_of(u: &db::Unit, now: &Shown) -> Vec<(String, String, String, Colo
         && let Some(w) = u.ways.get(b as usize - 1)
     {
         l.push(("banner".into(), format!("Гілка гвардії: {}", w.name), w.tell(), GOLD));
+    }
+    if let Some(r) = db::race_of(&now.id) {
+        let n = kin_count(&now.id);
+        let state = if now.foe { "діє, коли їх троє".to_string() } else if n >= db::KIN { "діє".to_string() } else { format!("{n} із {} загонів", db::KIN) };
+        l.push((r.icon.to_string(), format!("{}: «{}» ({state})", r.name, r.trait_name), r.trait_text.clone(), r.col));
     }
     for t in db::traits_of(now.way).into_iter().filter(|t| *t > 0) {
         if let Some((_, t)) = db::db().gr.traits.get_index(t as usize - 1) {
@@ -342,6 +374,12 @@ fn frame(u: &db::Unit, m: &Gd<Node3D>) -> (Vector3, Vector3) {
             (v3(0.0, h * 0.75, h * 3.4), v3(0.0, h * 0.48, 0.0))
         }
         None if d.mount.as_ref().is_some_and(|m| m.file == "mammoth") => (v3(0.0, 3.2, 13.5), v3(0.0, 1.9, 0.0)),
+        // народи різного зросту, велетні та крилаті: кадр від справжньої висоти
+        None if d.folk.is_some() || d.frame.is_some() || d.mount.as_ref().is_some_and(|m| m.file != "horse.glb") => {
+            let h = u.height();
+            let wide = if d.mount.is_some() || d.trim.iter().any(|t| t.starts_with("+wings")) { 3.0 } else { 2.45 };
+            (v3(0.0, h * 0.68, h * wide), v3(0.0, h * 0.48, 0.0))
+        }
         None if d.mount.is_some() => (v3(0.0, 2.1, 8.4), v3(0.0, 1.35, 0.0)),
         None => (v3(0.0, 1.25, 4.6) * s, v3(0.0, 0.95, 0.0) * s),
     }

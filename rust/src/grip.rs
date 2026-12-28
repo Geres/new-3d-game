@@ -9,12 +9,22 @@ use godot::prelude::*;
 /// Місце руків'я в кисті та поворот зброї відносно кисті.
 pub const PALM: Vector3 = Vector3::new(0.0, 0.09, 0.02);
 
+/// Чи це щит: із набору речей або виліплений.
+pub fn shield(m: &str) -> bool {
+    m.starts_with("Shield") || m.starts_with("+sh_")
+}
 /// Чим озброєна людина: від цього залежать стійка й удар.
 pub fn kind(d: &Look) -> Option<&'static str> {
     let r = d.right.as_ref().map(|h| h.model);
     let l = d.left.as_ref().map(|h| h.model);
-    let shield = l.is_some_and(|m| m.starts_with("Shield"));
+    let shield = l.is_some_and(|m| shield(m.s()));
     let k = match r.as_ref().map(|m| m.s()) {
+        // виліплена зброя несе хватку в назві
+        Some(m) if m.starts_with("+p_") => "pole",
+        Some(m) if m.starts_with("+s_") => "staff",
+        Some(m) if m.starts_with("+c_") => "cross",
+        Some(m) if m.starts_with("+l_") => if shield { "guard" } else { "spear" },
+        Some(m) if m.starts_with("+h_") => "heavy",
         Some("@spear") if shield => "guard",
         Some("@spear") => "spear",
         Some("@halberd" | "@scythe") => "pole",
@@ -44,6 +54,8 @@ pub struct Rig {
     pub hip: usize,
     /// Осі кістки, до якої кріпиться таз: у ній «угору» дивиться не Y.
     pub base: Basis,
+    /// Довжина рук проти людських: у низьких народів хватка ближче до грудей.
+    pub arm: f32,
     /// Скрут передпліч у попередньому кадрі: рука не перескакує через пів оберту.
     twist: std::cell::Cell<[Option<f32>; 2]>,
 }
@@ -52,7 +64,8 @@ impl Rig {
         let n = sk.get_bone_count();
         let up = sk.get_bone_parent(sk.find_bone("pelvis"));
         let base = if up < 0 { Basis::IDENTITY } else { sk.get_bone_global_rest(up).basis.orthonormalized() };
-        Rig { base, twist: Default::default(), sk: sk.clone(), par: (0..n).map(|i| sk.get_bone_parent(i)).collect(), rest: (0..n).map(|i| sk.get_bone_rest(i)).collect(), hip: sk.find_bone("pelvis") as usize }
+        let len = |b: &str| sk.get_bone_rest(sk.find_bone(b).max(0)).origin.length();
+        Rig { arm: (len("lowerarm_r") + len("hand_r")) / 0.491, base, twist: Default::default(), sk: sk.clone(), par: (0..n).map(|i| sk.get_bone_parent(i)).collect(), rest: (0..n).map(|i| sk.get_bone_rest(i)).collect(), hip: sk.find_bone("pelvis") as usize }
     }
     pub fn b(&self, n: &str) -> usize {
         let i = self.sk.find_bone(n);
@@ -72,7 +85,8 @@ impl Rig {
             }
             match a.track_get_type(k) {
                 TrackType::ROTATION_3D => b.q[i as usize] = a.rotation_track_interpolate(k, t),
-                TrackType::POSITION_3D => b.pelvis = a.position_track_interpolate(k, t),
+                // низькі й довгоногі народи мають власну висоту таза
+                TrackType::POSITION_3D => b.pelvis = a.position_track_interpolate(k, t) * self.sk.get_motion_scale(),
                 _ => {}
             }
         }
@@ -251,8 +265,8 @@ pub fn name(k: &str, sk: &Gd<Skeleton3D>, d: &Look, nm: &str) -> Option<String> 
         for (s, a) in [("r", r), ("l", left)] {
             if let Some(Arm(o, dir, edge)) = a {
                 let h = elbow(s);
-                let q = if edge == O { rig.ease(&b, s, chest + o, dir, h) } else { hand(dir, edge) };
-                rig.grab(&mut b, s, chest + o, q, h);
+                let q = if edge == O { rig.ease(&b, s, chest + o * rig.arm, dir, h) } else { hand(dir, edge) };
+                rig.grab(&mut b, s, chest + o * rig.arm, q, h);
                 rig.fist(&mut b, s, &like);
             }
         }
@@ -285,7 +299,7 @@ pub fn bake(rig: &Rig, frames: &[(f64, Body)], len: f32) -> Gd<Animation> {
     let t = a.add_track(TrackType::POSITION_3D);
     a.track_set_path(t, "Skeleton3D:pelvis");
     for (at, b) in frames {
-        a.position_track_insert_key(t, *at, b.pelvis);
+        a.position_track_insert_key(t, *at, b.pelvis / rig.sk.get_motion_scale());
     }
     a
 }

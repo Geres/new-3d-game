@@ -242,9 +242,17 @@ pub async fn make(mut host: Gd<Node>, only: Option<&str>) {
                 (v3(0.0, h * 0.82, h * 2.1), v3(0.0, h * 0.62, 0.0))
             }
             None if d.mount.as_ref().is_some_and(|m| m.file == "mammoth") => (v3(0.0, 3.2, 9.0), v3(0.0, 2.2, 0.0)),
+            None if d.mount.as_ref().is_some_and(|m| m.file != "horse.glb") => {
+                let h = db().u.units[&id].height();
+                (v3(0.0, h * 0.86, h * 1.75), v3(0.0, h * 0.68, 0.0))
+            }
             None if d.mount.is_some() => (v3(0.0, 2.3, 5.6), v3(0.0, 1.75, 0.0)),
             None if d.build.is_some() => (v3(0.0, 1.6, 3.0) * s, v3(0.0, 1.35, 0.0) * s),
-            None => (v3(0.0, 1.62, 2.1) * s, v3(0.0, 1.5, 0.0) * s),
+            // у кожного народу голова на своїй висоті, а крилаті ще й літають
+            None => {
+                let y = n.try_get_node_as::<Skeleton3D>("Skeleton3D").map_or(1.6, |k| k.get_bone_global_rest(k.find_bone("Head")).origin.y + k.get_position().y);
+                (v3(0.0, y + 0.02, 2.1) * s, v3(0.0, y - 0.1, 0.0) * s)
+            }
         };
         c.look_at_from_position(p, t);
         // знімок готовий після двох повних кадрів малювання

@@ -167,6 +167,25 @@ fn set(n: &str) -> &[&str] {
         _ => &[],
     }
 }
+/// Голос репліки, якщо її вже озвучено: `voice/<ключ>.ogg`, для чоловіків `<ключ>.m.ogg`, коли слова різняться.
+pub fn speak(key: &str) {
+    hush();
+    let man = crate::g::hero().man;
+    let Some(p) = [format!("{key}.m"), key.to_string()].into_iter().skip(!man as usize).map(|k| format!("res://assets/voice/{k}.ogg")).find(|p| ResourceLoader::singleton().exists(p)) else { return };
+    with(|s| {
+        let mut a = AudioStreamPlayer::new_alloc();
+        s.music.get_parent().unwrap().add_child(&a);
+        a.set_stream(&res::<AudioStream>(&p));
+        a.set_volume_db(db(cfg().sfx));
+        a.play();
+        VOICE.with(|v| *v.borrow_mut() = Some(a));
+    });
+}
+/// Спиняє голос.
+pub fn hush() {
+    kill(VOICE.with(|v| v.borrow_mut().take()).filter(|v| v.is_instance_valid()));
+}
+thread_local!(static VOICE: std::cell::RefCell<Option<Gd<AudioStreamPlayer>>> = const { std::cell::RefCell::new(None) });
 pub fn play(n: &str, vol: f32) {
     pitched(n, vol, 1.0);
 }
