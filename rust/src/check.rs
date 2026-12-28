@@ -131,6 +131,7 @@ pub async fn run() {
     }
     if has("tale_look") {
         tale_look().await;
+    }
     if has("kinds") {
         // розміри всіх видів: щоб розставляти їх у dev/lands.py
         for k in crate::monument::KINDS {
@@ -1046,6 +1047,8 @@ async fn mates() {
 }
 /// Усі побічні завдання: взяти, виконати, обрати кінець.
 async fn sides() {
+    // велику історію пройдено: люди стоять на своїх звичних місцях
+    crate::tale::ORDER.iter().for_each(|l| pass_land(l));
     for l in ["home", "city", "snow", "bog", "sand"] {
         if g().land != l {
             go_land(Id::new(l).s()).await;
@@ -1072,6 +1075,8 @@ async fn sides() {
 }
 /// 2.0: скрині з єдиними речами, тестова броня, поранені, полювання й ланцюжки регалій.
 async fn hunts() {
+    // велику історію пройдено: люди стоять на своїх звичних місцях
+    crate::tale::ORDER.iter().for_each(|l| pass_land(l));
     // скрині не дають речей: лише сувої, золото й кристали
     assert!(db().lands.values().flat_map(|l| &l.boxes).all(|b| b.items.iter().all(|i| i.starts_with('#'))), "у скрині річ");
     assert_eq!(gs::xp_need(), gs::xp_at(g().level));
