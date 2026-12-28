@@ -131,6 +131,13 @@ pub async fn run() {
     }
     if has("tale_look") {
         tale_look().await;
+    if has("kinds") {
+        // розміри всіх видів: щоб розставляти їх у dev/lands.py
+        for k in crate::monument::KINDS {
+            let m = crate::monument::build(k, 1);
+            let b = crate::monument::mesh(k, 1).get_aabb();
+            godot_print!("KIND {k} x {:.1}..{:.1} z {:.1}..{:.1} y {:.1}..{:.1} solid {:.1} posts {} lights {}", b.position.x, b.position.x + b.size.x, b.position.z, b.position.z + b.size.z, b.position.y, b.position.y + b.size.y, m.solid, m.posts.len(), m.lights.len());
+        }
     }
     if has("walk") || has("roads") {
         roads().await;
