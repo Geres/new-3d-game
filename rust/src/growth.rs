@@ -134,7 +134,7 @@ pub fn grow(kind: &str, seed: u64) -> Thing {
                 for _ in 0..7 {
                     let (a, r) = (f.d.next() * TAU, f.d.range(0.25, 0.85));
                     let y = (1.0 - r * r).sqrt() * w * 0.60;
-                    f.lump("glow", at(top + pol(a, w * r * 0.97, y)), Vector3::ONE * (0.09 * w), 0.1, 6, times(glow, 0.7).with_alpha(1.0));
+                    f.lump("glow", at(top + pol(a, w * r * 0.97, y)), v3(0.09 * w, 0.03 * w, 0.09 * w), 0.1, 6, times(glow, 0.34).with_alpha(1.0));
                 }
                 if i == 0 {
                     lights.push((top - v3(0.0, 0.5, 0.0), glow, 9.0));
@@ -599,6 +599,92 @@ pub fn grow(kind: &str, seed: u64) -> Thing {
             }
             f.beam("wood", v3(-2.0, 6.6, 0.0), v3(2.0, 6.6, 0.0), 0.3, 0.5, hues[0]);
             0.75
+        }
+        "stack" => {
+            // комини купкою
+            let c = rgb(0.92, 0.84, 0.76);
+            f.block("cobble", at(v3(0.0, 0.8, 0.0)), v3(2.6, 2.0, 1.2), c);
+            f.block("stone", at(v3(0.0, 1.85, 0.0)), v3(2.9, 0.2, 1.5), c * 0.8);
+            for i in 0..3 {
+                let h = f.d.range(0.7, 1.6);
+                f.tube("tile", &[(v3(i as f32 * 0.8 - 0.8, 1.9, 0.0), 0.28), (v3(i as f32 * 0.8 - 0.8, 1.9 + h, 0.0), 0.22), (v3(i as f32 * 0.8 - 0.8, 2.0 + h, 0.0), 0.32)], 9, 0.0, rgb(0.9, 0.62, 0.5));
+            }
+            1.5
+        }
+        "gable" => {
+            // ліхтар даху: двосхилий черепичний верх із віконцем
+            let c = [rgb(1.0, 0.72, 0.58), rgb(0.66, 0.74, 0.78), rgb(0.62, 0.72, 0.56)][seed as usize % 3];
+            let (w, l, h) = (f.d.range(2.0, 2.8), f.d.range(2.6, 4.4), f.d.range(2.0, 2.8));
+            for s in [-1.0f32, 1.0] {
+                let q = [v3(0.0, h, -l), v3(0.0, h, l), v3(s * w, -0.3, l), v3(s * w, -0.3, -l)];
+                f.quad("tile", if s > 0.0 { q } else { [q[1], q[0], q[3], q[2]] }, c);
+                let z = s * (l - 0.35);
+                let q = [v3(0.0, h - 0.2, z), v3(w * 0.92, -0.3, z), v3(-w * 0.92, -0.3, z)];
+                f.tri("plaster", if s > 0.0 { q } else { [q[0], q[2], q[1]] }, rgb(0.9, 0.86, 0.78));
+                f.block("plain", at(v3(0.0, h * 0.34, z + s * 0.02)), v3(0.8, 0.95, 0.1), grey(0.05));
+                f.block("wood", at(v3(0.0, h * 0.34, z + s * 0.06)), v3(1.0, 0.1, 0.12), rgb(0.7, 0.55, 0.4));
+            }
+            f.beam("tile", v3(0.0, h + 0.03, -l - 0.1), v3(0.0, h + 0.03, l + 0.1), 0.3, 0.2, c * 0.8);
+            2.7
+        }
+        "garden" => {
+            // грядка в дерев'яній рамі
+            for s in [-1.0f32, 1.0] {
+                f.block("wood", at(v3(0.0, 0.2, s * 0.8)), v3(3.0, 0.5, 0.12), rgb(0.8, 0.62, 0.45));
+                f.block("wood", at(v3(s * 1.5, 0.2, 0.0)), v3(0.12, 0.5, 1.7), rgb(0.8, 0.62, 0.45));
+            }
+            f.block("plain", at(v3(0.0, 0.3, 0.0)), v3(2.9, 0.2, 1.5), rgb(0.12, 0.08, 0.05));
+            let balls: Vec<_> = (0..6).map(|i| (v3(i as f32 * 0.5 - 1.25, 0.62, f.d.range(-0.4, 0.4)), f.d.range(0.24, 0.42))).collect();
+            late = Some(Box::new(move |f, out| leaves(f, &balls, 40, rgb(0.9, 1.15, 0.6), 2.0, out)));
+            1.4
+        }
+        "goods" => {
+            for (n, s) in [("village/Prop_Crate", 1.0), ("props/Barrel", 1.05), ("props/Bag", 1.1), ("village/Prop_Crate", 0.7), ("props/Barrel", 0.9)] {
+                if f.d.next() < 0.75 {
+                    let p = pol(f.d.next() * TAU, f.d.range(0.5, 1.15), 0.0);
+                    let r = f.d.next() * 360.0;
+                    f.asset(n, xf(p.x, p.y, p.z, r, s), Color::WHITE);
+                }
+            }
+            f.asset("props/Bucket_Wooden_1", xf(1.3, 0.0, 0.2, 40.0, 1.0), Color::WHITE);
+            1.3
+        }
+        "laundry" => {
+            let c = rgb(0.75, 0.6, 0.45);
+            for s in [-2.4f32, 2.4] {
+                f.tube("wood", &[(v3(s, -0.3, 0.0), 0.09), (v3(s, 2.4, 0.0), 0.06)], 6, 0.0, c);
+            }
+            f.beam("plain", v3(-2.4, 2.2, 0.0), v3(2.4, 2.2, 0.0), 0.03, 0.03, grey(0.3));
+            for i in 0..4 {
+                let hue = f.d.pick(&[rgb(0.95, 0.92, 0.85), rgb(0.75, 0.35, 0.3), rgb(0.4, 0.55, 0.7), rgb(0.85, 0.72, 0.45)]);
+                let h = f.d.range(0.7, 1.3);
+                let x = i as f32 * 1.1 - 1.65;
+                sail(&mut f, v3(x - 0.45, 2.18, 0.0), v3(x + 0.45, 2.18, 0.0), h, hue);
+            }
+            0.0
+        }
+        "log" => {
+            let c = tone_of(way);
+            let a = f.d.next() * TAU;
+            let l = f.d.range(2.6, 4.4);
+            let d = pol(a, l, 0.0);
+            f.tube("bark", &[(v3(-d.x, 0.25, -d.z), 0.52), (v3(0.0, 0.32, 0.1), 0.46), (v3(d.x, 0.2, d.z), 0.34)], 9, 0.1, c);
+            f.tube("bark", &[(d * 0.3 + v3(0.0, 0.4, 0.0), 0.16), (d * 0.4 + v3(-d.z * 0.25, 1.3, d.x * 0.25), 0.05)], 6, 0.1, c);
+            for i in 0..5 {
+                let p = d * (i as f32 * 0.35 - 0.7) + v3(0.0, 0.62, 0.0);
+                f.lump("plain", at(p), v3(0.5, 0.12, 0.34), 0.15, 8, rgb(0.13, 0.2, 0.07));
+            }
+            1.0
+        }
+        "rubble" => {
+            let c = tone_of(way);
+            for i in 0..9 {
+                let k = f.d.range(0.25, 0.75);
+                let p = pol(f.d.next() * TAU, f.d.range(0.1, 1.7), k * 0.3);
+                let b = Basis::from_axis_angle(pol(f.d.next() * TAU, 1.0, 0.0), f.d.range(0.0, 0.7)) * turn(f.d.next() * 360.0);
+                if i % 3 == 0 { f.block("stone", xform(b, p), v3(k * 1.7, k, k * 1.1), c) } else { f.lump("rock", xform(b, p), v3(k, k * 0.7, k * 0.9), 0.18, 7, c) }
+            }
+            1.3
         }
         "reed" => {
             for _ in 0..16 {

@@ -195,6 +195,7 @@ fn carpet(l: Land) -> Option<Herb> {
         Land::Sand => herb(&[0, 1], 2900, (0.7, 1.1), (0.16, 0.36), (0.0, 0.35), &["oasis"], Dry, 0.35),
         Land::Wild(_) => return wild::lawn(l).and_then(|s| match s {
             "none" | "dry" => None,
+            "patch" => Some(herb(&[0, 1, 12], 2200, (0.6, 1.0), (0.1, 0.26), (0.0, 0.3), ANY, Dry, 1.05)),
             "glow" => Some(herb(&[0, 1, 12], 1500, (0.7, 1.1), (0.12, 0.3), (0.0, 0.1), ANY, Dry, 0.6)),
             "steppe" => Some(herb(&[0, 1], 2300, (0.7, 1.15), (0.16, 0.4), (0.5, 0.95), ANY, Dry, 0.5)),
             _ => Some(herb(&[0, 1, 0, 12], 3000, (0.75, 1.15), (0.14, 0.36), (0.0, 0.15), ANY, Dry, 0.3)),
@@ -262,6 +263,10 @@ fn herbs(l: Land) -> &'static [Herb] {
         herb(&[9, 15], 40, (0.4, 0.6), (0.35, 0.55), (0.2, 0.6), ANY, Dry, 1.0),
     ];
     const DRY: &[Herb] = &[herb(&[13, 13, 14], 170, (0.4, 0.8), (0.24, 0.6), (0.7, 1.0), ANY, Dry, 0.85)];
+    const PATCH: &[Herb] = &[
+        herb(&[2, 3], 520, (0.45, 0.8), (0.24, 0.5), (0.0, 0.4), ANY, Dry, 1.05),
+        herb(&[8, 11, 15], 120, (0.4, 0.6), (0.28, 0.44), (0.0, 0.2), ANY, Dry, 1.1),
+    ];
     const GLOW: &[Herb] = &[
         herb(&[15, 11, 10], 260, (0.4, 0.7), (0.3, 0.6), (0.0, 0.0), ANY, Dry, 0.85),
         herb(&[2, 3], 420, (0.45, 0.8), (0.24, 0.5), (0.0, 0.1), ANY, Dry, 0.7),
@@ -287,6 +292,7 @@ fn herbs(l: Land) -> &'static [Herb] {
             "silver" => SILVER,
             "steppe" => STEPPE,
             "dry" => DRY,
+            "patch" => PATCH,
             "glow" => GLOW,
             "coast" => COAST,
             "cloud" => CLOUD,

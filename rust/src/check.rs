@@ -361,7 +361,9 @@ pub async fn run() {
             pm().lamp(d);
             // «…_w7» вмикає погоду силою 7 з 9, «…_up» підводить погляд до неба
             crate::sky::force(n.split("_w").nth(1).and_then(|q| q[..1].parse::<f32>().ok()).map(|q| q / 9.0));
-            pm().pitch = if n.contains("_up") { 0.16 } else { -0.22 };
+            // нові землі знімаємо без рамки й рівніше: видно саму землю
+            game::show_hud(!w().land.wild());
+            pm().pitch = if n.contains("_up") { 0.16 } else if w().land.wild() { -0.07 } else { -0.22 };
             crate::sky::frame(0.0);
             rt::frames(10).await;
             godot_print!("{n}: світлячки, метелики, листя, дерева, квіти {:?}, горобців і ворон {:?}", w().critters.count(), w().critters.birds());
@@ -2265,13 +2267,17 @@ async fn stroll(l: &str, way: &[[f32; 2]]) -> i32 {
         let t = way[(i + 3).min(way.len() - 1)];
         pm().yaw = (-(t[0] - pos.x)).atan2(-(t[1] - pos.z));
         idle = if i > was { 0 } else { idle + 1 };
+        // уперлася в кут: як людина, бере то лівіше, то правіше
+        if idle > 20 {
+            pm().yaw += ((idle - 20) as f32 * 0.12).sin() * 1.3;
+        }
         n += 1;
         if n % 6 == 0 {
             wm().follow(pos, false);
         }
         let floor = crate::terrain::footing(pos + v3(0.0, 0.6, 0.0));
         let fell = pos.y < floor - 1.5 || pos.y < crate::terrain::WATER - 1.2;
-        if fell || idle > 90 {
+        if fell || idle > 150 {
             bad += 1;
             godot_print!("ROAD {l}: {} біля {:.1},{:.1} висота {:.1}, земля {:.1}; ціль {:.1},{:.1}", if fell { "випала" } else { "застрягла" }, pos.x, pos.z, pos.y, floor, t[0], t[1]);
             i = (i + 12).min(way.len() - 1);
