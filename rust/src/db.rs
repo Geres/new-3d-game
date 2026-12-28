@@ -583,21 +583,12 @@ pub struct BattleDef {
     /// Скільки рунних кристалів дає перша перемога.
     #[serde(default)]
     pub gems: i32,
-<<<<<<< HEAD
-    /// Мета, коли просто перемогти замало.
-    #[serde(default)]
-    pub goal: Option<crate::battle::goal::Goal>,
-    /// Ватажок (перший у списку ворогів) має другу фазу.
-    #[serde(default)]
-    pub phase2: Option<Phase>,
-=======
     /// Ватажок (перший у списку ворогів) має другу фазу.
     #[serde(default)]
     pub phase2: Option<Phase>,
     /// Мета, коли просто перемогти замало.
     #[serde(default)]
     pub goal: Option<crate::battle::goal::Goal>,
->>>>>>> 4c41c0c22c59c5f64f699903e7219df425e678fe
     /// Поле рядками, перший — бік ворога: пробіл — поза полем, крапка — вільно, літера — перешкода з `battle::BLOCKS`.
     pub map: Vec<String>,
 }
