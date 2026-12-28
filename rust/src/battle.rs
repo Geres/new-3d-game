@@ -363,7 +363,8 @@ pub fn grow(u: &Unit) -> f32 {
         h * match f.s() {
             "b_rat" => 2.8,
             "b_spider" | "b_spider_young" | "b_drider" => 2.1,
-            "b_spider_queen" | "b_mole" | "b_beetle" | "b_lion" => 1.75,
+            "b_beetle" => 2.0,
+            "b_spider_queen" | "b_mole" | "b_lion" => 1.75,
             "b_wolf" => 1.7,
             "b_bone_dragon" => 1.6,
             _ => 0.0,

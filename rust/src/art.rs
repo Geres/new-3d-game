@@ -610,7 +610,7 @@ pub fn fuse(host: &Gd<Node3D>, key: &str) {
             let k = format!("{:?} {:.1} {:.1} {:?} {:?} {}", b.get_transparency(), b.get_roughness(), b.get_metallic(), b.get_cull_mode(), b.get_shading_mode(), if glow { format!("{:?} {}", b.get_emission(), b.get_emission_energy_multiplier()) } else { String::new() });
             let a = m.get_mesh().unwrap().surface_get_arrays(0);
             let (Ok(v), Ok(n)) = (a.at(0).try_to::<PackedVector3Array>(), a.at(1).try_to::<PackedVector3Array>()) else { continue };
-            let idx: Vec<i32> = a.at(12).try_to::<PackedInt32Array>().map_or_else(|_| (0..v.len() as i32).collect(), |x| x.to_vec());
+            let idx: Vec<i32> = a.at(12).try_to::<PackedInt32Array>().ok().filter(|x| !x.is_empty()).map_or_else(|| (0..v.len() as i32).collect(), |x| x.to_vec());
             let at = heaps.iter().position(|q| q.0 == k).unwrap_or_else(|| {
                 let mut m: Gd<BaseMaterial3D> = b.duplicate_resource().cast();
                 m.set_albedo(Color::WHITE);
