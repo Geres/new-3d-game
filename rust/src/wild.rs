@@ -427,7 +427,8 @@ impl Terrain {
                 // край коридору звивистий, але завжди лише ширший за задуманий
                 let mut g = gap[k];
                 if g > -2.0 && g < 60.0 && soft > 1.4 {
-                    g -= (warp(x, z) * 0.5 + 0.5).clamp(0.0, 1.0) * soft.min(7.0) * 0.8;
+                    // у старих землях хвилі дрібніші, щоб стіна ніде не ставала пологою
+                    g -= (warp(x, z) * 0.5 + 0.5).clamp(0.0, 1.0) * soft.min(if q.heart.is_some() { 3.4 } else { 7.0 }) * 0.8;
                 }
                 gap[k] = g;
                 let fine = n2(x, z);
@@ -442,6 +443,10 @@ impl Terrain {
                     let t = (hi - b) / step + big * 0.8;
                     let q = t.floor() + ss(0.12, 0.62, t.fract());
                     hi = lerp(hi, b + (q - big * 0.8) * step, 0.85 * ss(0.5, 3.0, g));
+                }
+                // підніжжя старих стін завжди круте: на них не вилізти
+                if q.heart.is_some() && g > 0.0 {
+                    hi = hi.max(b + lerp(2.7, 4.6, core(k)) * ss(0.0, lerp(1.5, 1.9, core(k)), g));
                 }
                 let lo = to / tk.max(0.0001) + rough * fine * ss(2.0, 10.0, g) + big * rough * ss(4.0, 30.0, g);
                 let kd = tk / s;
@@ -467,7 +472,9 @@ impl Terrain {
                         let to = c.to + n2(x, z) * 0.6;
                         // у серці річку вже прокопано, там різати треба лише стіни
                         let own = 1.0 - core(k) * ss(3.0, 0.0, gap[k]);
-                        self.hm[k] = lerp(self.hm[k], self.hm[k].min(to), ss(c.w + c.soft, c.w, d) * own);
+                        // між стінами вода лежить від кручі до кручі, без берега, яким можна піти
+                        let soft = if q.heart.is_some() { lerp(c.soft, 1.6, ss(1.0, 5.0, gap[k])) } else { c.soft };
+                        self.hm[k] = lerp(self.hm[k], self.hm[k].min(to), ss(c.w + soft, c.w, d) * own);
                     }
                 }
             }
@@ -1320,6 +1327,7 @@ impl Walk {
         let h = t.h;
         let m = h * 2 + 1;
         let layers = 1 + t.decks.len();
+        let steep = if w.def.wild.as_ref().is_some_and(|q| q.heart.is_some()) { 0.76 } else { 0.70 };
         let mut free = vec![vec![false; (m * m) as usize]; layers];
         let mut alt = vec![vec![0.0f32; (m * m) as usize]; layers];
         for j in 1..m - 1 {
@@ -1331,10 +1339,10 @@ impl Walk {
                 let k = (j * m + i) as usize;
                 let g = t.height(x, z);
                 alt[0][k] = g;
-                let mut ok = t.normal(x, z).y > 0.70 && g > WATER - 0.5;
+                let mut ok = t.normal(x, z).y > steep && g > WATER - 0.5;
                 // міст Вільшанки складено руками
-                if t.land == Land::Home && (x - 18.0).abs() < 3.5 && (-32.0..=-10.0).contains(&z) {
-                    (ok, alt[0][k]) = ((x - 18.0).abs() < 1.5, 1.5_f32.max(g));
+                if t.land == Land::Home && (x - 18.0).abs() < 3.5 && (-33.0..=-8.0).contains(&z) {
+                    (ok, alt[0][k]) = ((x - 18.0).abs() < 1.2, 1.5_f32.max(g));
                 }
                 for (e, d) in t.decks.iter().enumerate().filter(|q| q.1.open.get()) {
                     if let Some(y) = d.over(x, z, -0.3) {

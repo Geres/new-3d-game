@@ -33,10 +33,10 @@ void fragment(){
 	float r2 = texture(noise, vec2(p.x - p.y, wp.y * 3.0) * 0.17).r;
 	vec3 rock = mix(vec3(0.12, 0.12, 0.13), vec3(0.34, 0.325, 0.31), r1 * 0.6 + r2 * 0.4);
 	// пласти порід, мох і мул: кручі кожної землі мають своє обличчя
-	float bed = sin(wp.y * 1.15 + (a - 0.5) * 7.0 + (b - 0.5) * 1.6) * 0.5 + 0.5;
+	float bed = sin(wp.y * 1.15 + (a - 0.5) * (7.0 - 4.5 * sand) + (b - 0.5) * 1.6) * 0.5 + 0.5;
 	rock *= mix(1.0, 0.6 + 0.66 * smoothstep(0.25, 0.75, bed), clamp(0.34 + snow * 0.2 + sand * 0.5 - paved, 0.0, 1.0)) * (0.8 + 0.4 * a);
 	if (bog > 0.5) rock = mix(mix(vec3(0.055, 0.05, 0.032), vec3(0.17, 0.15, 0.09), r1 * 0.7 + r2 * 0.4), vec3(0.075, 0.12, 0.035), smoothstep(0.42, 0.62, b * 0.6 + r2 * 0.4));
-	else if (snow + sand + paved < 0.5) rock = mix(rock, vec3(0.12, 0.17, 0.055), 0.7 * smoothstep(0.5, 0.66, b * 0.55 + a * 0.45));
+	else if (snow + sand + paved < 0.5) rock = mix(rock * vec3(0.96, 0.93, 0.86), vec3(0.12, 0.17, 0.055), 0.82 * smoothstep(0.45, 0.62, b * 0.55 + a * 0.45));
 	if (paved > 0.5) rock = mix(vec3(0.13, 0.135, 0.155), vec3(0.31, 0.315, 0.34), r1 * 0.6 + r2 * 0.4) * (0.78 + 0.44 * a);
 	vec3 ashc = mix(vec3(0.085, 0.08, 0.085), vec3(0.25, 0.235, 0.23), b * 0.5 + c * 0.5);
 	float edge = (b - 0.5) * 0.9 + (c - 0.5) * 0.6;

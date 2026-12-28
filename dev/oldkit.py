@@ -163,12 +163,12 @@ class Old(Land):
         """Місце зі старого списку: номер зберігається, бо за ним пам'ятають дарунки."""
         p = dict(s.src['pois'][i], **k); kind = p['kind']
         near = min((q for l in s.curves for q in l), key=lambda q: math.dist(q[:2], (x, z)))
-        side = dict(hamlet=15, altar=12, shrine=11, mark=13, well=8, school=12).get(kind, 0)
+        side = dict(hamlet=21, altar=12, shrine=11, mark=13, well=8, school=12).get(kind, 0)
         if math.dist(near[:2], (x, z)) < side - 3:
             # дорога не має йти крізь хату чи вежу: місце відсувається вбік, туди, де вільніше
             best = None
-            for k in range(24):
-                a = k * math.pi / 12; u, v = near[0] + math.cos(a) * side, near[1] + math.sin(a) * side; w = min(s.road(u, v), side) * 2 + min(s.gap(u, v), 12) * .5 - math.dist((u, v), (x, z)) * .15 - 30 * (not s.free(u, v, 8)) - 30 * s.hole(u, v, 12) - 30 * (max(abs(u), abs(v)) > 338)
+            for k in range(48):
+                a = k * math.pi / 24; u, v = near[0] + math.cos(a) * side, near[1] + math.sin(a) * side; w = min(s.road(u, v), side) * 2 + min(s.gap(u, v), 12) * .5 - math.dist((u, v), (x, z)) * .15 - 30 * (not s.free(u, v, 8)) - 30 * s.hole(u, v, 12) - 30 * (max(abs(u), abs(v)) > 338)
                 if best is None or w > best[0]: best = (w, u, v)
             x, z = best[1:]; yaw = None if yaw is None or kind != 'mark' else yaw
         r = r or dict(hamlet=20, altar=12, shrine=11, mark=12.5, well=7, view=9, school=11)[kind]

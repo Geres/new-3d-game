@@ -294,6 +294,12 @@ pub async fn run() {
             wm().side_state();
             wm().beacons();
         }
+        // DAWN=1,2: обличчя землі у фіналі
+        if let Some(k) = std::env::var("DAWN").ok().and_then(|q| q.parse().ok()) {
+            let mut s = gm();
+            (s.dawn, s.stage, s.city, s.snow, s.bog, s.sand) = (k, 4, 6, 6, 6, 6);
+            s.won.push("c_lady".into());
+        }
         // Q=0..2: якість графіки
         if let Some(q) = std::env::var("Q").ok().and_then(|q| q.parse().ok()) {
             gs::cfg_mut().quality = q;
