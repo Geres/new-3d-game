@@ -193,9 +193,11 @@ BATTLE drown_3 | Площа без берега | flood | 0.4 | 1.05 | un_knight
 BATTLE drown_4 | Сходи з мисками | flood | 0.55 | 1.08 | un_headless 2, un_vampires 8, un_mourners 9, un_guards 10 | Жодної миски не перекинуто. Вони обходять їх навіть у бою.
 BATTLE drown_5 | Варта тронної зали | ruin | 0.75 | 1.1 | un_lich 1, un_knights 9, un_archers 10, un_headless 2, un_ghosts 10 | Сльози в них є. Обличь немає, а сльози є.
 BATTLE drown_6 | Протерта стіна | ruin | 0.9 | 1.15 | ash_knights 10, fire_elementals 8, embers 10, great_fire 2, ash_archers 10 | Крізь шпалери з ліліями проступає сіре. Потім сіре робить крок.
+GOAL hold | 7 | | Мета: вистояти сім раундів, доки попіл лізе крізь стіну. | 3 embers 10, 5 ash_knights 10
 BATTLE drown_7 | Ринок на даху | flood | 0.3 | 0.95 | bog_snakes 10, bog_hoppers 10, un_vampires 5, drowners 10, bog_spiders 10 | Сом дивиться з вікна третього поверху й засуджує.
 BATTLE drown_8 | Двір Її Величності | bog | 0.55 | 1.05 | frogs 10, bog_hoppers 10, bog_witches 10, trolls 6, elder_wolves 5 | «Ква!» Переклад: «Вторгнення! До зброї! Де моя муха?»
 BATTLE drown_9 | Міст, якого не видно | flood | 0.7 | 1.08 | un_knights 8, un_headless 1, bog_snakes 10, ice_elementals 7, drowners 10 | Стоять рівно, по коліно у воді. Під ними двадцять ліктів глибини.
+GOAL ritual | 5 | | Мета: здолати перший загін за п'ять раундів, доки міст не заросло тванню. | 6 bog_spiders 10
 BATTLE drown_10 | Запізніла зміна | ruin | 0.95 | 1.18 | un_headless 3, un_knights 9, un_lich 1, un_archers 10, un_guards 10 | «Чому не за статутом стоїте?!»
 BATTLE drown_boss | Король Остромир | ruin | 1 | 1.38 | un_lich 1, un_headless 3, un_knights 9, un_vampires 9, un_mourners 9 | Він сидить на троні, вода йому по груди. Корона тримається на голові, бо їй так звеліли.
 PHASE 50 | Завтра! Я обіцяю вам завтра! | un_ghosts 10, drowners 10 | heal=20 rage=20

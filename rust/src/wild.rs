@@ -104,6 +104,7 @@ pub struct Deck {
     pub b: Vector3,
     pub w: f32,
     pub arc: f32,
+    pub lap: f32,
     pub kind: &'static str,
     pub need: Option<crate::db::Id>,
     /// Чи міст уже є.
@@ -121,7 +122,10 @@ impl Deck {
         (q.dot(d) / l, q.x * d.y - q.y * d.x)
     }
     pub fn at(&self, t: f32) -> f32 {
-        lerp(self.a.y, self.b.y, t) + self.arc * 4.0 * t * (1.0 - t)
+        let l = self.len();
+        let e = self.lap.min(l * 0.3);
+        let u = ((t * l - e) / (l - e * 2.0)).clamp(0.0, 1.0);
+        lerp(self.a.y, self.b.y, u) + self.arc * 4.0 * u * (1.0 - u)
     }
     /// Висота помосту над точкою, якщо він над нею є.
     pub fn over(&self, x: f32, z: f32, pad: f32) -> Option<f32> {
@@ -471,7 +475,7 @@ impl Terrain {
                 let c = self.cell(p[0] + dir.x * s * 2.2, p[2] + dir.y * s * 2.2);
                 v3(p[0], if p[1] < -900.0 { self.hm[c] + 0.06 } else { p[1] }, p[2])
             };
-            let deck = Deck { a: end(d.a, -1.0), b: end(d.b, 1.0), w: d.w, arc: d.arc, kind: d.kind.s(), need: d.need, open: std::cell::Cell::new(d.need.is_none_or(|b| g::won(&b))) };
+            let deck = Deck { a: end(d.a, -1.0), b: end(d.b, 1.0), w: d.w, arc: d.arc, lap: d.lap, kind: d.kind.s(), need: d.need, open: std::cell::Cell::new(d.need.is_none_or(|b| g::won(&b))) };
             for (p, s) in [(deck.a, -1.0), (deck.b, 1.0)] {
                 let r = d.w * 0.5 + 3.5;
                 for j in range(p.z - r, p.z + r) {
@@ -483,6 +487,16 @@ impl Terrain {
                         }
                         let k = j * n + i;
                         self.hm[k] = lerp(self.hm[k], p.y - 0.05, ss(r, r - 2.6, dist2(x, z, p.x, p.z)) * ss(2.0, 0.0, gap[k]));
+                    }
+                }
+            }
+            // горби ґрунту не стирчать крізь настил, що лежить на землі
+            let r = d.w * 0.5 + 2.0;
+            for j in range(deck.a.z.min(deck.b.z) - r, deck.a.z.max(deck.b.z) + r) {
+                for i in range(deck.a.x.min(deck.b.x) - r, deck.a.x.max(deck.b.x) + r) {
+                    let k = j * n + i;
+                    if gap[k] < 1.0 && let Some(h) = deck.over(world(i), world(j), 1.6) {
+                        self.hm[k] = self.hm[k].min(h - 0.06);
                     }
                 }
             }
@@ -666,6 +680,8 @@ pub struct Thing {
     pub mesh: Gd<ArrayMesh>,
     pub lights: Vec<(Vector3, Color, f32)>,
     pub solid: f32,
+    /// Опори прохідних речей: x, z, радіус.
+    pub posts: Vec<(f32, f32, f32)>,
 }
 /// Річ за назвою: `@…` росте тут, решта береться з пам'ятників рас.
 fn thing(kind: &str, seed: u64) -> Thing {
@@ -676,13 +692,20 @@ fn thing(kind: &str, seed: u64) -> Thing {
         let m = merged(&[art::part(kind, Transform3D::IDENTITY)], Color::WHITE);
         let mesh = m.get_mesh().unwrap().cast::<ArrayMesh>();
         m.free();
-        return Thing { mesh, lights: vec![], solid: 0.6 };
+        return Thing { mesh, lights: vec![], solid: 0.6, posts: vec![] };
     }
+    // чого раса не має, замінює найближче: людські землі обходяться без стягів і других хат
+    let has = |k: &str| monument::KINDS.contains(&k);
+    let near = if has(kind) {
+        kind.to_string()
+    } else {
+        let (kin, what) = kind.split_once('_').unwrap_or((kind, ""));
+        let k = format!("{kin}_{}", if what.starts_with("house") { "house" } else if what == "banner" || what == "fence" { "lamp" } else { "prop1" });
+        if has(&k) { k } else { "salt_prop1".into() }
+    };
+    let kind = near.as_str();
     let m = monument::build(kind, seed);
-    let n = merged(&m.parts, Color::WHITE);
-    let mesh = n.get_mesh().unwrap().cast::<ArrayMesh>();
-    n.free();
-    Thing { mesh, lights: m.lights, solid: m.solid }
+    Thing { mesh: monument::mesh(kind, seed), lights: m.lights, solid: m.solid, posts: m.posts }
 }
 /// Зайняті місця: x, z, радіус.
 struct Taken(HashMap<(i32, i32), Vec<[f32; 3]>>);
@@ -822,7 +845,7 @@ impl World {
             }
             // тіло мосту: короткі плити вздовж дуги й поручні, щоб не впасти
             let len = d.len();
-            let cut = if d.arc.abs() > 0.1 { (len / 2.5).ceil() } else { (len / 12.0).ceil() } as i32;
+            let cut = if d.arc.abs() > 0.1 || (d.a.y - d.b.y).abs() > 0.15 { (len / 2.5).ceil() } else { (len / 12.0).ceil() } as i32;
             let dir = v3(d.b.x - d.a.x, 0.0, d.b.z - d.a.z) / len;
             let side = v3(-dir.z, 0.0, dir.x);
             let at = |t: f32| d.a + dir * (len * t) + v3(0.0, d.at(t) - d.a.y, 0.0);
@@ -915,7 +938,16 @@ impl World {
                     self.blockers.push([d.x, d.z, r]);
                 }
             }
-            for (o, c, r) in o.lights.iter().take(3) {
+            if !d.hang && !d.float && o.solid < 0.05 {
+                for (x, z, r) in &o.posts {
+                    let q = t * v3(*x, 0.0, *z);
+                    if self.t.open(q.x, q.z) < 3.0 {
+                        self.solid(q.x, q.z, (r * d.s).max(0.2), 6.0);
+                    }
+                }
+            }
+            // великі речі світяться самі, справжніх ламп вистачить двох
+            for (o, c, r) in o.lights.iter().take(if d.kind.ends_with("_big") { 2 } else { 1 }) {
                 self.far_lamp(*c, 2.2, r * d.s.clamp(0.7, 1.6), t * *o, 62.0);
             }
         }
@@ -977,7 +1009,7 @@ impl World {
                     let tall = if path.contains("Tree") || path.contains("Pine") { 7.0 } else { 1.5 };
                     let m = self.mesh_of(path, tall, if tall > 2.0 { 0.08 } else { 0.1 }, tint, 0.35);
                     let w = if path.contains("Rock") { 1.3 } else if path.starts_with("Tw") { 0.7 } else if tall > 2.0 { 0.38 } else { 0.0 };
-                    (m.clone(), Thing { mesh: Default::default(), lights: vec![], solid: w })
+                    (m.clone(), Thing { mesh: Default::default(), lights: vec![], solid: w, posts: vec![] })
                 } else {
                     let t = thing(kind, k as u64 + 11 + i as u64 * 7);
                     let mut mesh = t.mesh.clone();
@@ -1242,6 +1274,10 @@ impl Walk {
             }
         }
         s
+    }
+    pub fn on_deck(&self, k: usize, x: f32, z: f32) -> bool {
+        let h = self.m / 2;
+        self.seen[k + 1][((z.round() as i32 + h) * self.m + x.round() as i32 + h) as usize]
     }
     /// Чи досяжне місце з точністю до `r`.
     pub fn hits(&self, x: f32, z: f32, r: f32) -> bool {

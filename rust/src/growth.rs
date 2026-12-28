@@ -551,7 +551,7 @@ pub fn grow(kind: &str, seed: u64) -> Thing {
             let mut a = ArrayMesh::new_gd();
             a.add_surface_from_arrays(PrimitiveType::TRIANGLES, &q.surface_get_arrays(0));
             a.surface_set_material(0, &m);
-            return keep(key, Thing { mesh: a, lights, solid: 0.0 });
+            return keep(key, Thing { mesh: a, lights, solid: 0.0, posts: vec![] });
         }
         "fall" => {
             // стрімчак рідини завширшки 7 і заввишки 30: верх у нулі
@@ -575,7 +575,7 @@ pub fn grow(kind: &str, seed: u64) -> Thing {
             m.set_shader_parameter("emit", &e.to_variant());
             m.set_shader_parameter("speed", &v.to_variant());
             a.surface_set_material(0, &m);
-            return keep(key, Thing { mesh: a, lights, solid: 0.0 });
+            return keep(key, Thing { mesh: a, lights, solid: 0.0, posts: vec![] });
         }
         "yurt" => {
             let c = [rgb(1.0, 0.72, 0.5), rgb(0.9, 0.8, 0.62), rgb(0.95, 0.55, 0.4)][seed as usize % 3];
@@ -619,7 +619,7 @@ pub fn grow(kind: &str, seed: u64) -> Thing {
     if let Some(l) = late {
         l(&mut rest, &mut mesh);
     }
-    keep(key, Thing { mesh, lights, solid })
+    keep(key, Thing { mesh, lights, solid, posts: vec![] })
 }
 fn keep(key: (String, u64), t: Thing) -> Thing {
     MADE.with(|m| m.borrow_mut().insert(key, t.clone()));

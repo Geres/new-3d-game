@@ -52,9 +52,9 @@ class Land:
         s.d['zones'].append(dict(x=x, z=z, r=r, kind=kind)); s.w['outs'].append(dict(dict(x=x, z=z, r=r, soft=6, tint=[0, 0, 0, 0]), **k))
     def cut(s, pts, w, to, soft=4.0): s.w['cuts'].append(dict(p=[[float(a), float(b)] for a, b in pts], w=w, to=to, soft=soft))
     def mound(s, x, z, r, h, steep=.8): s.w['mounds'].append([x, z, r, h, steep])
-    def deck(s, a, b, w=4.5, kind='wood', arc=0.0, need=None):
+    def deck(s, a, b, w=4.5, kind='wood', arc=0.0, need=None, lap=None):
         a = [a[0], a[2] if len(a) > 2 else AUTO, a[1]]; b = [b[0], b[2] if len(b) > 2 else AUTO, b[1]]
-        s.w['decks'].append(dict(a=[float(v) for v in a], b=[float(v) for v in b], w=float(w), kind=kind, arc=float(arc), **(dict(need=need) if need else {})))
+        s.w['decks'].append(dict(a=[float(v) for v in a], b=[float(v) for v in b], w=float(w), kind=kind, arc=float(arc), **(dict(need=need) if need else {}), **(dict(lap=lap) if lap else {})))
     def short(s, pts, need, hw=5.0, at=.8, kind=None):
         """Зріз між двома місцями: вузька ущелина, завалена, доки не здолано `need`. Точки (x, z, висота), завал на частці `at`."""
         c = s.lane(pts, hw, road=False); i = int(len(c) * at); a, b = c[i], c[min(i + 1, len(c) - 1)]
@@ -86,6 +86,13 @@ class Land:
                 dx, dz = abs(X) - rx, abs(Z) - rz; g = min(g, math.hypot(max(dx, 0), max(dz, 0)) + min(max(dx, dz), 0))
             else: g = min(g, (math.hypot(X / rx, Z / rz) - 1) * min(rx, rz))
         return g
+    def floor(s, x, z):
+        """Висота найближчої дороги чи зали."""
+        b = (99, 0)
+        for c in s.curves:
+            for q in c: b = min(b, (math.dist(q[:2], (x, z)) - q[3], q[2]))
+        for h in s.w['halls']: b = min(b, (math.dist(h[:2], (x, z)) - max(h[2], h[3]), h[5]))
+        return b[1]
     def road(s, x, z):
         d = 99.0
         for c in ([s.main] if not s.curves else s.curves):
@@ -103,7 +110,9 @@ class Land:
     # --- місця
     def gates(s, a, b):
         s.w['gate_in'], s.w['gate_out'] = list(map(float, a)), list(map(float, b))
-        for p in (a, b): s.take(*p, 7); s.flat(*p, 5)
+        for p in (a, b):
+            if s.gap(*p) > -7: s.w['halls'].append([float(p[0]), float(p[1]), 9.5, 9.5, 0., s.near(*p)[2] if s.gap(*p) > 4 else s.floor(*p), 0.])
+            s.take(*p, 7); s.flat(*p, 5)
     def site(s, id, x, z, yaw=None):
         if yaw is None:
             _, _, _, (dx, dz), _ = s.near(x, z); yaw = heading(dx, dz)
@@ -118,6 +127,7 @@ class Land:
         s.w['spots'][k] = [round(x, 1), round(z, 1)]
         if r: s.take(x, z, r); s.flat(x, z, 2.5, 2)
     def poi(s, kind, x, z, name, text='', key='', yaw=None):
+        if kind == 'view' and name in s.MON: s.mon(*s.MON[name], x, z)
         r = dict(hamlet=17.5, altar=8, school=7.5, shrine=6.8, well=3.4, view=3)[kind]
         if yaw is None:
             px, pz, *_ = s.near(x, z); yaw = math.degrees(math.atan2(px - x, pz - z)) if math.dist((px, pz), (x, z)) > 3 else 0
@@ -137,6 +147,25 @@ class Land:
     def put(s, kind, x, z, yaw=0.0, k=1.0, dy=0.0, r=None, **e):
         s.w['decor'].append(dict(dict(kind=kind, x=round(x, 1), z=round(z, 1), yaw=round(yaw, 1), s=round(k, 2), dy=dy), **e))
         if r is not None and r > 0: s.take(x, z, r)
+    # назва напису → (вид, розмір, відстань від середини до напису, радіус); None замість відстані: проходять наскрізь, стоїть на дорозі
+    MON = {}
+    def mon(s, kind, k, front, solid, x, z):
+        """Пам'ятник за написом: лицем до дороги, спиною до стіни."""
+        px, pz, _, (dx, dz), _ = s.near(x, z)
+        if front is None:
+            s.put(kind, px, pz, math.degrees(math.atan2(-dx, -dz)), k); return
+        if front == 0: s.put(kind, x, z, math.degrees(math.atan2(px - x, pz - z)), k); return
+        l = math.dist((px, pz), (x, z)) or 1; ux, uz = (x - px) / l, (z - pz) / l
+        # якщо позаду тісно, шукаємо бік, де ґрунту більше
+        d = front * k + 3.2; best = None
+        for a in range(0, 360, 12):
+            c, q = math.cos(math.radians(a)), math.sin(math.radians(a)); vx, vz = ux * c - uz * q, ux * q + uz * c
+            X, Z = x + vx * d, z + vz * d
+            if s.road(X, Z) < solid * k + 3.5: continue
+            v = max(0, s.gap(X, Z) + solid * k * .7) * 2 + (180 - abs(180 - a)) * .06 + (0 if s.free(X, Z, solid * k) else 60) + (50 if s.hole(X, Z, solid * k) else 0)
+            if best is None or v < best[0]: best = (v, X, Z)
+        if best is None: print('  немає місця:', kind, x, z); return
+        _, X, Z = best; s.put(kind, X, Z, math.degrees(math.atan2(x - X, z - Z)), k, r=solid * k + .8); s.flat(X, Z, max(4, solid * k), 4)
     def big(s, x, z, yaw, k, r, *say):
         """Головний пам'ятник і напис поруч."""
         s.put(s.w['kin'] + '_big', x, z, yaw, k, r=r)
@@ -243,6 +272,26 @@ class Land:
         d = s.d; c = len(d['sites']) + len(d['stones']) + len(d['finds']) + len(d['boxes']) + len(d['pois']) + len(d['camps'])
         L = sum(math.dist(a[:2], b[:2]) for a, b in zip(s.main, s.main[1:]))
         print(f"{s.id:7} місць {c:3} (бої {len(d['sites'])}, скрині {len(d['boxes'])}, знахідки {len(d['finds'])}, місця {len(d['pois'])}, камені {len(d['stones'])}) дорога {L:.0f} м, оздоби {len(s.w['decor'])}, {len(t)//1024} КБ")
+    def vista(s, only=None):
+        """Точки для знімків: вхід, міст, усі пам'ятники й кінець. Рядки для out/vista.json."""
+        out = []; look = lambda x, z, tx, tz: round(math.atan2(-(tx - x), -(tz - z)), 2)
+        i = min(6, len(s.main) - 8); a, b = s.main[i], s.main[i + 7]; out.append((a[0], a[1], look(a[0], a[1], b[0], b[1])))
+        def to(tx, tz, d, k=1.5):
+            best = None
+            for r in (d, d * 1.25, d * .8):
+                for g in range(0, 360, 15):
+                    x, z = tx + r * math.cos(math.radians(g)), tz + r * math.sin(math.radians(g))
+                    if s.gap(x, z) > -3 or s.hole(x, z, 1): continue
+                    # по дорозі до цілі нічого не заступає
+                    v = sum(max(0, q[2] + 1.6 - seg_dist(q[0], q[1], (x, z), (tx, tz))[0]) for q in s.busy if q[2] < 14 and math.dist(q[:2], (tx, tz)) > q[2] + 1) + s.road(x, z) * .15 + abs(r - d) * .05
+                    if best is None or v < best[0]: best = (v, x, z)
+            if best: out.append((best[1], best[2], look(best[1], best[2], tx, tz)))
+        big = [(q['x'], q['z'], q['s']) for q in s.w['decor'] if any(q['kind'] == m[0] and (m[2] is None or m[2] > 3) for m in s.MON.values()) and not q.get('float')]
+        for x, z, k in big: to(x, z, 15 + 9 * k)
+        for d in s.w['decks'][1:2] + s.w['decks'][-3:-2]:
+            m = (d['a'][0] + d['b'][0]) / 2, (d['a'][2] + d['b'][2]) / 2; to(*m, 17)
+        for n, (x, z, y, rx, rz) in list(s.names.items())[1:4]: to(x, z, min(rx, rz) * .8)
+        return [[s.id, round(x, 1), round(z, 1), w, f'{s.id}{i}', .42] for i, (x, z, w) in enumerate(out) if only is None or i in only]
     def plan(s, path):
         """Креслення землі для ока."""
         from PIL import Image, ImageDraw

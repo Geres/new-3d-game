@@ -197,9 +197,11 @@ BATTLE silver_4 | Сходи під водою | elf | 0.55 | 1.08 | el_owls 9, 
 BATTLE silver_5 | Срібна галявина | elf | 0.7 | 1.1 | el_unicorns 4, el_moonbows 9, el_stagriders 10, el_owls 8 | Єдинороги б'ють копитом. З вибаченнями в очах.
 BATTLE silver_6 | Коріння, що чує | elf | 0.88 | 1.14 | el_oaks 5, el_owls 9, dawnspears 3, elder_wolves 9, el_unicorns 3 | Дерева стали тісніше. Стежки немає. Стежка передумала.
 BATTLE silver_7 | Академія ночі | elf | 0.3 | 0.95 | el_owls 9, el_wardens 10, el_leafmaids 10, great_eagles 7 | «Опонент стверджує, що світло існує. Спростуймо опонента!»
+GOAL head | 0 | | Мета: здолати голову академії. Учні без нього самі вийдуть на сонце. |
 BATTLE silver_8 | Гурт, що не спинився | elf | 0.5 | 1.05 | el_dancers 10, whisperers 10, el_dancers 9, el_moonbows 8, el_owls 6 | Музики немає. Вони танцюють під стукіт твого серця. І збиваються.
 BATTLE silver_9 | Ті, що підслуховували | cave | 0.7 | 1.08 | dk_needles 10, dk_knives 10, dk_spiders 10, bog_spiders 10, dk_hunters 5 | Вони не чекали гостей у дуплі. Хтось ховає за спину нотний зошит.
 BATTLE silver_10 | Замість крил | ash | 0.95 | 1.18 | great_fire 5, fire_elementals 9, ash_knights 10, elder_wolves 9, embers 10 | За спиною тепло і хтось стукає зсередини: раз, два.
+GOAL hold | 8 | | Мета: стати замість крил. Вистояти вісім раундів, доки дракон не може підвестися. | 3 ash_archers 10, 6 fire_elementals 9
 BATTLE silver_boss | Матір Пущі | elf | 1 | 1.38 | el_mother 1, el_oaks 5, el_unicorns 5, el_owls 9, el_moonbows 9 | Ліс підводиться. Увесь одразу. Птахи в ньому навіть не прокидаються.
 PHASE 50 | Тс-с-с! Не розбудіть їх! | el_oaks 3, el_wardens 10 | heal=25 def=4
 BATTLE r_silver1 | Голодні вовки | elf | 0 | 0.35 | wolves 10, elder_wolves 4 | Тут їм нема кого лякати. Ельфи не лякаються, ельфи засуджують.

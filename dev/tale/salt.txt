@@ -209,11 +209,13 @@ NOTE Лоція Оверка | «Курс захід. Курс захід. Ку�
 BATTLE salt_1 | Сірі на соляних ямах | sea | 0 | 0.95 | cinders 10, ash_walkers 9, ash_archers 8, embers 8 | Сіль під ногами біла, а вони йдуть і лишають сірі сліди.
 BATTLE salt_2 | Берег розбитих човнів | sea | 0.15 | 1.0 | sellswords 6, ash_wolves 9, sellswords 6, ash_archers 9 | Мародери ділять чужі валізи. Одному дісталася дитяча, і він не знає, куди очі подіти.
 BATTLE salt_3 | Мокрі гості | sea | 0.35 | 1.05 | drowners 10, bog_hoppers 10, drowners 9, bog_snakes 7 | Вони виходять із води по одному, наче теж стоять у черзі.
+GOAL guard | 0 | militia 10 | Мета: вберегти намети втікачів. Люди стоять за твоїм строєм і не мають куди йти. |
 BATTLE salt_4 | Варта без платні | ruin | 0.5 | 1.05 | sellswords 9, swords 8, ash_archers 7, stray_wolves 10 | «Нам винні за весну! Ти платитимеш?»
 BATTLE salt_5 | Міль на світло | ruin | 0.7 | 1.1 | ash_knights 9, embers 10, ash_archers 10, ash_walkers 10, wind_spirits 5 | Промінь ковзає схилом, і за ним, наче прив'язані, повертають голови сірі.
 BATTLE salt_6 | Бухта без дна | sea | 0.35 | 0.95 | drowners 10, clay_golems 6, drowners 8, bog_snakes 9 | Дзвін чути з-під води. Ті, що навколо нього, підспівують.
 BATTLE salt_7 | Сітка з характером | sea | 0.55 | 1.05 | bog_spiders 9, drowners 10, bog_spiders 8, frogs 8 | Сітка підводиться. Вона вже має ноги, і чужі.
 BATTLE salt_8 | Печера з олією | ruin | 0.7 | 1.1 | embers 10, cinders 10, fire_elementals 3, ash_knights 8 | Іскри бігають над діжками й дуже стараються не впасти.
+GOAL ritual | 4 | | Мета: здолати перший загін за чотири раунди, інакше олія спалахне й прикличе своїх. | 5 fire_elementals 5
 BATTLE salt_9 | Каюта зайнята | sea | 0.85 | 1.15 | ash_archers 10, sellswords 8, ash_knights 10, night_hags 9 | «Зайнято!» каже хтось із шафи. З усіх шаф одразу.
 BATTLE salt_10 | Соляна застава | ruin | 0.95 | 1.2 | ash_knights 10, clay_golems 9, wind_spirits 9, ash_archers 10, swords 8 | Стояли тут, доки не вкрилися сіллю. Під сіллю попіл. Під попелом нікого. | at=pocket6
 BATTLE salt_boss | Той, хто світить | ruin | 1 | 1.35 | great_fire 1, embers 10, light_spirits 8, ash_archers 10, ash_knights 10 | Лампа вже не в маяку. Лампа в ньому.

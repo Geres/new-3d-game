@@ -188,8 +188,10 @@ NOTE Афіша амфітеатру | «Сьогодні: мовчання у �
 BATTLE under_1 | Павутинні ворота | cave | 0 | 0.95 | dk_spiders 9, bog_spiders 10, dk_knives 10, dk_needles 10, dk_whisper 7 | Сітка дзвенить від кожного кроку. Хтось уміє читати цю музику.
 BATTLE under_2 | Міст-нитка | cave | 0.2 | 1.0 | dk_hunters 7, dk_whisper 10, dk_spiders 10, dk_needles 10, whisperers 10 | «Тихіше. Тихіше! ТИХІШЕ!»
 BATTLE under_3 | П'ять викликів на дуель | cave | 0.35 | 1.05 | dk_duel 9, dk_knives 10, dk_duel 7, dk_whisper 10 | Стоять рядком і знімають рукавички. Усі ліві.
+GOAL guard | 0 | dk_knives 10 | Мета: вберегти Тінька та його приятелів. Правду за обідом треба пережити. |
 BATTLE under_4 | Німий амфітеатр | cave | 0.55 | 1.08 | dk_arachne 3, dk_hunters 9, dk_spiders 10, dk_whisper 10, dk_duel 7 | Глядачі не ворухнулися. Глядачі ставлять ґудзики.
 BATTLE under_5 | Вогнище на межі | cave | 0.7 | 1.1 | ash_knights 10, great_fire 5, fire_elementals 9, dk_arachne 2, ash_archers 10 | Попіл лізе між двома народами, туди, де дев'ять років було порожньо.
+GOAL hold | 7 | | Мета: втримати вогнище сім раундів. Два народи йдуть до нього з двох боків. | 3 embers 10, 5 ash_wolves 10
 BATTLE under_6 | Лігво з колисками | cave | 0.88 | 1.14 | dk_arachne 5, dk_priestess 3, dk_spiders 10, dk_hunters 9, dk_whisper 10 | Кокони гойдаються. Хтось наспівує без слів.
 BATTLE under_7 | Гості з ліхтарями | cave | 0.3 | 0.95 | sellswords 10, dk_duel 8, light_spirits 10, black_knight 3, warlocks 8 | «Торг доречний, відьомське кодло!» Доречний, кивають тіні. Дуже доречний.
 BATTLE under_8 | Перекупники павуків | cave | 0.5 | 1.02 | gb_barrels 9, gb_rockets 7, sellswords 10, gb_rats 10, gb_troll 2 | «Восьминоге, живе, майже нове! Хто дасть більше?»

@@ -197,12 +197,14 @@ NOTE Афіша | «Сьогодні! Бій хати з хатою! Мешка�
 BATTLE dump_1 | Іржава ватага | dump | 0 | 0.95 | gb_thieves 10, gb_barrels 10, gb_rats 10, gb_troll 3, gb_slings 10 | «Це наше! І це наше! І ти наша!»
 BATTLE dump_2 | Нутро чобота | dump | 0.2 | 1.0 | gb_rockets 9, gb_troll 4, gb_barrels 10, bog_spiders 10, gb_rats 10 | Тут темно, тепло й дуже чоботом.
 BATTLE dump_3 | Мисливці за металом | dump | 0.35 | 1.05 | gb_hut 3, gb_dreams 8, gb_rockets 9, clay_golems 10, gb_thieves 10 | «Оте блискуче! І оте гостре! І оту ноги-руки-меч!»
+GOAL guard | 0 | gb_barrels 10 | Мета: вберегти майстерню Клепки. Його помічники тримають бочки й дуже не хочуть вибухнути. |
 BATTLE dump_4 | Канатна дорога | dump | 0.55 | 1.08 | gb_hut 4, gb_rockets 9, gb_dreams 9, gb_troll 4, wind_spirits 10 | Хата йде назустріч. З ґанком, із курми, з дуже злою бабусею.
 BATTLE dump_5 | Ярмарок без правил | dump | 0.7 | 1.1 | black_knight 6, gb_troll 6, gb_dreams 9, sellswords 10, gb_rockets 9 | Єдине правило: немає правил. Друге правило: перше не діє.
 BATTLE dump_6 | Подвір'я Жука | dump | 0.88 | 1.14 | siege_bows 6, gb_hut 5, gb_troll 5, gb_rockets 9, gb_barrels 10 | Земля здригається рівно: туп, туп. Залога цілиться рівно: клац, клац.
 BATTLE dump_7 | Стайня шахраїв | dump | 0.3 | 0.95 | gb_rats 10, gb_thieves 10, gb_dreams 8, gb_troll 4, or_nets 10 | За ґратами щур у нашийнику. Дивиться на викрадачів, як на погану погоду.
 BATTLE dump_8 | Друга мапа з борщем | dump | 0.5 | 1.02 | gb_barrels 10, gb_hut 4, sellswords 10, or_wolves 10, gb_slings 10 | «Наша мапа справжніша! У нас борщ із сметаною!»
 BATTLE dump_9 | Кошмари в коморі | cave | 0.7 | 1.08 | phantoms 10, gb_dreams 9, un_ghosts 10, black_knight 4, night_hags 10 | Один схожий на іспит. Другий на тещу. Третій просто дивиться.
+GOAL head | 0 | | Мета: здолати найстрашніший кошмар, він іде першим. Решта розвіється. |
 BATTLE dump_10 | Безбілетники | dump | 0.85 | 1.12 | sellswords 10, gb_rockets 9, or_ogre 5, gb_rats 10, or_fangs 9 | «Який корабель? Це готель!»
 BATTLE dump_11 | Змова за купою | dump | 0.95 | 1.2 | gb_beetle 1, gb_troll 6, gb_dreams 9, gb_rockets 9, gb_thieves 10 | Шепочуть так голосно, що чути в Степу. | at=pocket5 yaw=20
 BATTLE dump_boss | Залізний Жук | dump | 1 | 1.4 | gb_beetle 1, gb_hut 6, gb_troll 6, gb_rockets 9, siege_bows 5 | Він гуде, парує й кліпає одним ліхтарем. На боці крейдою: «Клепка + Жук = друзі».

@@ -220,12 +220,14 @@ BATTLE rift_1 | Ринок угод | rift | 0 | 0.95 | dm_scribes 9, dm_horned 
 BATTLE rift_2 | Перша брама | rift | 0.2 | 1.0 | dm_minotaur 5, dm_horned 10, dm_pain 3, dm_sparks 10, dm_eaters 9 | Стулки дихають. Засув облизується.
 BATTLE rift_3 | Чорне скло | rift | 0.35 | 1.05 | dm_pain 5, dm_tormentors 10, dm_minotaur 5, great_fire 5, dm_scribes 9 | Кожен твій крок у склі робить хтось інший.
 BATTLE rift_4 | Друга брама | rift | 0.55 | 1.08 | dm_minotaur 6, great_fire 6, dm_pain 5, dm_eaters 9, dm_scribes 9 | Брама з вогню. Вона дивиться на Іскру, наче впізнала.
+GOAL ritual | 5 | | Мета: здолати перший загін за п'ять раундів, доки брама не зачинилася. | 6 dm_horned 10
 BATTLE rift_5 | Остання брама | rift | 0.7 | 1.1 | dm_arch 1, dm_minotaur 6, dm_pain 6, dm_eaters 9, dm_horned 10 | Дубова стулка. Залізний засув. Тільки стоїть вона тут, на краю всього.
 BATTLE rift_6 | Варта Відсотка | rift | 0.88 | 1.14 | dm_dragon 1, dm_arch 1, dm_pain 6, dm_minotaur 6, dm_eaters 9 | «За вхід сто відсотків. За вихід ще сто.»
 BATTLE rift_7 | Плітки біля буряка | rift | 0.3 | 0.95 | dm_tormentors 10, dm_scribes 9, dm_pain 4, dm_eaters 9, dm_sparks 10 | «А тоді його потерли! На тертці!» Буряк здригнувся.
 BATTLE rift_8 | Ті, що стирають стрілки | rift | 0.5 | 1.02 | dm_imps 10, dm_minotaur 5, dm_scribes 9, dm_pain 5, dm_horned 10 | У кожного в руці мокра ганчірка. Хихочуть.
 BATTLE rift_9 | Три королі й табуретка | rift | 0.7 | 1.08 | gb_king 1, un_lich 6, dm_arch 1, black_knight 6, dm_pain 5 | Табуретка, як не дивно, найдостойніша.
 BATTLE rift_10 | Галаслива молодь | rift | 0.95 | 1.2 | dm_dragon 1, dm_arch 2, dm_minotaur 6, great_fire 6, dm_eaters 9 | «Діду! Діду! Ну хоч сірник!»
+GOAL hold | 8 | | Мета: відбивати галасливу молодь вісім раундів. Тихо! Дракон спить. | 4 dm_imps 10, 6 dm_tormentors 10
 BATTLE rift_boss | Архідемон Відсоток | rift | 1 | 1.42 | dm_arch 1, dm_dragon 2, dm_minotaur 6, dm_pain 6, dm_scribes 9 | У нього пенсне, три роги й рахівниця. Рахівниця клацає сама.
 PHASE 50 | Пеня! Нараховую пеню! | dm_imps 10, dm_horned 10 | rage=35 heal=15
 BATTLE r_rift1 | Біси на перерві | rift | 0 | 0.36 | dm_imps 10, dm_sparks 10, dm_horned 8 | Грають у карти на чужі гріхи.
