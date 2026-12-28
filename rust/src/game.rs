@@ -384,7 +384,7 @@ fn usable(u: &Use) -> bool {
         Act::Chest => !s.chest,
         Act::Box { key, need, .. } => !g::found(key) && need.is_none_or(g::found),
         Act::Gate(to) if w().land.wild() => crate::wild::place(to) < crate::wild::place(w().land.id()) || crate::wild::open(to),
-        Act::Gate(to) if crate::wild::NEW.contains(to) => crate::wild::open(to),
+        Act::Gate(to) if crate::wild::NEW.contains(to) => crate::wild::open(to) && (w().land != crate::terrain::Land::Sand || s.sand >= 6),
         Act::Gate("city") => w().land != crate::terrain::Land::Home || s.stage >= 4,
         Act::Gate("snow") => s.city >= 6,
         Act::Gate("bog") => s.snow >= 6,
@@ -713,6 +713,12 @@ pub async fn load_land(first: bool) {
     let land = g().land;
     let x = World::build(land, host().upcast(), &ld).await;
     let (r, def) = (x.root.clone(), x.def);
+    // земля могла змінитися відтоді, як гру збережено: тоді стаємо біля каменя мандрів
+    if let Some(q) = x.shelter_from(g().pos) {
+        let mut s = gm();
+        s.pos = q;
+        s.horse = [q[0] + 2.2, q[1] + 1.2];
+    }
     world::put(Some(x));
     player::put(Some(Player::new(&r, def.riding)));
     if g().land != "crypt" {
@@ -741,17 +747,9 @@ pub async fn go_land(to: &'static str) {
     snd::play("magic", 0.9);
     let from = g().land;
     let (x, z, yaw) = match (to, from.s()) {
-        _ if crate::wild::NEW.contains(&to) => crate::wild::arrive(to, &from).unwrap(),
         ("city", "crypt") => (30.0, -28.0, PI),
-        ("city", "snow") => (10.0, -69.0, PI),
-        ("city", _) => (1.0, 73.0, 0.0),
         ("crypt", _) => (0.0, 31.0, 0.0),
-        ("snow", "bog") => (-12.0, 70.0, 0.0),
-        ("snow", _) => (0.0, 92.0, 0.0),
-        ("bog", "sand") => (-6.0, 85.0, 0.0),
-        ("bog", _) => (0.0, 92.0, 0.0),
-        ("sand", _) => (0.0, 92.0, 0.0),
-        _ => (-22.0, -92.5, 0.0),
+        _ => crate::wild::arrive(to, &from).unwrap(),
     };
     {
         let mut s = gm();

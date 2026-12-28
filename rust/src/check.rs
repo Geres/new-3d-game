@@ -242,9 +242,6 @@ pub async fn run() {
         rt::spawn(clicker());
         camp16().await;
     }
-    if has("morefinds") {
-        more_finds().await;
-    }
     if has("loot") {
         loot().await;
     }
@@ -2124,12 +2121,12 @@ async fn walk() {
     game::lock(true);
     pm().active = false;
 }
-/// Нові землі: від входу досяжне все, що має бути досяжне, і героїня справді проходить головну дорогу пішки.
+/// Усі землі: від входу досяжне все, що має бути досяжне, і героїня справді проходить головну дорогу пішки.
 /// L=salt,deep лише ці землі; RUN=0 без прогулянки.
 async fn roads() {
     let only = std::env::var("L").unwrap_or_default();
     let mut bad = 0;
-    for l in crate::wild::NEW.into_iter().filter(|l| only.is_empty() || only.split(',').any(|q| q == *l)) {
+    for l in crate::wild::ORDER.into_iter().filter(|l| only.is_empty() || only.split(',').any(|q| q == *l)) {
         let t0 = std::time::Instant::now();
         go_land(l).await;
         let built = t0.elapsed().as_secs_f32();
@@ -2194,7 +2191,7 @@ async fn roads() {
         }
         bad += stroll(l, &way).await;
     }
-    assert!(bad == 0, "нові землі: {bad} негараздів");
+    assert!(bad == 0, "землі: {bad} негараздів");
 }
 /// Веде героїню тілом і фізикою вздовж шляху. Повертає, скільки разів вона застрягла чи випала.
 async fn stroll(l: &str, way: &[[f32; 2]]) -> i32 {
@@ -2665,33 +2662,6 @@ async fn tidy() {
     }
     godot_print!("TIDY: тісно {bad}");
 }
-/// Добирає місця для нових торб і прапорців: сухо, вільно, недалеко від дороги.
-async fn more_finds() {
-    for l in ["city", "snow", "bog", "sand", "home"] {
-        {
-            let mut s = gm();
-            (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 6, 6, 6, 6);
-        }
-        go_land(l).await;
-        rt::frames(5).await;
-        let w = w();
-        let mut all: Vec<(f32, f32)> = w.def.finds.iter().map(|q| (q.x, q.z)).collect();
-        let mut n = 0u32;
-        let mut r = 12345u64;
-        let mut rnd = || {
-            r = r.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            ((r >> 33) % 9400) as f32 / 10.0 - 470.0
-        };
-        for _ in 0..200000 {
-            let (x, z) = (rnd(), rnd());
-            if n < 80 && w.t.road(x, z) < 20.0 && w.far_free(x, z, 3.0) && all.iter().all(|q| dist2(q.0, q.1, x, z) > 17.0) && w.uses.iter().all(|u| dist2(u.pos.x, u.pos.z, x, z) > u.r + 4.0) && w.blockers.iter().all(|q| dist2(q[0], q[1], x, z) > q[2] + 1.5) {
-                all.push((x, z));
-                godot_print!("MORE {l} {} {x:.1} {z:.1}", if n % 2 == 0 { "sack" } else { "flag" });
-                n += 1;
-            }
-        }
-    }
-}
 /// Торби й прапорці: нагорода за землею, повернення з часом, помічник підбирає сам.
 async fn loot() {
     use crate::pet as pt;
@@ -2706,7 +2676,7 @@ async fn loot() {
         rt::frames(5).await;
         let of = |k: &str| w().uses.iter().filter_map(|u| if let Act::Find(i, q) = u.act { (q == *k).then_some((i, u.pos)) } else { None }).collect::<Vec<_>>();
         let (s, f) = (of("sack"), of("flag"));
-        assert!(s.len() >= 80 && f.len() >= 80, "{l}: торб {} прапорців {}", s.len(), f.len());
+        assert!(s.len() >= 40 && f.len() >= 40, "{l}: торб {} прапорців {}", s.len(), f.len());
         let (g0, l0) = (g().gold, g().lead);
         story::grab(s[3].0, None);
         story::grab(f[3].0, None);

@@ -680,7 +680,6 @@ pub struct LandDef {
     /// Рівні майданчики далеких теренів: x, z, радіус, спад, висота.
     pub flats: Vec<[f32; 5]>,
     pub roads: Vec<Vec<[f32; 2]>>,
-    pub lakes: Vec<[f32; 3]>,
     pub zones: Vec<Zone>,
     pub pois: Vec<Poi>,
     pub camps: Vec<Mark>,
@@ -703,7 +702,11 @@ pub struct WildDef {
     /// Що лежить унизу: water, lava, glow, ash, cloud; порожньо, якщо нічого.
     #[serde(default)]
     pub liquid: String,
+    #[serde(default)]
     pub tone: WildTone,
+    /// Рукотворна середина перших земель: x0, z0, x1, z1. Її рельєф рахує сама земля, коридори починаються за нею.
+    #[serde(default)]
+    pub heart: Option<[f32; 4]>,
     /// Дороги коридору: x, z, висота, півширина.
     pub lanes: Vec<Vec<[f32; 4]>>,
     /// Зали: x, z, півосі, поворот у градусах, висота, 1 якщо прямокутна.
@@ -869,7 +872,7 @@ pub struct Scatter {
 type C3 = [f32; 3];
 type C4 = [f32; 4];
 /// Барви землі.
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Clone, Debug, Default)]
 pub struct WildTone {
     pub low: C3,
     pub high: C3,
@@ -926,7 +929,7 @@ pub struct WildTone {
     #[serde(default)]
     pub air: Vec<(String, f32)>,
 }
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Clone, Debug, Default)]
 pub struct SkyDef {
     pub top: C3,
     pub hor: C3,
@@ -945,7 +948,7 @@ pub struct SkyDef {
     pub night: f32,
 }
 /// Світло під склепінням.
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Clone, Debug)]
 pub struct Cave {
     pub haze: C3,
     pub fog: f32,
@@ -953,7 +956,7 @@ pub struct Cave {
     pub amb: f32,
     pub sun: C4,
 }
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Clone, Debug)]
 pub struct Lawn {
     /// Який набір трав сіяти.
     pub set: Id,
@@ -961,7 +964,7 @@ pub struct Lawn {
     pub tip: C4,
 }
 /// Частки, що завжди в повітрі: попіл, пелюстки, спори, іскри.
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Clone, Debug)]
 pub struct Fall {
     pub round: f32,
     pub size: [f32; 2],
@@ -1312,7 +1315,7 @@ fn tables(open: bool) -> Db {
     macro_rules! wild {
         ($($n:literal)*) => { $(w.lands.insert($n.into(), t!("lands/", $n));)* };
     }
-    wild!("salt" "pale" "deep" "drown" "silver" "under" "steppe" "dump" "ashsea" "cloud" "rift");
+    wild!("home" "city" "snow" "bog" "sand" "salt" "pale" "deep" "drown" "silver" "under" "steppe" "dump" "ashsea" "cloud" "rift");
     Db { c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), gr: t!("growth"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
 }
 impl Db {

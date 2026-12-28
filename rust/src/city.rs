@@ -146,7 +146,7 @@ impl World {
             if x.abs() < 48.0 && z > -92.0 && z < 80.0 && self.rng.randf() < 0.93 {
                 continue;
             }
-            if x.abs() < 10.0 || self.t.road(x, z) < 4.0 || self.t.normal(x, z).y < 0.75 || self.blockers.iter().any(|b| dist2(b[0], b[1], x, z) < b[2] + 2.2) {
+            if self.t.open(x, z) > -0.6 || x.abs() < 10.0 || self.t.road(x, z) < 4.0 || self.t.normal(x, z).y < 0.75 || self.blockers.iter().any(|b| dist2(b[0], b[1], x, z) < b[2] + 2.2) {
                 continue;
             }
             let n = ["DeadTree_1", "DeadTree_3", "DeadTree_2", "Pine_2"][self.rng.randi() as usize % 4];
@@ -231,10 +231,8 @@ impl World {
                 art::play(&n, a, 0.0, 1.0);
             }
         }
-        self.portal(on(10.0, -74.0), rgb(0.75, 0.92, 1.0), 1.25, g().city >= 6);
-        self.spot(Act::Gate("snow"), 10.0, -74.0, 3.0, "Увійти в портал: Білий Кряж");
-        self.portal(on(3.0, 77.0), rgb(0.4, 0.95, 0.55), 1.2, true);
-        self.spot(Act::Gate("home"), 3.0, 77.0, 3.0, "Увійти в портал: Вільшанське прикордоння");
+        self.way_out("snow", rgb(0.75, 0.92, 1.0), g().city >= 6, "Увійти в портал: Білий Кряж");
+        self.way_in("home", rgb(0.4, 0.95, 0.55), "Увійти в портал: Вільшанське прикордоння");
         // вхід у підземелля
         let c = on(31.0, -32.0);
         let wall = "village/Wall_UnevenBrick_Straight";
