@@ -22,6 +22,9 @@ const R: f32 = 1.42;
 /// Кут камери: вузький, щоб поле лишалося прямокутником.
 const FOV: f32 = 30.0;
 /// Перешкоди: літера на карті бою, назва й висота. Дорогу заступають усі, стрілу не спиняє жодна, лише прикриває ціль.
+#[path = "goal.rs"]
+pub mod goal;
+
 const BLOCKS: [(char, &str, f32); 15] = [
     ('g', "crag", 2.4),
     ('t', "tree", 4.0),
@@ -247,6 +250,11 @@ pub struct Battle {
     /// «Кіно в бою»: наїзд на вирішальний удар; і чи камеру зараз зсунуто.
     cine: Option<Cine>,
     moved: bool,
+    /// Кого треба вберегти, скільки хвиль підмоги вже прийшло, погода й наслідок.
+    kin: Option<usize>,
+    came: usize,
+    pub sky: i32,
+    won: bool,
 }
 struct Cine {
     at: Vector3,
@@ -468,6 +476,10 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
         fx,
         cine: None,
         moved: false,
+        kin: None,
+        came: 0,
+        sky: goal::weather(world::w().land),
+        won: false,
     };
     x.len = if def.enemies.len() > 4 || def.enemies.iter().any(|q| db::unit(&q.0).boss) { 11 } else if def.enemies.len() == 4 { 10 } else { 9 };
     x.off = (ROWS - x.len) / 2;
@@ -477,6 +489,8 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
     mine.extend(if def.drill { g::squads(&def.army) } else { g().army.clone() });
     x.place(&mine, 0);
     x.place(&g::squads(&def.enemies), 1);
+    x.ward();
+    SKY.set(x.sky);
     if !def.drill {
         def.enemies.iter().for_each(|q| crate::deeds::meet(q.0));
         x.pal();
@@ -1035,8 +1049,9 @@ impl Battle {
         (0..self.stacks.len()).filter(|i| self.stacks[*i].n > 0 && self.stacks[*i].side == side).collect()
     }
     fn check_end(&mut self) {
-        if self.alive(0).is_empty() || self.alive(1).is_empty() {
+        if let Some(w) = self.verdict() {
             self.over = true;
+            self.won = w;
         }
     }
     pub fn me(&self) -> usize {
@@ -1264,6 +1279,7 @@ impl Battle {
             k(self.high(ai, di), 1.2);
             k(d.u.ghost && !(a.side == 0 && g::sk("p_lamp") > 0), 0.75);
             k(d.u.is("solid") && !a.u.magic, 0.65);
+            k(!a.u.magic, [1.0, 1.0, 0.85, 0.8, 0.85][self.sky as usize]);
             k(true, 1.0 - self.cover(ai, di) as f32 / 100.0);
         } else {
             k(a.u.shots > 0 && !a.u.is("both"), 0.5);
@@ -2165,6 +2181,10 @@ impl Battle {
         if q.u.shots > 0 {
             v *= 1.25;
         }
+        // ті, кого бережуть, ваблять ворога найдужче
+        if self.kin == Some(d) {
+            v = v * 1.5 + 1.0;
+        }
         let me = &self.stacks[a];
         if !ranged && q.retal && !self.sly(a) {
             let left = (q.n - self.kills(d, x as i32)) as f32;
@@ -2238,6 +2258,9 @@ pub fn spell_power(s: &str) -> i32 {
     if !["fire", "heal", "bolt", "frost"].contains(&s) {
         return p;
     }
+    // дощ гасить вогонь і веде блискавку
+    let rain = SKY.get() == 1;
+    let p = if rain && s == "fire" { p * 3 / 4 } else if rain && s == "bolt" { p * 6 / 5 } else { p };
     let mut k = 1.0 + 0.08 * g::stat("magic") as f32 + g::skp("m_pow");
     if s == "fire" || s == "bolt" {
         k += g::skp("m_fire");
@@ -2247,6 +2270,8 @@ pub fn spell_power(s: &str) -> i32 {
     }
     (p as f32 * k) as i32
 }
+thread_local!(/// Погода над полем бою.
+    static SKY: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
 thread_local!(/// Для перевірок: ворогів щораунду лишається по одному.
     pub static FEEBLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 thread_local!(/// Скільки заклять прочитано в цьому бою.
@@ -2292,6 +2317,11 @@ async fn run() {
                 wait(0.8).await;
                 continue;
             }
+            // кого бережуть, той не ходить
+            if b().kin == Some(c) {
+                bm().stacks[c].guard = true;
+                continue;
+            }
             let ai = {
                 let mut x = bm();
                 x.cur = Some(c);
@@ -2334,6 +2364,11 @@ async fn run() {
             bm().check_end();
         }
         let mut x = bm();
+        if !x.over && x.held() {
+            x.over = true;
+            x.won = true;
+            toast("Вистояли!");
+        }
         if x.round > 60 && x.fast > 5.0 {
             x.over = true;
         }
@@ -2347,7 +2382,7 @@ async fn run() {
     wait(1.1).await;
     let mut x = bm();
     let left = x.alive(0).into_iter().map(|i| (x.stacks[i].slot, x.stacks[i].n)).filter(|q| q.0 >= 0).collect();
-    let o = Outcome { win: x.alive(1).is_empty(), left, rounds: x.round, mana: x.mana };
+    let o = Outcome { win: x.won, left, rounds: x.round, mana: x.mana };
     x.done = Some(o);
 }
 fn new_round() {
@@ -2357,6 +2392,7 @@ fn new_round() {
     let mut x = bm();
     x.round += 1;
     x.casts = 0;
+    x.wave();
     let tact = g::sk("s_tact");
     if x.round > 1 {
         let m = g::sk("m_flow");

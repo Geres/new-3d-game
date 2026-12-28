@@ -727,6 +727,17 @@ pub async fn compare(id: Id) -> bool {
     let mut i = wrap(&b.intro, 1100.0, 20, DIM);
     center(&mut i);
     v.add_child(&i);
+    if let Some(q) = &b.goal {
+        let mut t = strong(&g::call(&q.text), 22, rgb(1.0, 0.8, 0.45));
+        center(&mut t);
+        v.add_child(&t);
+    }
+    let sky = if b.drill { "" } else { crate::battle::goal::sky_text(crate::battle::goal::weather(crate::world::w().land)) };
+    if !sky.is_empty() {
+        let mut t = label(sky, 18, rgb(0.6, 0.8, 1.0));
+        center(&mut t);
+        v.add_child(&t);
+    }
     let sum = |l: &[(Id, i32)]| l.iter().map(|e| db::power(&e.0, e.1)).sum::<f32>();
     let theirs = b.might(g().diff);
     let mine = if b.drill { db::power("hero", 1) + sum(&b.army) } else { g::power() };

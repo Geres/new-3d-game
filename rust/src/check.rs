@@ -567,6 +567,9 @@ pub async fn run() {
     if has("lead") {
         lead();
     }
+    if has("goals") {
+        goals().await;
+    }
     if has("news") {
         news().await;
     }
@@ -1619,6 +1622,10 @@ async fn press(t: &str) {
 async fn altars(quick: bool) {
     battle::FEEBLE.set(true);
     gs::cfg_mut().tips = false;
+    // вікно дару не закрити, лише обрати: тут воно зайве
+    for q in &db().gr.gifts {
+        gm().gifts.insert(Id::new(&q.level.to_string()), 0);
+    }
     for l in ["city", "snow", "bog", "sand", "home"] {
         {
             let mut s = gm();
@@ -4195,6 +4202,41 @@ fn lead() {
         }
     }
     godot_print!("LEAD ok, запас {all}, вмінь {}", db().m.skills.len());
+}
+/// Бої з метою: вистояти, вберегти, зупинити обряд, здолати ватажка. Перемога й поразка справді залежать від мети.
+async fn goals() {
+    let l: Vec<Id> = db().battles.iter().filter(|(_, b)| b.goal.is_some()).map(|q| *q.0).collect();
+    assert!(l.len() >= 8);
+    // без вступних розмов про нову землю
+    {
+        let mut s = gm();
+        (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 6, 6, 6, 6);
+    }
+    for id in l {
+        let q = db::battle(&id).goal.as_ref().unwrap();
+        let land = db().lands.iter().find(|(_, l)| l.sites.iter().any(|s| s.id == id)).map(|q| *q.0).expect("місце бою");
+        if g().land != land {
+            go_land(land.s()).await;
+        }
+        for easy in [true, false] {
+            {
+                let mut s = gm();
+                s.level = if easy { 20 } else { 1 };
+                s.lead = 400;
+            }
+            gs::sync();
+            army(&if easy { vec![("yetis", 6), ("treants", 6), ("dawnguard", 9), ("molfars", 9)] } else { vec![("reapers", 1)] });
+            battle::start(id, None, 20.0, true);
+            let r = battle::outcome().await;
+            let t = b().task();
+            battle::close();
+            godot_print!("GOAL {id} {} сильні {easy}: {} за {} р., {t}", q.kind, r.win, r.rounds);
+            if q.kind == "hold" && r.win {
+                assert!(r.rounds <= q.n + 1);
+            }
+            assert!(easy || !r.win, "{id}: виграли без війська");
+        }
+    }
 }
 async fn news() {
     gm().gems = 23;

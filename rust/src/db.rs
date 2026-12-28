@@ -550,6 +550,9 @@ pub struct BattleDef {
     /// Скільки рунних кристалів дає перша перемога.
     #[serde(default)]
     pub gems: i32,
+    /// Мета, коли просто перемогти замало.
+    #[serde(default)]
+    pub goal: Option<crate::battle::goal::Goal>,
     /// Поле рядками, перший — бік ворога: пробіл — поза полем, крапка — вільно, літера — перешкода з `battle::BLOCKS`.
     pub map: Vec<String>,
 }
