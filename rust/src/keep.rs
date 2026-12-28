@@ -181,7 +181,8 @@ pub fn follow(dt: f32) {
     PAL.with(|c| {
         let mut c = c.borrow_mut();
         let Some(q) = c.as_mut() else { return };
-        q.node.set_visible(!up);
+        // коли історія ставить супутника окремо, за плечем його немає
+        q.node.set_visible(!up && w().tale.who(&q.id).is_none());
         let to = at - Basis::from_axis_angle(Vector3::UP, yaw) * v3(1.75, 0.0, 0.3);
         let mut pos = q.node.get_position();
         let gap = v3(to.x - pos.x, 0.0, to.z - pos.z);

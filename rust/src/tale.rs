@@ -360,6 +360,13 @@ impl World {
         }
         let same = self.tale.key.is_some_and(|q| q.0 == key);
         self.tale.key = Some((key, step));
+        // супутник, про якого зараз розповідає історія, стоїть лише в одному місці
+        for n in &t.npcs {
+            if let Some(i) = db().side.iter().position(|d| d.mate.is_some_and(|m| m == n.id) && d.land == g().land) {
+                self.leave(i);
+                self.uses.retain(|u| !matches!(u.act, Act::Side(k) if k == i));
+            }
+        }
         let on_now = |n: &Npc| n.on.is_none_or(|q| (q[0]..=q[1]).contains(&(step as i32)));
         self.strike(|k| !same || !on_now(&t.npcs[k]));
         for (k, n) in t.npcs.iter().enumerate() {
@@ -374,18 +381,7 @@ impl World {
                     q
                 }
             };
-            let node = match dress(&n.look) {
-                (Some(l), _) => self.npc(&l, x, z, n.yaw, &n.anim),
-                (_, Some((u, i))) => {
-                    let mut m = art::figure(&u, i);
-                    m.set_position(on(x, z));
-                    m.set_rotation_degrees(v3(0.0, n.yaw, 0.0));
-                    self.add(&m);
-                    art::play(&m, &db::unit(&u).idle, 0.0, 1.0);
-                    m
-                }
-                _ => continue,
-            };
+            let node = self.person(&n.look, x, z, n.yaw, &n.anim);
             self.tale.folk.push((k, node, on(x, z)));
             self.uses.push(Use { act: Act::Tale(k), pos: on(x, z), r: 3.2, label: format!("Поговорити: {}", n.name) });
         }
@@ -404,6 +400,21 @@ impl World {
             self.tale.glows.push(l);
             self.tale.bits.push((k, n.upcast(), on(x, z)));
             self.uses.push(Use { act: Act::Pick(k), pos: on(x, z), r: 2.8, label: if s.label.is_empty() { "Оглянути".into() } else { s.label.clone() } });
+        }
+    }
+    /// Ставить людину за описом вигляду: звичайну або постать загону (`u:загін`).
+    pub fn person(&mut self, look: &str, x: f32, z: f32, yaw: f32, anim: &str) -> Gd<Node3D> {
+        match dress(look) {
+            (Some(l), _) => self.npc(&l, x, z, yaw, anim),
+            (_, q) => {
+                let (u, i) = q.unwrap();
+                let mut m = art::figure(&u, i);
+                m.set_position(on(x, z));
+                m.set_rotation_degrees(v3(0.0, yaw, 0.0));
+                self.add(&m);
+                art::play(&m, &db::unit(&u).idle, 0.0, 1.0);
+                m
+            }
         }
     }
     /// Прибирає людей, на яких вказано, і всі речі кроку.
@@ -638,7 +649,8 @@ pub async fn meet(k: usize) {
 pub async fn pick(k: usize) {
     let Some((key, _, s)) = now().filter(|q| q.2.kind == Kind::Gather) else { return };
     snd::play("cloth", 0.8);
-    gm().found.push(Id::new(&bit(s, k)));
+    let key_bit = Id::new(&bit(s, k));
+    gm().found.push(key_bit);
     {
         let mut w = wm();
         if let Some(i) = w.tale.bits.iter().position(|b| b.0 == k) {
@@ -1126,7 +1138,7 @@ pub fn faults() -> Vec<String> {
                 Kind::Gather if s.n.is_empty() && ready => e.push(format!("{at}: нічого збирати")),
                 _ => {}
             }
-            if s.goal.is_empty() || s.kind != Kind::Battle && s.lines.is_empty() {
+            if s.goal.is_empty() || s.kind != Kind::Battle && s.lines.is_empty() && s.bits.is_empty() {
                 e.push(format!("{at}: порожня мета або репліки"));
             }
             for u in &s.unlock {

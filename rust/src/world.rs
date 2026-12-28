@@ -624,16 +624,9 @@ impl World {
     fn side_folk(&mut self) {
         let land = self.land.id();
         for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == *land) {
-            let q: Vec<&str> = d.look.split('|').collect();
-            let col = |t: &str| {
-                let c: Vec<f32> = t.split(',').map(|x| x.parse().unwrap()).collect();
-                rgb(c[0], c[1], c[2])
-            };
-            let mut l = if q[0] == "Male_Noble" { noble(q[1], col(q[2])) } else { folk(q[0], q[1], col(q[2])) };
-            l.tint = Some(col(q[3]));
             // супутник, що вже пішов із героїнею, тут більше не стоїть, а завдання супутників дає він сам
             if d.folk() && !(d.mate.is_some() && g::side_state(&d.id) == 2) {
-                let n = self.npc(&l, d.x, d.z, d.yaw, &d.anim);
+                let n = self.person(&d.look, d.x, d.z, d.yaw, &d.anim);
                 self.folk.insert(i, n);
             }
             if d.by.is_none() && d.hunt.is_none() {
