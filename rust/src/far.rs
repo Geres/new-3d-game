@@ -106,6 +106,7 @@ impl World {
                 "hamlet" => self.hamlet(i, p),
                 "shrine" => self.shrine(i, p),
                 "well" => self.well(i, p),
+                "school" => self.school(i, p),
                 "altar" => self.altar(i, p),
                 _ => self.landmark(p),
             }
@@ -556,6 +557,43 @@ impl World {
             self.far_lamp(trim, 3.2, 11.0, c + v3(0.0, 2.4, 0.0), 70.0);
         }
         self.spot(Act::Altar(i), p.x, p.z, 3.4, &p.name);
+    }
+    /// Школа чарів просто неба: коло рунних каменів, кафедра з книгою, ліхтарі й учителька.
+    fn school(&mut self, i: usize, p: &'static Poi) {
+        let c = on(p.x, p.z);
+        let from = self.root.get_child_count();
+        let hue = rgb(0.45, 0.6, 1.0);
+        for k in 0..5 {
+            // спереду коло відкрите, щоб зайти
+            let a = p.yaw.to_radians() + PI * 0.5 + TAU * (k as f32 + 1.0) / 6.0;
+            let o = on(p.x + a.cos() * 4.4, p.z + a.sin() * 4.4);
+            let mut m = art::monolith();
+            m.set_position(o);
+            m.set_rotation(v3(0.0, -a, 0.0));
+            m.set_scale(Vector3::ONE * [0.72, 0.9, 1.1, 0.9, 0.72][k]);
+            self.add(&m);
+            self.solid(o.x, o.z, 0.6, 3.0);
+            self.glow(o + v3(0.0, 1.6, 0.0), hue, 1.2);
+        }
+        let b = turn(p.yaw);
+        let at = |a: f32, z: f32| {
+            let v = v3(p.x, 0.0, p.z) + b * v3(a, 0.0, z);
+            (v.x, v.z)
+        };
+        for (n, a, z, r, s, h) in [("props/Table_Large", 0.0, -1.7, 0.0, 0.8, 0.0), ("props/Bench", -1.6, 1.2, 0.0, 1.0, 0.0), ("props/Bench", 1.6, 1.2, 0.0, 1.0, 0.0), ("props/Scroll_1", 0.4, -1.7, 40.0, 1.5, 0.75), ("props/Potion_1", -0.5, -1.7, 0.0, 1.6, 0.75)] {
+            let (x, z) = at(a, z);
+            self.props(&[(n, x, z, p.yaw + r, s, h)], Color::WHITE);
+        }
+        self.solid(at(0.0, -1.7).0, at(0.0, -1.7).1, 0.9, 1.0);
+        if self.land == Land::Snow {
+            self.snow_since(from);
+        }
+        let (x, z) = at(1.7, -0.6);
+        let blue = Some(rgb(0.55, 0.6, 1.0));
+        let look = if p.text.split('|').next().is_some_and(|n| n.ends_with(['а', 'я'])) { Look { body: Some("Female_Ranger".into()), hair: vec!["Hair_Long".into()], hair_col: Some(rgb(0.8, 0.8, 0.86)), hide: vec!["Hood".into()], tint: blue, ..Look::default() } } else { Look { parts: vec!["Wizard".into()], tint: blue, ..folk("Male_Wizard", "Hair_Beard Hair_Balding", rgb(0.85, 0.86, 0.9)) } };
+        self.npc(&look, x, z, p.yaw, "Idle_Talking");
+        self.far_lamp(hue, 2.2, 9.0, c + v3(0.0, 2.2, 0.0), 70.0);
+        self.spot(Act::School(i), x, z, 3.4, &format!("Школа чарів: {}", p.text.split('|').next().unwrap()));
     }
     fn well(&mut self, i: usize, p: &'static Poi) {
         let c = on(p.x, p.z);

@@ -244,7 +244,7 @@ impl World {
         self.solid(p.x, p.z, 0.7, 2.0);
         self.glow(p + v3(0.0, 1.4, 0.0), rgb(0.6, 1.0, 0.6), 1.6);
         self.spot(Act::Tune, p.x, p.z, 2.8, "Послухати камінь");
-        self.story_box("bell_chest", on(O.x + 11.0, O.y + 5.0), -110.0, 2.8, 320, "a_bell", Some("bells"));
+        self.story_box("bell_chest", on(O.x + 11.0, O.y + 5.0), -110.0, 2.8, 320, "", Some("bells"));
     }
     /// Звук і спалах одного дзвона.
     fn ring_bell(&mut self, i: usize) {

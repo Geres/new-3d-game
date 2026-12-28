@@ -193,6 +193,8 @@ fn roam() {
             ("use", near(9.0, |_| true)),
             ("horse", p.riding && !p.mounted && dist2(p.horse.get_position().x, p.horse.get_position().z, me.x, me.z) < 12.0),
             ("chest", near(24.0, |a| matches!(a, Act::Box { .. } | Act::Chest))),
+            ("danger", wins > 0),
+            ("school", s.gems > 0 && wins > 1),
             ("altar", near(45.0, |a| matches!(a, Act::Altar(_)))),
             ("camp", near(9.0, |a| matches!(a, Act::Camp))),
             ("map", near(6.0, |a| matches!(a, Act::Stone(_)))),

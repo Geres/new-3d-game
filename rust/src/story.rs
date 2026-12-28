@@ -30,7 +30,7 @@ pub async fn interact(u: Use) {
             save_soft();
         }
         Act::Seller => {
-            let t = if g().chest { "Знайшла скриню? То ж казали правду! Ось крам, вибирай." } else { "Кажуть, під червоним деревом на заході заставники ховали скриню. А доки не знайшла, глянь, що є в мене." };
+            let t = if g().chest { "Знайшла скриню? То ж казали правду! Ось крам, вибирай." } else { "Кажуть, під червоним деревом на заході заставники ховали скриню. А доки шукаєш, глянь, що є в мене." };
             talk("Оляна", t, &["Показуй"]).await;
             shop("Оляна", "olana").await;
             save_soft();
@@ -46,6 +46,14 @@ pub async fn interact(u: Use) {
             save_soft();
         }
         Act::Hamlet(i) => hamlet(i).await,
+        Act::School(i) => {
+            let p = &w().def.pois[i];
+            let (who, line) = p.text.split_once('|').unwrap();
+            crate::teach::first("school").await;
+            talk(who, line, &["До навчання"]).await;
+            screens::school(who).await;
+            save_soft();
+        }
         Act::Shrine(i) => {
             if let Some((p, k, v)) = far::bless(i) {
                 let key = far::poi_key(w().land, i);
@@ -108,7 +116,7 @@ pub async fn interact(u: Use) {
             snd::play("page", 1.0);
             say(t, x).await;
         }
-        Act::Box { key, gold, items, node, .. } => {
+        Act::Box { key, gold, items, node, gems, .. } => {
             snd::play("chest", 0.9);
             wm().open_chest(&node, false);
             wm().drop_glow(key);
@@ -119,6 +127,10 @@ pub async fn interact(u: Use) {
             let gold = lucky(gold);
             gm().gold += gold;
             let mut names = vec![];
+            if gems > 0 {
+                gm().gems += gems;
+                names.push(format!("рунні кристали: {gems}"));
+            }
             for i in items {
                 // «#» — сувій із закляттям
                 if let Some(s) = i.strip_prefix('#') {
@@ -135,7 +147,7 @@ pub async fn interact(u: Use) {
                 let it = item(&i);
                 names.push(format!("{} ({}, {})", it.name, db().i.slots[&it.slot].to_lowercase(), db::item_text(&i)));
             }
-            say("Скриня", &format!("{gold} золота. Речі: {}. Вдягни їх у вікні спорядження.", names.join("; "))).await;
+            say("Скриня", &format!("{gold} золота{}.", names.iter().map(|n| format!(", {n}")).collect::<String>())).await;
             save_soft();
         }
         Act::Chest => {
@@ -179,12 +191,12 @@ fn lucky(n: i32) -> i32 {
 fn bounty() -> (f32, i32) {
     use crate::terrain::Land;
     match w().land {
-        Land::Home => (1.0, 1),
-        Land::City => (1.9, 2),
-        Land::Snow => (3.0, 2),
-        Land::Crypt => (3.0, 3),
-        Land::Bog => (4.4, 3),
-        _ => (6.0, 4),
+        Land::Home => (0.7, 1),
+        Land::City => (1.2, 1),
+        Land::Snow => (1.8, 1),
+        Land::Crypt => (1.8, 1),
+        Land::Bog => (2.5, 2),
+        _ => (3.2, 2),
     }
 }
 /// Підбирає торбу або прапорець. `by` — ім'я помічника, якщо підняв він.
@@ -193,8 +205,8 @@ pub fn grab(k: usize, by: Option<&str>) {
     let Some(kind) = def.finds.get(k).map(|f| f.kind) else { return };
     wm().take_find(k);
     let (gold, lead) = bounty();
-    // торба повертається за добу, прапорець за дві
-    let back = g::now() + if kind == "sack" { 1.0 } else { 2.0 };
+    // торба повертається за три доби, а прапорець один на гру
+    let back = g::now() + if kind == "sack" { 3.0 } else { 1e6 };
     gm().regrow.insert(Id::new(&format!("{}{k}", def.pref)), back);
     let who = by.map_or("Знайдено".to_string(), |n| format!("{n} приносить"));
     if kind == "sack" {
@@ -232,24 +244,8 @@ async fn find(k: usize, kind: Id) {
         }
         _ => {
             snd::play("page", 1.0);
-            gm().pages += 1;
-            let n = g().pages;
-            if n < 3 {
-                toast(format!("Сторінка закляття: {n} із 3"));
-            } else {
-                let can: Vec<Id> = g().spells.iter().filter(|q| *q.1 < 3).map(|q| *q.0).collect();
-                gm().pages = 0;
-                if can.is_empty() {
-                    gm().gold += 60;
-                    toast("Сторінки продано за 60 золота");
-                } else {
-                    let l: Vec<String> = can.iter().map(|q| format!("{}: рівень {}", db::spell(q).name, "I".repeat(g().spells[q] as usize + 1))).collect();
-                    let l: Vec<&str> = l.iter().map(|x| x.as_str()).collect();
-                    let i = talk("Три сторінки складено", "Записів досить, щоб посилити одне закляття. Яке?", &l).await;
-                    *gm().spells.get_mut(&can[i]).unwrap() += 1;
-                    snd::play("magic", 1.0);
-                }
-            }
+            gm().gems += 1;
+            toast(format!("Рунний кристал. Тепер їх {}: Школа чарів чекає", g().gems));
         }
     }
     changed();
@@ -600,24 +596,7 @@ async fn hamlet(i: usize) {
     let mut k = p.key.split('|');
     let (key, rec) = (k.next().unwrap(), k.next().unwrap());
     if !g().shops.contains_key(key) {
-        // крам добирається під землю: що далі, то рідкісніший
-        let (lo, hi) = match w().land {
-            Land::Home => (0, 1),
-            Land::City => (1, 2),
-            _ => (2, 3),
-        };
-        let taken: Vec<Id> = g().shops.values().flatten().copied().chain(g().items.iter().copied()).collect();
-        let mut l: Vec<Id> = db().i.items.iter().filter(|(id, it)| (lo..=hi).contains(&it.rar) && it.price > 60 && !taken.contains(id) && !["x_mire", "a_oath", "a_lamp", "x_hearth", "x_scale", "t_watch", "a_well"].contains(&id.s())).map(|q| *q.0).collect();
-        let seed: usize = key.bytes().map(|b| b as usize).sum();
-        let mut out = vec![];
-        for n in 0..5usize {
-            if l.is_empty() {
-                break;
-            }
-            let at = (seed * 31 + n * 17) % l.len();
-            out.push(l.remove(at));
-        }
-        gm().shops.insert(key.into(), out);
+        gm().shops.insert(key.into(), vec![]);
     }
     trade(who, line, &p.name, far::recruits(rec), key).await;
 }
@@ -980,8 +959,7 @@ pub async fn enter(id: Id) {
             reward(id, &r).await;
             return;
         }
-        gm().gold += 100;
-        g::add_xp(40);
+        // за поразку нічого не дають: слабшому радимо спершу пошукати ворога по силі
         let again = screens::result(false, id, &[], &[], &[], &[], 0, 0, false).await;
         spend().await;
         save_soft();
@@ -1069,8 +1047,8 @@ async fn reward(id: Id, r: &Outcome) {
     let (army, lost) = count(&r.left);
     // хто повернувся, той несе вже менше
     let first = !won(&id);
-    let gold = (b.gold as f32 * if first { 1.0 } else { 0.6 } * (1.0 + g::stat("spoils") as f32 / 100.0) * db::HARD[g().diff.clamp(0, 2) as usize].3) as i32;
-    let xp = (b.xp as f32 * if first { 1.0 } else { 0.6 } * (1.0 + g::skp("d_learn"))) as i32;
+    let gold = (b.gold as f32 * if first { 1.0 } else { 0.5 } * (1.0 + g::stat("spoils") as f32 / 100.0) * db::HARD[g().diff.clamp(0, 2) as usize].3) as i32;
+    let xp = (b.xp as f32 * if first { 1.0 } else { 0.5 } * (1.0 + g::skp("d_learn"))) as i32;
     // «Перша допомога» ставить частину полеглих на ноги одразу
     let aid = g::skp("d_aid") + 0.1 * g::keep("clinic") as f32;
     let saved: Vec<(Id, i32, i32, i32)> = lost.iter().map(|q| (q.0, (q.1 as f32 * aid).round() as i32, q.2, q.3)).filter(|q| q.1 > 0).collect();
@@ -1110,6 +1088,9 @@ async fn reward(id: Id, r: &Outcome) {
     snd::play("ok", 1.0);
     if let Some(l) = b.loot.filter(|_| first) {
         g::gain(l);
+    }
+    if first && b.gems > 0 {
+        gm().gems += b.gems;
     }
     for q in &saved {
         g::join(q.0, q.1, q.2, q.3);
