@@ -210,7 +210,7 @@ BATTLE ashsea_4 | Буря має обличчя | ash | 0.55 | 1.08 | great_fir
 GOAL hold | 8 | | Мета: вистояти в бурі вісім раундів. | 3 ash_archers 10, 6 fire_elementals 9
 BATTLE ashsea_5 | Сходи до тепла | ash | 0.7 | 1.1 | un_dragon 1, un_lich 4, great_fire 6, un_headless 5, un_knights 9 | Кістяний дракон лежить на церкві, мов кіт на печі.
 BATTLE ashsea_6 | Лишайся | ash | 0.88 | 1.14 | un_death 1, un_vampires 9, great_fire 6, un_lich 5, un_ghosts 10 | «Навіщо тобі нагору? Тут твоє ліжко. Тут твоє ім'я.»
-BATTLE ashsea_7 | Ті, що гасять вікна | ash | 0.3 | 0.95 | un_lich 3, ice_elementals 9, un_mourners 10, un_ghosts 10, un_headless 3 | Холод іде від вікна до вікна й дмухає.
+BATTLE ashsea_7 | Ті, що гасять вікна | ash | 0.3 | 0.95 | un_lich 3, ice_elementals 9, un_mourners 10, un_ghosts 10, un_headless 3 | Холод іде від вікна до вікна й дмухає. | keep=5
 GOAL guard | 0 | light_spirits 10 | Мета: вберегти вогники у вікнах. Згаснуть вони, і вулиця стане справді порожньою. |
 BATTLE ashsea_8 | Дванадцятеро проти пса | ash | 0.5 | 1.02 | great_fire 5, fire_elementals 9, ash_wolves 10, bronze_guards 5, ash_knights 10 | Бурко стоїть над чимось маленьким і не відступає.
 BATTLE ashsea_9 | Розбирачі муру | ash | 0.7 | 1.08 | gn_fort 1, gn_golem 5, great_fire 5, gn_mole 5, clay_golems 10 | Камінь за каменем. Методично. Ззаду чути стукіт доміно.

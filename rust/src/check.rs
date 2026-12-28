@@ -4602,7 +4602,7 @@ async fn steps_of(l: &str) {
         match s.kind {
             crate::tale::Kind::Talk => {
                 let k = crate::tale::npc_of(s).expect("людини немає на землі");
-                go(|a| matches!(a, Act::Tale(n) if *n == k)).await;
+                go(|a| matches!(a, Act::Tale(n) if *n == k) || crate::tale::stand_in(a) == Some(k)).await;
             }
             crate::tale::Kind::Gather => {
                 let l: Vec<Use> = w().uses.iter().filter(|u| matches!(u.act, Act::Pick(_))).cloned().collect();
