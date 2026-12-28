@@ -151,7 +151,7 @@ impl World {
             self.portal(p, c, 0.9, true);
             self.crypt.as_mut().unwrap().portals.push((p, to));
         }
-        self.story_box("crypt_chest", v3(10.6, 0.0, -25.4), -30.0, 2.4, 150, "h_seven", None);
+        self.story_box("crypt_chest", v3(10.6, 0.0, -25.4), -30.0, 2.4, 150, "", None);
     }
     /// Полиці архіву, саркофаги костниці, стовпи глибокої зали.
     fn crypt_far(&mut self) {

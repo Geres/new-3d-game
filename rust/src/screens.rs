@@ -371,7 +371,7 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
         // свій загін для порівняння: обраний, інакше такий самий вид, інакше перший
         let army = g().army.clone();
         let own = mate.filter(|i| *i < army.len()).or_else(|| army.iter().position(|a| a.0 == sel)).or(if army.is_empty() { None } else { Some(0) });
-        info.set_text(&format!("Золото {}     Лідерство {} на кожен загін     Загонів {}/{SLOTS}", g().gold, g::stat("lead"), army.len()));
+        info.set_text(&format!("Золото {}     Лідерство: зайнято {} із {}     Загонів {}/{SLOTS}", g().gold, g::used(), g::stat("lead"), army.len()));
         for (id, b, p, n, c) in &mut upd {
             let ok = g::can_hire(id) > 0;
             n.set_text(&g().stock.get(id).copied().unwrap_or(0).to_string());
@@ -395,7 +395,7 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
         }
         let can = g::can_hire(&sel);
         price.set_text(&if g::cap(&sel) < 1 {
-            format!("Замало лідерства: на одного треба {}", unit(&sel).lead)
+            format!("Замало лідерства: треба {}, вільно {}", g::need(&sel), (g::stat("lead") - g::used()).max(0))
         } else if stock < 1 {
             "Тут їх більше немає. Нові прийдуть згодом".into()
         } else if g().gold < g::cost(&sel) {
@@ -444,7 +444,7 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
 /// Скільки бракує загонові до повного; коли він повний, решту можна брати в резерв.
 fn full(id: &str) -> i32 {
     let (can, room) = (g::can_hire(id), g::room(id, g::List::Army));
-    if room > 0 { can.min(room) } else { can.min(g::cap(id).max(1)) }
+    if room > 0 { can.min(room) } else { can.min(db::most(id)) }
 }
 /// Наймає воїнів і рухає перше завдання.
 pub fn hire(id: Id, n: i32) {
@@ -496,12 +496,12 @@ pub async fn army() {
         c.add_child(&label(&format!("Атака {}    Захист {}    Магія {}    Мана {}", st("atk"), st("def"), st("magic"), st("mana_max")), 21, TEXT));
         let me = db::unit("hero");
         c.add_child(&label(&format!("У бою окрема одиниця: здоров'я {}, шкода {}-{}", me.hp, me.dmg[0], me.dmg[1]), 20, rgb(0.75, 0.9, 1.0)));
-        c.add_child(&label(&format!("Лідерство {} на кожен загін", st("lead")), 21, GOLD));
+        c.add_child(&label(&format!("Лідерство: зайнято {} із {}", g::used(), st("lead")), 21, GOLD));
         c.add_child(&xp_bar(400.0));
         c.add_child(&label(&format!("Золото {}", s.gold), 20, DIM));
         let sp: Vec<String> = db().m.spells.iter().filter(|(k, _)| s.spells.contains_key(*k)).map(|(k, d)| format!("{} {}", d.name, "I".repeat(s.spells[k] as usize))).collect();
         c.add_child(&wrap(&sp.join(", "), 440.0, 18, DIM));
-        c.add_child(&label(&format!("Трави {} (+{} мани в наступному бою)    Сторінки {}/3", s.herbs, (s.herbs * 3).min(12), s.pages), 19, DIM));
+        c.add_child(&label(&format!("Трави {} (+{} мани в наступному бою)    Рунні кристали {}", s.herbs, (s.herbs * 3).min(12), s.gems), 19, DIM));
     }
     let mut body = vb(8);
     left.add_child(&body);
@@ -728,7 +728,7 @@ pub async fn compare(id: Id) -> bool {
     center(&mut i);
     v.add_child(&i);
     let sum = |l: &[(Id, i32)]| l.iter().map(|e| db::power(&e.0, e.1)).sum::<f32>();
-    let theirs = b.enemies.iter().map(|e| db::might(db::foe(e.0, if b.drill { 1 } else { g().diff }), e.1)).sum::<f32>();
+    let theirs = b.might(g().diff);
     let mine = if b.drill { db::power("hero", 1) + sum(&b.army) } else { g::power() };
     let mut h = hb(14);
     h.set_alignment(AlignmentMode::CENTER);
@@ -887,7 +887,7 @@ fn item_info(v: &mut Gd<VBoxContainer>, id: Id, w: f32) {
         v.add_child(&wrap(&format!("Наступна руна на +{n}"), w, 16, DIM));
     }
     if !g().items.contains(&id) {
-        v.add_child(&wrap("Ще не знайдено: шукай у скринях, крамницях і після боїв.", w, 17, rgb(1.0, 0.7, 0.45)));
+        v.add_child(&wrap("Ще не знайдено: артефакти дають лише за завдання.", w, 17, rgb(1.0, 0.7, 0.45)));
     }
     let cur = db().i.equip.iter().filter(|q| q.kind == it.slot).find_map(|q| g().eq.get(&q.key).copied());
     if let Some(c) = cur.filter(|c| *c != id && g::slot_of(&id).is_none()) {
@@ -1023,7 +1023,7 @@ fn gear_card(host: &mut Gd<VBoxContainer>, head: &str, id: Option<Id>, with: Opt
         }
     }
     if !g().items.contains(&id) {
-        v.add_child(&wrap("Ще не знайдено: шукай у скринях, крамницях і після боїв.", W, 16, rgb(1.0, 0.7, 0.45)));
+        v.add_child(&wrap("Ще не знайдено: артефакти дають лише за завдання.", W, 16, rgb(1.0, 0.7, 0.45)));
     }
     if it.slot == "regalia" {
         let n = g().items.iter().filter(|i| item(i).slot == "regalia").count();
@@ -1461,7 +1461,7 @@ pub async fn gear() {
                 }
             } else if mine.is_empty() {
                 bag.set_columns(1);
-                bag.add_child(&wrap(if !query.is_empty() { "Нічого не знайдено. Зміни пошук або натисни «Показати все»." } else if pick.is_some() { "Для цього слота в торбі нічого немає. Шукай у крамницях, скринях і після боїв." } else { "У цій вкладці порожньо." }, 600.0, 19, DIM));
+                bag.add_child(&wrap(if !query.is_empty() { "Нічого не знайдено. Зміни пошук або натисни «Показати все»." } else if pick.is_some() { "Для цього слота в торбі нічого немає. Артефакти дають лише за завдання." } else { "У цій вкладці порожньо." }, 600.0, 19, DIM));
             }
             if pick.is_some() && !mine.is_empty() || pick.is_none() && tab != 7 && (tab == 6 || !mine.is_empty()) {
                 bag.set_columns(8);
@@ -1655,7 +1655,7 @@ enum Shop {
     Alt,
     Done,
 }
-const GOODS: [(&str, i32, &str); 2] = [("Цілющі трави", 18, "+3 мани в наступному бою"), ("Сторінка закляття", 70, "Три сторінки посилюють закляття")];
+const GOODS: [(&str, i32, &str); 1] = [("Цілющі трави", 18, "+3 мани в наступному бою")];
 /// Які сувої продає крамниця.
 fn scrolls(key: &str) -> &'static [&'static str] {
     match key {
@@ -1821,9 +1821,8 @@ pub async fn shop(who: &str, key: &'static str) {
                 let n = {
                     let mut s = gm();
                     s.gold -= pr;
-                    let c = if k == 0 { &mut s.herbs } else { &mut s.pages };
-                    *c += 1;
-                    *c
+                    s.herbs += 1;
+                    s.herbs
                 };
                 snd::play("coins", 0.8);
                 toast(format!("{}: тепер {n}", q.0));
@@ -2383,17 +2382,22 @@ fn paint_map(o: &mut Gd<Control>, sel: Option<usize>, near: bool, tex: &Gd<Textu
                     tag(o, q + v2(0.0, r + 18.0), &p.name, rgb(0.9, 0.78, 1.0), 16);
                 }
             }
+            "school" => {
+                badge(o, q, r + 1.0, "Ш", rgb(0.6, 0.75, 1.0));
+                tag(o, q + v2(0.0, r + 16.0), &p.name, rgb(0.75, 0.85, 1.0), if near { 18 } else { 15 });
+            }
             "well" if near => badge(o, q, 8.0, "о", rgb(0.55, 0.8, 1.0)),
             _ => {}
         }
     }
+    let mine = g::power();
     for (id, s) in w.sites.iter().filter(|(id, _)| **id != "drill") {
         let b = db::battle(id);
         if (b.again || id.starts_with("a_")) && !seen(id) || id.starts_with("q_") && !s.live {
             continue;
         }
         let p = pt(s.pos.x, s.pos.z);
-        let c = if s.live { rgb(1.0, 0.36, 0.16) } else { rgb(0.55, 0.8, 0.45) };
+        let c = if s.live { db::rating(mine, b.might(g().diff)).1 } else { rgb(0.55, 0.8, 0.45) };
         let r = if near { 12.0 } else if b.again { 6.0 } else { 9.0 };
         badge(o, p, r, if s.live { "×" } else { "+" }, c);
         if near || !b.again && !b.night {
@@ -2517,7 +2521,7 @@ pub async fn map() {
         s.add_child(&wrap(&format!("{t}{back}"), 390.0, 17, DIM));
     }
     let n = (0..def.finds.len()).filter(|i| g::found(&format!("{}{i}", def.pref)) && !world::loot(&def.finds[*i].kind)).count();
-    s.add_child(&wrap("! взяти завдання, зелена галочка здати, тьмяна галочка здати потім. Х хутір, В вівтар, + святилище, о криниця, квадрат скриня", 390.0, 16, DIM));
+    s.add_child(&wrap("! взяти завдання, зелена галочка здати, тьмяна галочка здати потім. Колір × каже, чи ворог по силі: зелений легкий, червоний смертельний. Х хутір, Ш школа чарів, В вівтар, + святилище, о криниця, квадрат скриня", 390.0, 16, DIM));
     s.add_child(&label(&format!("Каменів знайдено: {lit} із {}    Записок: {n} із {}", def.stones.len(), def.finds.iter().filter(|f| !world::loot(&f.kind)).count()), 18, GOLD));
     s.add_child(&space_down());
     let c = ch.clone();
@@ -2550,6 +2554,11 @@ pub async fn result(win: bool, id: Id, lost: &[Squad], back: &[(Id, i32)], hurt:
         add(wrap("Ярина сурмить відступ. Військо повертається таким, яким було перед боєм. Поразка теж учить: досвід +40. Громада зібрала 100 золота. Можна спробувати ще раз або найняти більше воїнів у Вільшанці.", 700.0, 23, TEXT));
     }
     if win {
+        if first && b.gems > 0 {
+            let mut l = strong(&format!("Рунні кристали: +{}", b.gems), 21, rgb(0.6, 0.85, 1.0));
+            center(&mut l);
+            v.add_child(&l);
+        }
         if let Some(l) = b.loot.as_ref().filter(|_| first) {
             let mut h = hb(10);
             h.set_alignment(AlignmentMode::CENTER);
@@ -2603,8 +2612,166 @@ pub async fn result(win: bool, id: Id, lost: &[Squad], back: &[(Id, i32)], hurt:
 pub async fn level_up() {
     snd::play("magic", 1.0);
     let t = format!("Новий рівень: {}", g().level);
-    say(&t, &format!("Лідерство +12, і нові очки вмінь. Вільних очок для війська й магії: {}, для героїні: {}, для класу: {}. Розподіли їх у дереві вмінь.", g().points, g().hpoints, g().kpoints)).await;
+    say(&t, &format!("Лідерство +60, здоров'я +24, удар сильніший, і є нові очки вмінь. Вільних очок для війська й магії: {}, для героїні: {}, для класу: {}. Розподіли їх у дереві вмінь.", g().points, g().hpoints, g().kpoints)).await;
+    while g::gift_due().is_some() {
+        gift().await;
+    }
     skills().await;
+}
+/// Дар присяги: один із трьох, і змінити його вже не можна.
+async fn gift() {
+    let Some(q) = g::gift_due() else { return };
+    let row = g::gift_row(q);
+    let mut w = Win::open(0.7);
+    let mut v = w.center(1130.0);
+    let ch: Chan<usize> = Chan::new();
+    let mut t = title(&format!("Дар присяги: рівень {}", q.level), 34, GOLD);
+    center(&mut t);
+    v.add_child(&t);
+    let mut s = wrap("Обери один із трьох. Він лишиться назавжди, решту вже не візьмеш. Третій дар має лише твій герой.", 1000.0, 20, DIM);
+    center(&mut s);
+    v.add_child(&s);
+    let mut h = hb(18);
+    h.set_alignment(AlignmentMode::CENTER);
+    v.add_child(&h);
+    for (k, x) in row.iter().enumerate() {
+        let c = ch.clone();
+        let mut b = button("", 0.0, move || c.send(k));
+        min_size(&b, 350.0, 330.0);
+        let mut q = vb(12);
+        q.set_alignment(AlignmentMode::CENTER);
+        pass(&q);
+        b.add_child(&q);
+        dock(&q, LayoutPreset::FULL_RECT, 18);
+        let col = if k == 2 { rgb(1.0, 0.72, 0.35) } else { rgb(0.75, 0.88, 1.0) };
+        let mut i = icon(&x.icon, 92.0, col);
+        i.set_h_size_flags(SizeFlags::SHRINK_CENTER);
+        q.add_child(&i);
+        let mut n = wrap(&x.name, 310.0, 25, col);
+        n.add_theme_font_override("font", &bold());
+        center(&mut n);
+        q.add_child(&n);
+        let mut t = wrap(&g::call(&x.text), 310.0, 20, TEXT);
+        center(&mut t);
+        q.add_child(&t);
+        if k == 2 {
+            let mut o = label(&format!("Лише {}", g::hero_name()), 17, DIM);
+            center(&mut o);
+            q.add_child(&o);
+        }
+        h.add_child(&b);
+    }
+    focus(&h);
+    let k = ch.recv().await;
+    w.close();
+    gm().gifts.insert(Id::new(&q.level.to_string()), k as i32);
+    g::sync();
+    changed();
+    snd::play("magic", 1.0);
+    toast(format!("Дар присяги: {}", row[k].name));
+}
+/// Справжній артефакт: не початкове спорядження, не річ зі старих версій і не тестова броня.
+fn treasure(i: &db::Item) -> bool {
+    !i.old && i.rar >= 2 && i.price > 0
+}
+
+// ---------- школа чарів ----------
+#[derive(Clone, Copy)]
+enum Sch {
+    Look(Id),
+    Buy(Id),
+    Done,
+}
+pub async fn school(who: &str) {
+    let mut w = Win::open(0.45);
+    let mut v = w.center(940.0);
+    let ch: Chan<Sch> = Chan::new();
+    let mut top = heading(&mut v, &format!("Школа чарів: {who}"));
+    let mut gd = strong("", 23, GOLD);
+    top.add_child(&gd);
+    let mut h = hb(18);
+    v.add_child(&h);
+    let mut lh = vb(0);
+    h.add_child(&lh);
+    let mut list = list_box(&mut lh, 480.0);
+    let mut info = vb(8);
+    min_size(&info, 430.0, 480.0);
+    h.add_child(&info);
+    let mut f = hb(24);
+    v.add_child(&f);
+    f.add_child(&hint("ui_accept", "Поліпшити", 19).0);
+    f.add_child(&spacer());
+    let c = ch.clone();
+    f.add_child(&button("Готово", 160.0, move || c.send(Sch::Done)));
+    let (mut at, mut rebuild) = (None::<Id>, true);
+    loop {
+        if std::mem::take(&mut rebuild) {
+            clear_kids(&list);
+            gd.set_text(&format!("Золото {}    Кристали {}", g().gold, g().gems));
+            let l: Vec<Id> = g().spells.keys().copied().collect();
+            let mut foc: Option<Gd<Button>> = None;
+            for id in l {
+                let d = db::spell(&id);
+                let lv = g().spells[&id].clamp(1, 3);
+                let price = g::school_price(&id);
+                let (mut b, mut q) = row_button(440.0, 56.0, 7);
+                q.add_child(&spell_pic(&id, 44.0));
+                let n = title(&format!("{} {}", d.name, "I".repeat(lv as usize)), 21, d.col.lightened(0.25));
+                expand(&n);
+                q.add_child(&n);
+                q.add_child(&label(&price.map_or("найвищий".into(), |p| format!("{} зол., {} кр.", p.0, p.1)), 17, DIM));
+                send(&b, "focus_entered", &ch, Sch::Look(id));
+                send(&b, "pressed", &ch, Sch::Buy(id));
+                if price.is_none_or(|p| g().gold < p.0 || g().gems < p.1) {
+                    b.set_modulate(rgba(1.0, 1.0, 1.0, 0.6));
+                }
+                list.add_child(&b);
+                if foc.is_none() || at == Some(id) {
+                    foc = Some(b);
+                }
+            }
+            if let Some(mut b) = foc {
+                b.grab_focus();
+            }
+        }
+        match ch.recv().await {
+            Sch::Done => break,
+            Sch::Look(id) => {
+                clear_kids(&info);
+                let d = db::spell(&id);
+                let lv = g().spells[&id].clamp(1, 3) as usize;
+                let mut i = spell_pic(&id, 84.0);
+                i.set_h_size_flags(SizeFlags::SHRINK_BEGIN);
+                info.add_child(&i);
+                info.add_child(&title(&d.name, 26, d.col.lightened(0.2)));
+                info.add_child(&label(&format!("Стихія: {}", d.school), 18, DIM));
+                for k in 1..=3 {
+                    let t = d.text.replace("%d", &d.power[k - 1].to_string()).replace("%%", "%");
+                    let c = if k == lv { TEXT } else if k == lv + 1 { rgb(0.7, 1.0, 0.6) } else { DIM };
+                    info.add_child(&strong(&format!("Рівень {}{}, мана {}", "I".repeat(k), if k == lv { " (зараз)" } else { "" }, d.cost[k - 1]), 18, c));
+                    info.add_child(&wrap(&t, 420.0, 17, c));
+                }
+                info.add_child(&wrap("Кристали лежать у скринях і на землі, їх дають за перші перемоги над сильними ворогами. Рунна вежа на заставі здешевлює навчання.", 420.0, 16, DIM));
+            }
+            Sch::Buy(id) => {
+                let Some((gold, gems)) = g::school_price(&id) else {
+                    snd::play("error", 0.6);
+                    toast("Вищого рівня вже немає");
+                    continue;
+                };
+                if g::school(id) {
+                    snd::play("magic", 1.0);
+                    toast(format!("{}: рівень {}", db::spell(&id).name, "I".repeat(g().spells[&id] as usize)));
+                    at = Some(id);
+                    rebuild = true;
+                } else {
+                    snd::play("error", 0.6);
+                    toast(if g().gems < gems { format!("Бракує кристалів: треба {gems}") } else { format!("Бракує золота: треба {gold}") });
+                }
+            }
+        }
+    }
+    w.close();
 }
 
 // ---------- налаштування й довідка ----------
@@ -3197,7 +3364,7 @@ pub async fn finale() {
         ("Побічних завдань", format!("{side} із {}", db().side.len())),
         ("Супутників", format!("{} із {}", s.mates.len(), db().c.mates.len())),
         ("Рівнів застави", format!("{} із 21", db().c.keep.keys().map(|k| g::keep(k)).sum::<i32>())),
-        ("Речей", format!("{} із {}", s.items.len(), db().i.items.len())),
+        ("Артефактів", format!("{} із {}", s.items.iter().filter(|i| treasure(item(i))).count(), db().i.items.values().filter(|i| treasure(i)).count())),
     ] {
         gr.add_child(&label(k, 23, DIM));
         gr.add_child(&strong(&x, 23, TEXT));
