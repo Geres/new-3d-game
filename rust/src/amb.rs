@@ -75,11 +75,15 @@ pub fn step(p: Vector3, horse: bool) {
 /// Голос істоти й висота: велетні ревуть нижче. У людей голосу немає.
 pub fn voice(u: &Unit) -> Option<(&'static str, f32)> {
     let k = u.looks.first()?;
-    let has = |s: &str| k.file.is_some_and(|f| f.contains(s)) || k.beast.is_some_and(|f| f.contains(s)) || k.build.is_some_and(|f| f.contains(s));
-    let l: [(&[&str], &'static str, f32); 12] = [
+    let has = |s: &str| k.file.is_some_and(|f| f.contains(s)) || k.beast.is_some_and(|f| f.contains(s)) || k.build.is_some_and(|f| f.contains(s)) || k.mount.as_ref().is_some_and(|m| m.file.contains(s)) || k.frame.is_some_and(|f| f.contains(s)) || k.folk.is_some_and(|f| f.contains(s));
+    let l: [(&[&str], &'static str, f32); 18] = [
         (&["Fox", "Cat"], "v_growl", 1.5),
         (&["Wolf", "Husky", "sabertooth", "werewolf"], "v_growl", 1.0),
-        (&["Bull", "stag", "mammoth"], "v_beast", 1.0),
+        (&["b_spider", "b_drider"], "v_hiss", 0.9),
+        (&["b_wolf", "b_lion"], "v_growl", 0.8),
+        (&["b_rat", "b_owl"], "v_screech", 1.5),
+        (&["b_mole", "b_fort", "b_beetle", "b_throne", "b_hut", "golem"], "v_stone", 0.9),
+        (&["Bull", "stag", "mammoth", "unicorn", "b_ram", "b_elephant", "bull"], "v_beast", 1.0),
         (&["yeti", "horror", "wyvern", "dragon", "hydra"], "v_roar", 1.1),
         (&["phoenix", "griffin"], "v_screech", 1.0),
         (&["Snake", "Spider"], "v_hiss", 1.0),
@@ -89,6 +93,8 @@ pub fn voice(u: &Unit) -> Option<(&'static str, f32)> {
         (&["forest_monster"], "s_leaves", 0.8),
         (&["wind", "light", "dark"], "v_ghost", 1.0),
         (&["fire"], "s_burn", 0.9),
+        (&["ogre", "troll", "khan", "orc", "fiend"], "v_growl", 0.7),
+        (&["bones", "husk"], "v_moan", 1.0),
     ];
     let big = if u.boss { 0.72 } else if u.big > 0 { 0.84 } else { 1.0 };
     if let Some(q) = l.iter().find(|q| q.0.iter().any(|s| has(s))) {
@@ -115,11 +121,12 @@ pub fn blow(u: &Unit, kind: Option<&str>) -> (&'static str, f32) {
 pub fn taken(u: &Unit) -> (&'static str, f32) {
     let Some(k) = u.looks.first() else { return ("hurt", 1.0) };
     let b = |s: &str| k.build.is_some_and(|f| f.contains(s)) || k.beast.is_some_and(|f| f.contains(s));
+    let f = |s: &str| k.frame.is_some_and(|f| f == s);
     if b("ice") || b("crystal") {
         ("magic", 1.3)
-    } else if b("iron") || b("bronze") || k.body.is_some_and(|f| f.contains("Knight")) {
+    } else if b("iron") || b("bronze") || b("b_mole") || b("b_beetle") || b("b_throne") || (f("golem") || f("husk")) || k.body.is_some_and(|f| f.contains("Knight")) {
         ("clank", 1.0)
-    } else if b("golem") || b("clay") || b("first") {
+    } else if b("golem") || b("clay") || b("first") || b("b_fort") {
         ("fire", 0.7)
     } else {
         ("hurt", 1.0)

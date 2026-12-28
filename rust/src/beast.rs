@@ -20,9 +20,16 @@ struct Kind {
     legs: f32,
     sat: f32,
     bones: bool,
+    /// Виліплена істота: колір у вершинах, лежить у теці races.
+    clay: bool,
+    /// Як ступають ноги: 0 навхрест, 1 дві ноги, 2 багато ніг довкола тіла.
+    gait: i32,
+    /// Хвиля вздовж тіла (змій) і свердло, що крутиться.
+    snake: f32,
+    drill: f32,
 }
 fn kind(n: &str) -> Kind {
-    let k = |wing, hinge, hip, neck, legs, sat| Kind { wing, hinge, hip, neck, legs, sat, bones: false };
+    let k = |wing, hinge, hip, neck, legs, sat| Kind { wing, hinge, hip, neck, legs, sat, bones: false, clay: n.starts_with("b_"), gait: 0, snake: 0.0, drill: 0.0 };
     match n {
         "dragon" => k(0.3, 0.62, 0.36, 0.68, 1.0, 0.72),
         "crystal_dragon" => k(0.3, 0.6, 0.34, 0.66, 1.0, 0.7),
@@ -34,6 +41,22 @@ fn kind(n: &str) -> Kind {
         "sabertooth_tiger" => k(0.0, 0.0, 0.46, 0.72, 1.0, 0.6),
         "spirit_stag" => k(0.0, 0.0, 0.42, 0.7, 1.0, 0.62),
         "horror_monster" => k(0.0, 0.0, 0.46, 2.0, 1.0, 0.7),
+        "unicorn" => k(0.0, 0.0, 0.42, 0.72, 1.0, 1.0),
+        "chinese_dragon" => Kind { snake: 1.0, ..k(0.0, 0.0, 0.2, 0.78, 0.5, 0.85) },
+        "b_spider" | "b_spider_young" | "b_drider" | "b_spider_queen" => Kind { gait: 2, ..k(0.0, 0.0, 0.3, 2.0, 1.0, 1.0) },
+        "b_beetle" => Kind { gait: 2, ..k(0.0, 0.0, 0.3, 0.8, 1.0, 1.0) },
+        "b_ram" => k(0.0, 0.0, 0.42, 0.68, 1.0, 1.0),
+        "b_wolf" => k(0.0, 0.0, 0.42, 0.68, 1.0, 1.0),
+        "b_rat" => k(0.0, 0.0, 0.42, 0.74, 1.0, 1.0),
+        "b_lion" => k(0.0, 0.0, 0.4, 0.66, 1.0, 1.0),
+        "b_elephant" => k(0.0, 0.0, 0.3, 0.68, 0.8, 1.0),
+        "b_bone_horse" => k(0.0, 0.0, 0.42, 0.66, 1.0, 1.0),
+        "b_owl" => k(0.14, 0.56, 0.0, 2.0, 0.0, 1.0),
+        "b_bone_dragon" => k(0.22, 0.5, 0.3, 0.72, 1.0, 1.0),
+        "b_mole" => Kind { drill: 0.66, ..k(0.0, 0.0, 0.0, 2.0, 0.0, 1.0) },
+        "b_fort" => k(0.0, 0.0, 0.26, 2.0, 1.0, 1.0),
+        "b_hut" => Kind { gait: 1, ..k(0.0, 0.0, 0.3, 2.0, 1.0, 1.0) },
+        "b_throne" => k(0.0, 0.0, 0.27, 2.0, 1.0, 1.0),
         "stone_golem" | "werewolf" | "yeti" => Kind { bones: true, ..k(0.0, 0.0, 0.0, 0.0, 0.0, 0.8) },
         n => panic!("немає істоти {n}"),
     }
@@ -62,26 +85,58 @@ pub fn build(d: &Look) -> Gd<Node3D> {
         let p = m.get_position();
         m.set_position(p + v3(0.0, d.lift, 0.0));
     }
+    if let Some(mut m) = root.get_node_or_null("M").and_then(|m| m.try_cast::<Node3D>().ok()) {
+        d.trim.iter().for_each(|t| gear(&mut m, t, d.size()));
+    }
     root.set_name("Beast");
     root
 }
+/// Оздоба звіра: `+назва|x,y,z|градуси|розмір|r,g,b,світло|мах` або `~хмарка|x,y,z|розмір`; місця в частках зросту від землі під серединою тіла.
+fn gear(m: &mut Gd<Node3D>, t: &str, h: f32) {
+    let v = |s: Option<&str>| -> Vec<f32> { s.unwrap_or("").split(',').filter_map(|x| x.trim().parse().ok()).collect() };
+    let mut p = t[1..].split('|');
+    let name = p.next().unwrap_or("");
+    let at = v(p.next());
+    let at = if at.len() == 3 { v3(at[0], at[1], at[2]) * h } else { Vector3::ZERO };
+    let mut n = if t.starts_with('~') {
+        crate::folk::cloud(name, v(p.next()).first().copied().unwrap_or(1.0) * h)
+    } else {
+        let r = v(p.next());
+        let k = v(p.next()).first().copied().unwrap_or(1.0);
+        let c = v(p.next());
+        let mut n = crate::folk::piece(name, if c.len() >= 3 { rgb(c[0], c[1], c[2]) } else { Color::WHITE }, c.get(3).copied().unwrap_or(1.0), v(p.next()).first().copied().unwrap_or(0.0), 0.0);
+        if r.len() == 3 {
+            n.set_rotation_degrees(v3(r[0], r[1], r[2]));
+        }
+        n.set_scale(Vector3::ONE * k * h);
+        n
+    };
+    n.set_position(at);
+    m.add_child(&n);
+}
 fn mode(d: &Look) -> i32 {
-    if d.ash { 1 } else if d.stone { 2 } else if d.bone { 3 } else if d.frost { 4 } else { 0 }
+    if d.ash { 1 } else if d.stone { 2 } else if d.bone { 3 } else if d.frost { 4 } else if d.dark { 5 } else { 0 }
 }
 
 // ---------- без кісток ----------
 fn plain(n: &str, k: &Kind, d: &Look) -> Gd<Node3D> {
-    let src = inst(&format!("res://assets/beasts/{n}.glb"));
+    let src = inst(&format!("res://assets/{}/{n}.glb", if k.clay { "races" } else { "beasts" }));
     let part = meshes(&src).remove(0);
     let mesh = part.get_mesh().unwrap();
     let b = mesh.get_aabb();
     let key = format!("{n}{}{:?}", mode(d), d.tint);
     let m = C.with(|c| c.borrow().mats.get(&key).cloned()).unwrap_or_else(|| {
-        let std: Gd<BaseMaterial3D> = part.get_active_material(0).unwrap().cast();
         let mut m = shader("beast");
-        m.set_shader_parameter("tex", &std.get_texture(TextureParam::ALBEDO).to_variant());
-        m.set_shader_parameter("nrm", &std.get_texture(TextureParam::NORMAL).to_variant());
-        m.set_shader_parameter("orm", &std.get_texture(TextureParam::ROUGHNESS).to_variant());
+        if !k.clay {
+            let std: Gd<BaseMaterial3D> = part.get_active_material(0).unwrap().cast();
+            m.set_shader_parameter("tex", &std.get_texture(TextureParam::ALBEDO).to_variant());
+            m.set_shader_parameter("nrm", &std.get_texture(TextureParam::NORMAL).to_variant());
+            m.set_shader_parameter("orm", &std.get_texture(TextureParam::ROUGHNESS).to_variant());
+        }
+        m.set_shader_parameter("clay", &k.clay.to_variant());
+        m.set_shader_parameter("gait", &k.gait.to_variant());
+        m.set_shader_parameter("snake", &k.snake.to_variant());
+        m.set_shader_parameter("drill", &k.drill.to_variant());
         m.set_shader_parameter("lo", &b.position.to_variant());
         m.set_shader_parameter("size", &b.size.to_variant());
         for (q, v) in [("wing", k.wing), ("hinge", k.hinge), ("hip", k.hip), ("neck", k.neck), ("legs", k.legs), ("sat", k.sat)] {
@@ -494,6 +549,7 @@ pub fn grow(s: &Gd<Node3D>, kind: &str) {
         }
         match kind {
             "oak" => barky(&mut m, rgb(1.3, 1.05, 0.82), 0.9, 0.0),
+            "birch" => barky(&mut m, rgb(2.3, 2.25, 2.05), 0.35, 0.0),
             "shroom" => barky(&mut m, rgb(1.45, 1.3, 1.15), 0.45, 0.0),
             "swamp" => barky(&mut m, rgb(0.62, 0.6, 0.48), 1.0, 0.0),
             "ember" => barky(&mut m, rgb(0.3, 0.26, 0.24), 0.0, 1.0),
@@ -548,6 +604,20 @@ pub fn grow(s: &Gd<Node3D>, kind: &str) {
             put("Shoulder_L", "DeadTree_5", v3(6.0, 20.8, -2.6), v3(-4.0, 60.0, -38.0), 1.25);
             put("Shoulder_R", "DeadTree_4", v3(-6.0, 20.8, -2.6), v3(-4.0, 190.0, 38.0), 1.25);
             put("Head", "DeadTree_2", v3(0.0, 21.6, 2.4), v3(6.0, 90.0, 0.0), 0.6);
+            for x in [-1.0f32, 1.0] {
+                put("Spine3", "Fern_1", v3(4.8 * x, 22.0, -1.6), v3(-10.0, 50.0 * x, -20.0 * x), 3.4);
+                put("Spine3", "moss", v3(4.2 * x, 20.8, 2.0), v3(0.0, 20.0 * x, 0.0), 0.9);
+            }
+            put("Spine2", "Fern_1", v3(0.0, 21.5, -6.5), v3(-50.0, 180.0, 0.0), 3.6);
+            put("Head", "moss", v3(0.0, 18.4, 6.2), Vector3::ZERO, 0.75);
+            put("Forearm_L", "Fern_1", v3(9.6, 13.4, -2.4), v3(0.0, 0.0, -80.0), 2.4);
+            put("Forearm_R", "Mushroom_Laetiporus", v3(-10.4, 13.8, -2.0), v3(0.0, -90.0, 0.0), 4.0);
+        }
+        "birch" => {
+            put("Spine3", "CommonTree_4", v3(0.0, 18.5, -4.6), v3(-10.0, 20.0, 0.0), 1.9);
+            put("Shoulder_L", "CommonTree_2", v3(6.0, 20.8, -2.6), v3(-4.0, 60.0, -38.0), 1.25);
+            put("Shoulder_R", "CommonTree_4", v3(-6.0, 20.8, -2.6), v3(-4.0, 190.0, 38.0), 1.25);
+            put("Head", "CommonTree_2", v3(0.0, 21.6, 2.4), v3(6.0, 90.0, 0.0), 0.6);
             for x in [-1.0f32, 1.0] {
                 put("Spine3", "Fern_1", v3(4.8 * x, 22.0, -1.6), v3(-10.0, 50.0 * x, -20.0 * x), 3.4);
                 put("Spine3", "moss", v3(4.2 * x, 20.8, 2.0), v3(0.0, 20.0 * x, 0.0), 0.9);

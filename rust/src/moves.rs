@@ -22,6 +22,7 @@ pub fn edge(m: &str) -> f32 {
         "@halberd" | "@scythe" => PI,
         "Axe_Bronze" | "@crossbow" => -PI / 2.0,
         "+p_scythe" => PI,
+        "+l_quill" => PI / 2.0,
         m if m.starts_with('+') => 0.0,
         m if m.contains("Axe") || m.contains("Hammer") || m.contains("Sword") || m.contains("Dagger") => PI / 2.0,
         _ => 0.0,

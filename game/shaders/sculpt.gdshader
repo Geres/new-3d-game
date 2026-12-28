@@ -19,6 +19,6 @@ void fragment(){
 	vec3 g = vec3(sn(op * 60.0 + vec3(0.7, 0.0, 0.0)) , sn(op * 60.0 + vec3(0.0, 0.7, 0.0)), sn(op * 60.0 + vec3(0.0, 0.0, 0.7))) - sn(op * 60.0);
 	NORMAL = normalize(NORMAL - (VIEW_MATRIX * MODEL_MATRIX * vec4(g, 0.0)).xyz / max(length(MODEL_MATRIX[0].xyz), 0.001) * mix(0.16, 0.08, max(metal, gloss)));
 	if (!FRONT_FACING) NORMAL = -NORMAL;
-	EMISSION = a * hot * (2.4 + 0.5 * sin(TIME * 2.3 + op.y * 5.0)) * glow;
+	EMISSION = a * hot * (1.5 + 0.35 * sin(TIME * 2.3 + op.y * 5.0)) * glow;
 	ALBEDO = a;
 }

@@ -258,6 +258,9 @@ pub async fn run() {
     if has("grow") {
         grow().await;
     }
+    if has("line") {
+        line().await;
+    }
     if has("races") {
         races().await;
     }
@@ -4756,6 +4759,34 @@ async fn races() {
         }
     }
     assert!(far.is_empty(), "раси нерівні: {far:?}");
+}
+/// Два народи в строю: RACE="el-dk,gn-or" (типово всі по колу), TIERS="12345"; знімки s_line_<а>_<б><n>.jpg.
+async fn line() {
+    gs::start_as("zlata", "general");
+    let list = std::env::var("RACE").unwrap_or("el-dk,gn-or,gb-dm,un-an".into());
+    let tiers = std::env::var("TIERS").unwrap_or("12345,54321".into());
+    battle::BARE.set(true);
+    for p in list.split(',') {
+        let (x, z) = p.split_once('-').unwrap();
+        for (k, t) in tiers.split(',').enumerate() {
+            let team = |r: &str| -> Vec<(Id, i32)> {
+                let mut out: Vec<(Id, i32)> = vec![];
+                for c in t.chars() {
+                    let l: Vec<Id> = db().u.units.iter().filter(|(i, u)| u.race.is_some_and(|q| q == r) && !u.ways.is_empty() && u.tier == c as i32 - 48 && out.iter().all(|o| o.0 != **i)).map(|q| *q.0).collect();
+                    // у другому наборі стають інші загони того самого рангу
+                    out.push((l[k % l.len()], [0, 9, 7, 5, 3, 1][c as usize - 48]));
+                }
+                out
+            };
+            clash(&team(x), &team(z), 1.0);
+            bm().auto = false;
+            my_turn().await;
+            rt::sleep(0.6).await;
+            snap(&format!("line_{x}_{z}{k}")).await;
+            battle::close();
+            rt::frames(3).await;
+        }
+    }
 }
 /// Один загін: крок, удар, постріл, особлива сила й бій до кінця.
 async fn force(id: Id) {
