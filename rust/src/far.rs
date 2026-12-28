@@ -8,10 +8,8 @@ use crate::util::*;
 use crate::world::{Act, World, folk, noble};
 use godot::classes::*;
 use godot::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-/// Далі від середини землі рослини садить цей модуль, а ближче — модуль самої землі.
-const INNER: f32 = 122.0;
 const CELL: f32 = crate::flora::CELL;
 const NEAR: f32 = 165.0;
 
@@ -35,45 +33,6 @@ struct Sprout {
 fn cell(x: f32, z: f32) -> (i32, i32) {
     ((x / CELL).floor() as i32, (z / CELL).floor() as i32)
 }
-type Tree = (&'static [&'static str], (f32, f32), [f32; 3], f32);
-/// Що росте в краю: породи, розмір, відтінок листя, густота.
-fn trees_of(land: Land, zone: &str) -> Option<Tree> {
-    Some(match (land, zone) {
-        (Land::Sand, "oasis") => (&["@Palm"], (0.8, 1.3), [0.75, 1.0, 0.5], 0.62),
-        (Land::Sand, "burnt") => (&["DeadTree_1", "DeadTree_3"], (0.5, 0.9), [1.0, 1.0, 1.0], 0.3),
-        (Land::Sand, "glass") => (&["@Glass"], (0.6, 2.0), [1.0, 1.0, 1.0], 0.42),
-        (Land::Sand, "stones") => (&["@Cactus", "DeadTree_5"], (0.7, 1.2), [1.0, 1.0, 1.0], 0.16),
-        (Land::Sand, "salt") => return None,
-        (Land::Sand, _) => (&["@Cactus"], (0.6, 1.35), [1.0, 1.0, 1.0], 0.2),
-        (_, "autumn") => (&["CommonTree_3", "CommonTree_1", "CommonTree_2"], (0.85, 1.4), [1.35, 0.68, 0.3], 0.75),
-        (_, "birch") => (&["CommonTree_4", "CommonTree_2"], (0.8, 1.25), [1.25, 1.2, 0.55], 0.7),
-        (Land::City, "pine") => (&["Pine_2", "Pine_4"], (0.9, 1.6), [0.5, 0.65, 0.75], 0.65),
-        (_, "pine") => (&["Pine_1", "Pine_3", "Pine_4", "Pine_5"], (1.0, 1.9), [0.72, 0.9, 0.75], 0.95),
-        (_, "flowers") => (&["CommonTree_5", "CommonTree_1"], (0.8, 1.2), [1.1, 0.95, 0.8], 0.12),
-        (Land::City, "meadow") => (&["DeadTree_2", "Pine_2"], (0.6, 1.0), [0.5, 0.62, 0.7], 0.15),
-        (_, "meadow") => (&["CommonTree_1", "CommonTree_5"], (0.9, 1.5), [0.95, 0.95, 0.7], 0.14),
-        (_, "burnt") => (&["DeadTree_1", "DeadTree_3", "DeadTree_4"], (0.6, 1.0), [1.0, 1.0, 1.0], 0.5),
-        (Land::Snow, "stones") => (&["Pine_2"], (0.6, 1.0), [0.7, 0.85, 0.95], 0.12),
-        (_, "stones") => (&["Pine_2", "DeadTree_5"], (0.6, 1.0), [0.8, 0.85, 0.65], 0.16),
-        (Land::Bog, "lake") => (&["DeadTree_2", "TwistedTree_3"], (0.5, 0.8), [0.5, 0.66, 0.42], 0.25),
-        (Land::Snow, "lake") => (&["Pine_1", "Pine_2"], (0.8, 1.3), [0.75, 0.9, 0.95], 0.3),
-        (_, "lake") => (&["CommonTree_4", "CommonTree_2"], (0.8, 1.2), [0.8, 1.0, 0.7], 0.35),
-        (_, "orchard") => (&["CommonTree_5"], (0.65, 0.85), [0.8, 0.85, 1.1], 0.5),
-        (_, "quarter") => (&["DeadTree_1", "DeadTree_4"], (0.5, 0.85), [0.6, 0.6, 0.6], 0.12),
-        (_, "dead") => (&["DeadTree_1", "DeadTree_2", "DeadTree_3", "DeadTree_5"], (0.6, 1.1), [1.0, 1.0, 1.0], 0.8),
-        (_, "taiga") => (&["Pine_1", "Pine_3", "Pine_5"], (1.0, 2.0), [0.72, 0.88, 0.95], 1.0),
-        (_, "spring") => (&["CommonTree_2", "Pine_1"], (0.8, 1.2), [0.9, 1.1, 0.7], 0.3),
-        (_, "ice") => return None,
-        (_, "shroom") => (&["@Mushroom_Common"], (2.5, 8.5), [0.85, 0.8, 1.15], 0.8),
-        (_, "reeds") => (&["DeadTree_2"], (0.4, 0.7), [1.0, 1.0, 1.0], 0.1),
-        (_, "moss") => (&["TwistedTree_2", "TwistedTree_4", "TwistedTree_5"], (0.6, 1.1), [0.45, 0.7, 0.35], 0.6),
-        (Land::City, _) => (&["DeadTree_1", "Pine_2", "DeadTree_3"], (0.55, 0.95), [0.5, 0.62, 0.72], 0.3),
-        (Land::Snow, _) => (&["Pine_1", "Pine_3", "Pine_2"], (0.9, 1.7), [0.75, 0.9, 0.95], 0.6),
-        (Land::Bog, _) => (&["DeadTree_1", "DeadTree_3", "TwistedTree_2"], (0.6, 1.0), [0.5, 0.66, 0.42], 0.5),
-        _ => (&["CommonTree_1", "CommonTree_3", "Pine_3"], (0.85, 1.35), [0.95, 0.95, 0.75], 0.5),
-    })
-}
-
 /// Відбитки осель для пошуку найму: назва списку -> кого наймати.
 /// Зі списку лишає спільних і тих, хто служить саме цьому героєві.
 pub fn mine(l: &[Id]) -> Vec<Id> {
@@ -119,112 +78,17 @@ impl World {
             let (a, b) = cols[i % 3];
             self.camp(c.x, c.z, c.yaw, a, b);
         }
-        if self.land == Land::City {
-            self.quarters();
-        }
-    }
-    /// Чи вільне місце від доріг, води, майданчиків і речей.
-    pub fn far_free(&self, x: f32, z: f32, road: f32) -> bool {
-        let h = y(x, z);
-        self.t.road(x, z) > road && (self.land == Land::City || self.t.river(x, z) > 10.5 || (self.land == Land::Bog && h > 0.2)) && self.t.normal(x, z).y > 0.74 && self.def.flats.iter().all(|f| (x - f[0]).abs() > f[2] || (z - f[1]).abs() > f[2] || dist2(x, z, f[0], f[1]) > f[2] + 1.0) && self.quiet(x, z) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) > 3.5) && self.def.stones.iter().all(|b| dist2(x, z, b.x, b.z) > 4.0) && self.def.finds.iter().all(|b| dist2(x, z, b.x, b.z) > 1.6)
     }
     /// Колізія, що з'являється лише поруч із героїнею.
     pub(crate) fn lazy(&mut self, x: f32, z: f32, r: f32, h: f32) {
         self.stream.solids.entry(cell(x, z)).or_default().push([x, z, r, h]);
         self.blockers.push([x, z, r]);
     }
-    /// Ліси, каміння й гриби далеких теренів.
+    /// Підлісок перших земель; решту розсипає `wild.rs` за списками з даних.
     pub fn far_wood(&mut self) {
-        // нові землі розсипають усе самі, за своїми списками
-        if self.land == Land::Crypt || self.land.wild() {
-            return;
+        if self.land != Land::Crypt && !self.land.wild() {
+            self.sprouts();
         }
-        // за туманом Кряжа й Драговини дерев однаково не видно
-        let seen = match self.land {
-            Land::Snow => 215.0,
-            Land::Bog => 200.0,
-            _ => 260.0,
-        };
-        let mut d = Dice(0x9E37_79B9_7F4A_7C15 ^ (self.land.num() as u64 + 3) * 7_919);
-        let mut dens = FastNoiseLite::new_gd();
-        dens.set_seed(61);
-        dens.set_frequency(0.02);
-        let mut used: HashSet<(i32, i32)> = HashSet::new();
-        let mut sets: indexmap::IndexMap<(&'static str, [u32; 3]), Vec<Transform3D>> = indexmap::IndexMap::new();
-        let lim = edge() + 6.0;
-        for _ in 0..62000 {
-            let (x, z) = (d.range(-lim, lim), d.range(-lim, lim));
-            if x.abs().max(z.abs()) < INNER || (self.land == Land::City && x.abs() < 62.0 && (-108.0..92.0).contains(&z)) {
-                continue;
-            }
-            let zone = self.t.zone(x, z);
-            let Some((names, size, tint, thick)) = trees_of(self.land, zone) else { continue };
-            // сади стоять рядами
-            let (x, z) = if zone == "orchard" { ((x / 6.0).round() * 6.0, (z / 6.0).round() * 6.0) } else { (x, z) };
-            let step = if zone == "orchard" { 6.0 } else { 4.2 };
-            let key = ((x / step).round() as i32, (z / step).round() as i32);
-            if used.contains(&key) || dens.get_noise_2d(x, z) * 0.9 + 0.32 > thick + d.next() * 0.25 || !self.far_free(x, z, 4.6) {
-                continue;
-            }
-            used.insert(key);
-            let n = d.pick(names);
-            let s = d.range(size.0, size.1);
-            let b = Basis::from_axis_angle(Vector3::UP, d.next() * TAU).scaled(Vector3::ONE * s);
-            sets.entry((n, tint.map(|c| c.to_bits()))).or_default().push(xform(b, v3(x, y(x, z) - 0.1, z)));
-            if self.land == Land::Sand && n.starts_with('@') {
-                self.lazy(x, z, if n == "@Glass" { 0.5 * s } else { 0.3 }, 3.0);
-            } else if n.starts_with('@') {
-                if s > 4.0 {
-                    self.lazy(x, z, 0.09 * s, 2.5);
-                }
-            } else {
-                self.lazy(x, z, if n.starts_with("Tw") { 0.7 } else { 0.38 }, 4.0);
-            }
-        }
-        for ((n, tint), l) in sets {
-            let t = tint.map(f32::from_bits);
-            if self.land == Land::Sand && n.starts_with('@') {
-                let m = self.own_mesh(n);
-                self.scatter(&m, &l, 64.0, seen, true, false);
-                continue;
-            }
-            let m = self.mesh_of(n.trim_start_matches('@'), 7.0, if self.land == Land::Home { 0.14 } else { 0.05 }, rgb(t[0], t[1], t[2]), 0.33);
-            if self.land == Land::Snow && t[2] > 0.9 {
-                for i in 0..m.0.get_surface_count() {
-                    if let Some(mut s) = m.0.surface_get_material(i).and_then(|x| x.try_cast::<ShaderMaterial>().ok()) {
-                        s.set_shader_parameter("snow", &0.85.to_variant());
-                    }
-                }
-            }
-            self.scatter(&m, &l, 64.0, seen, true, false);
-        }
-        // каміння: на кам'яних полях його багато й воно більше
-        let mut rocks: HashMap<&'static str, Vec<Transform3D>> = HashMap::new();
-        for _ in 0..5200 {
-            let (x, z) = (d.range(-lim, lim), d.range(-lim, lim));
-            if x.abs().max(z.abs()) < INNER || (self.land == Land::City && x.abs() < 62.0) {
-                continue;
-            }
-            let field = self.t.zone(x, z) == "stones";
-            if (!field && d.next() < 0.72) || !self.far_free(x, z, 4.0) {
-                continue;
-            }
-            let s = if field { d.range(0.5, 2.6) } else { d.range(0.35, 1.1) };
-            let b = Basis::from_axis_angle(Vector3::UP, d.next() * TAU).scaled(v3(s, s * d.range(0.8, 1.5), s));
-            rocks.entry(d.pick(&["Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3"])).or_default().push(xform(b, v3(x, y(x, z) - 0.25 * s, z)));
-            self.lazy(x, z, 1.3 * s, 3.0);
-        }
-        for (n, l) in rocks {
-            let m = self.mesh_of(n, 1.0, 0.0, if self.land == Land::City { rgb(0.6, 0.66, 0.78) } else { Color::WHITE }, 0.0);
-            if self.land == Land::Sand {
-                crate::sand::warm(&m);
-            }
-            let out = self.scatter(&m, &l, 64.0, seen, true, false);
-            if self.land == Land::Snow {
-                self.cap_all(out);
-            }
-        }
-        self.sprouts();
     }
     /// Папороть, гриби й кущики, що довантажуються; траву сіє `flora.rs`.
     fn sprouts(&mut self) {
@@ -267,7 +131,7 @@ impl World {
             for _ in 0..s.n {
                 let (x, z) = ((c.0 as f32 + d.next()) * CELL, (c.1 as f32 + d.next()) * CELL);
                 let (turn, size) = (d.next(), d.range(s.size.0, s.size.1));
-                if x.abs().max(z.abs()) < 101.0 || x.abs().max(z.abs()) > edge() + 4.0 || !s.zones.contains(&self.t.zone(x, z)) || self.t.road(x, z) < 2.5 {
+                if x.abs().max(z.abs()) < 101.0 || x.abs().max(z.abs()) > edge() + 4.0 || !s.zones.contains(&self.t.zone(x, z)) || self.t.road(x, z) < 2.5 || self.t.open(x, z) > 7.0 {
                     continue;
                 }
                 let h = y(x, z);
@@ -732,6 +596,9 @@ impl World {
         if self.land == Land::Snow && !matches!(p.key.as_str(), "shards" | "graves") {
             self.snow_since(from);
         }
+        if !p.text.is_empty() {
+            self.spot(Act::Sign(p.name.as_str(), p.text.as_str()), p.x, p.z, 5.0, &format!("Оглянути: {}", p.name));
+        }
     }
     /// Колір кристалів цієї землі.
     fn shard_col(&self) -> Color {
@@ -748,26 +615,6 @@ impl World {
             let mut i = mi_at(&prism(v3(0.4 * h * 0.5, h * (1.0 - k as f32 * 0.25), 0.4 * h * 0.5), &m), p + v3((k as f32 - 1.0) * 0.28 * h * 0.5, h * 0.42, (k % 2) as f32 * 0.4));
             i.set_rotation(v3((k as f32 - 1.0) * 0.2, k as f32 * 1.3, (k as f32 - 1.0) * -0.22));
             self.add(&i);
-        }
-    }
-    /// Мертві квартали передмість Сутіні.
-    fn quarters(&mut self) {
-        let mut d = Dice(777_123);
-        for q in self.def.zones.iter().filter(|q| q.kind == "quarter") {
-            let mut n = 0;
-            for _ in 0..140 {
-                if n >= 7 {
-                    break;
-                }
-                let (x, z) = (((q.x + d.range(-62.0, 62.0)) / 15.0).round() * 15.0, ((q.z + d.range(-62.0, 62.0)) / 17.0).round() * 17.0);
-                if x.abs().max(z.abs()) > 450.0 || !self.far_free(x, z, 9.5) || self.blockers.iter().any(|b| dist2(b[0], b[1], x, z) < b[2] + 7.5) {
-                    continue;
-                }
-                let (w, dd) = d.pick(&[(6, 8), (6, 6), (4, 6), (6, 10)]);
-                let (ry, fl, open) = (d.pick(&[0.0, 90.0, 180.0, 270.0]), d.pick(&[1, 2, 2]), d.next() < 0.55);
-                self.house(x, z, ry, w, dd, fl, true, rgb(0.5, 0.55, 0.68), open);
-                n += 1;
-            }
         }
     }
 }

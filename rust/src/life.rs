@@ -252,7 +252,7 @@ impl World {
                 ways = vec![vec![]];
             }
         }
-        let n = art::human(look);
+        let n = art::human(&self.shade_of(look));
         let mut tools: Vec<(&'static str, Gd<Node3D>)> = vec![];
         for j in &l {
             if !j.tool.is_empty() && !tools.iter().any(|t| t.0 == j.tool) {

@@ -6,7 +6,7 @@ use godot::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// Половина сторони перших земель: 512 м у кожен бік. Нові беруть розмір із даних.
+/// Половина сторони підземелля; решта беруть розмір із даних.
 const WIDE: i32 = 512;
 /// За стільки метрів до краю ходити вже не можна: там гори.
 const RIM: f32 = 24.0;
@@ -89,7 +89,7 @@ pub struct Terrain {
     /// Половина сторони в метрах і скільки вузлів сітки вздовж сторони.
     pub h: i32,
     pub(crate) n: usize,
-    /// Нові землі: відстань до краю прохідного місця, від'ємна всередині.
+    /// Відстань до краю прохідного місця, від'ємна всередині.
     pub gap: Vec<f32>,
     /// Помости й мости над землею.
     pub decks: Vec<crate::wild::Deck>,
@@ -101,32 +101,6 @@ pub struct Terrain {
     pub(crate) tint: Vec<[f32; 4]>,
     pub ground: Gd<ShaderMaterial>,
     pub water: Option<Gd<ShaderMaterial>>,
-}
-/// Краєвид: відтінок ґрунту із силою, розмах горбів, підйом.
-fn look(kind: &str) -> ([f32; 4], f32, f32) {
-    match kind {
-        "autumn" => ([0.34, 0.2, 0.06, 0.62], 1.1, 0.4),
-        "pine" | "taiga" => ([0.1, 0.14, 0.06, 0.5], 1.9, 3.0),
-        "flowers" => ([0.24, 0.34, 0.1, 0.45], 0.7, 0.0),
-        "burnt" => ([0.1, 0.09, 0.09, 0.85], 1.2, 0.3),
-        "stones" => ([0.32, 0.3, 0.27, 0.75], 2.1, 1.6),
-        "lake" => ([0.16, 0.26, 0.09, 0.4], 0.55, -0.4),
-        "birch" => ([0.3, 0.34, 0.1, 0.5], 1.0, 0.6),
-        "meadow" => ([0.32, 0.3, 0.12, 0.45], 0.6, 0.0),
-        "quarter" => ([0.2, 0.2, 0.22, 0.6], 0.35, 0.0),
-        "orchard" => ([0.13, 0.2, 0.09, 0.5], 0.6, 0.2),
-        "dead" => ([0.17, 0.15, 0.13, 0.7], 1.3, 0.6),
-        "ice" => ([0.36, 0.56, 0.7, 0.55], 0.35, -0.6),
-        "spring" => ([0.2, 0.27, 0.12, 0.92], 0.8, 0.0),
-        "shroom" => ([0.17, 0.12, 0.2, 0.6], 1.2, 0.5),
-        "reeds" => ([0.22, 0.22, 0.07, 0.5], 0.7, -0.25),
-        "dunes" => ([0.5, 0.36, 0.17, 0.35], 2.3, 1.5),
-        "salt" => ([0.72, 0.7, 0.66, 0.85], 0.2, -0.8),
-        "oasis" => ([0.16, 0.25, 0.07, 0.85], 0.45, -0.8),
-        "glass" => ([0.13, 0.2, 0.2, 0.75], 0.7, 0.2),
-        "moss" => ([0.08, 0.18, 0.05, 0.7], 1.5, 0.8),
-        _ => ([0.0, 0.0, 0.0, 0.0], 1.0, 0.0),
-    }
 }
 thread_local!(static CUR: RefCell<Option<Rc<Terrain>>> = const { RefCell::new(None) });
 /// Відпустити землю, доки рушій ще працює.
@@ -207,14 +181,14 @@ impl Terrain {
         m.set_shader_parameter("sand", &(if land == Land::Sand { 1.0 } else { 0.0 }).to_variant());
         m.set_shader_parameter("snow", &(if land == Land::Snow { 1.0 } else { 0.0 }).to_variant());
         let mut t = Terrain { land, h: h0, n, gap: vec![], decks: vec![], hm: vec![0.0; n * n], road: vec![99.0; n * n], riv: vec![99.0; n * n], zone: vec![0; n * n], tint: vec![[0.0; 4]; n * n], ground: m, water: None };
-        if let Some(q) = &def.wild {
-            t.shape_wild(def, q);
+        if let Some(q) = def.wild.as_ref().filter(|q| q.heart.is_none()) {
+            t.shape_wild(def, q, None);
             let t = Rc::new(t);
             CUR.with(|c| *c.borrow_mut() = Some(t.clone()));
             t.solid(root);
             return t;
         }
-        let damp = matches!(land, Land::Home | Land::Bog | Land::Sand);
+        let damp = matches!(land, Land::Home | Land::Bog);
         t.ground.set_shader_parameter("wet", &(if damp { 1.0 } else { 0.0 }).to_variant());
         let (n1, n2) = match land {
             Land::Home => (noise(7, 0.011, 3), noise(21, 0.06, 2)),
@@ -228,114 +202,47 @@ impl Terrain {
                 t.road = near(ROADS, 12, h0);
                 t.riv = near(&[RIVER], 26, h0);
             }
-            Land::City => t.road = near(&crate::db::db().lands["city"].roads.iter().map(|l| l.as_slice()).collect::<Vec<_>>(), 12, h0),
             Land::Snow => t.road = near(SNOW_ROADS, 12, h0),
             Land::Bog => t.road = near(BOG_ROADS, 12, h0),
             Land::Sand => t.road = near(SNOW_ROADS, 12, h0),
             _ => {}
         }
-        let far: Vec<Vec<[f32; 2]>> = def.roads.clone();
-        let far_road = if far.is_empty() { vec![] } else { near(&far.iter().map(|l| l.as_slice()).collect::<Vec<_>>(), 12, h0) };
-        if land != Land::City && !far_road.is_empty() {
-            for (a, b) in t.road.iter_mut().zip(&far_road) {
-                *a = a.min(*b);
+        // підземелля: лише рівна підлога
+        let Some(q) = &def.wild else {
+            for i in 0..n * n {
+                let (x, z) = (((i % n) as i32 - h0) as f32, ((i / n) as i32 - h0) as f32);
+                t.hm[i] = t.crypt(x, z, i);
             }
-        }
-        let zones: Vec<_> = def.zones.iter().map(|z| (z.x, z.z, z.r, look(&z.kind))).collect();
-        let warp = noise(77, 0.013, 2);
-        for z in 0..n {
-            for x in 0..n {
-                let (wx, wz) = ((x as i32 - h0) as f32, (z as i32 - h0) as f32);
-                let i = z * n + x;
-                let fine = n2(wx, wz);
-                // краї перетікають один в один: вага спадає з відстанню
-                let (mut amp, mut lift) = (1.0, 0.0);
-                if zones.len() > 1 && wx.abs().max(wz.abs()) > 105.0 {
-                    let (px, pz) = (wx + warp(wx, wz) * 55.0, wz + warp(wz + 900.0, wx) * 55.0);
-                    let (mut sum, mut best) = (0.0, (0.0, 0));
-                    let mut c = [0.0f32; 4];
-                    (amp, lift) = (0.0, 0.0);
-                    for (k, q) in zones.iter().enumerate() {
-                        let d = ((px - q.0).powi(2) + (pz - q.1).powi(2)) / (q.2 * q.2) + 0.02;
-                        let w = 1.0 / (d * d * d);
-                        sum += w;
-                        if w > best.0 {
-                            best = (w, k);
-                        }
-                        amp += q.3.1 * w;
-                        lift += q.3.2 * w;
-                        for e in 0..3 {
-                            c[e] += q.3.0[e] * q.3.0[3] * w;
-                        }
-                        c[3] += q.3.0[3] * w;
-                    }
-                    amp /= sum;
-                    lift /= sum;
-                    let a = c[3].max(0.0001);
-                    t.tint[i] = [c[0] / a, c[1] / a, c[2] / a, c[3] / sum];
-                    t.zone[i] = best.1 as u8;
-                }
-                let n1z = |x: f32, z: f32| n1(x, z) * amp;
-                let h = match land {
-                    Land::Home => t.home(wx, wz, i, fine, &n1z),
-                    Land::Snow => t.snow(wx, wz, i, fine, &n1z),
-                    Land::Bog => t.bog(wx, wz, i, fine, &n1z),
-                    Land::Sand => t.sand(wx, wz, i, fine, &n1z),
-                    Land::City => t.city(wx, wz, i, fine, &n1z),
-                    Land::Crypt => t.crypt(wx, wz, i),
-                    Land::Wild(_) => 0.0,
-                };
-                t.hm[i] = h + lift * ss(105.0, 150.0, wx.abs().max(wz.abs()));
-            }
-        }
-        // майданчики й озера далеких теренів
-        let mut patch = |x: f32, z: f32, r: f32, f: &mut dyn FnMut(&mut Terrain, usize, f32, f32)| {
-            let lim = |v: f32| (v as i32 + h0).clamp(0, n as i32 - 1) as usize;
-            for j in lim(z - r)..=lim(z + r) {
-                for i in lim(x - r)..=lim(x + r) {
-                    let (wx, wz) = ((i as i32 - h0) as f32, (j as i32 - h0) as f32);
-                    f(&mut t, j * n + i, dist2(wx, wz, x, z), n2(wx, wz));
-                }
-            }
+            let t = Rc::new(t);
+            CUR.with(|c| *c.borrow_mut() = Some(t.clone()));
+            t.solid(root);
+            return t;
         };
-        for f in &def.flats {
-            patch(f[0], f[1], f[2] + f[3], &mut |t, i, d, fine| {
-                let k = ss(f[2] + f[3], f[2] * 0.85, d);
-                t.hm[i] = lerp(t.hm[i], f[4] + fine * 0.25, k);
-            });
+        let far: Vec<&[[f32; 2]]> = def.roads.iter().map(|l| l.as_slice()).collect();
+        for (a, b) in t.road.iter_mut().zip(near(&far, 12, h0)) {
+            *a = a.min(b);
         }
-        for l in &def.lakes {
-            patch(l[0], l[1], l[2] + 14.0, &mut |t, i, d, fine| {
-                let e = d + fine * 4.0;
-                if land == Land::Snow {
-                    // замерзле: рівна крига
-                    t.hm[i] = lerp(t.hm[i], 3.0, ss(l[2] + 12.0, l[2] * 0.9, d));
-                    t.riv[i] = t.riv[i].min(e - l[2] + 7.0);
-                } else {
-                    t.hm[i] = lerp(t.hm[i], 0.7, ss(l[2] + 14.0, l[2] + 3.0, d));
-                    t.hm[i] = lerp(t.hm[i], -2.4, ss(l[2] + 1.0, l[2] * 0.55, e));
-                    t.riv[i] = t.riv[i].min(e - l[2] + 6.0);
-                }
-            });
-        }
-        // знахідки, скрині й камені не стоять у воді
-        if matches!(land, Land::Home | Land::Bog | Land::Sand) {
-            let spots = def.finds.iter().map(|q| (q.x, q.z)).chain(def.boxes.iter().map(|q| (q.x, q.z))).chain(def.stones.iter().map(|q| (q.x, q.z)));
-            for (x, z) in spots {
-                patch(x, z, 5.0, &mut |t, i, d, fine| {
-                    let h = t.hm[i];
-                    t.hm[i] = lerp(h, h.max(0.4 + fine * 0.1), ss(5.0, 2.2, d));
-                });
+        // середину рахує сама земля, решту коридори з даних; між ними плавний перехід
+        let b = q.heart.unwrap();
+        let mut core = vec![0.0f32; n * n];
+        for i in 0..n * n {
+            let (x, z) = (((i % n) as i32 - h0) as f32, ((i / n) as i32 - h0) as f32);
+            let k = ss(26.0, 0.0, (b[0] - x).max(x - b[2]).max(b[1] - z).max(z - b[3]));
+            if k <= 0.0 {
+                continue;
             }
+            core[i] = k;
+            let fine = n2(x, z);
+            t.hm[i] = match land {
+                Land::Home => t.home(x, z, i, fine, &n1),
+                Land::Snow => t.snow(x, z, i, fine, &n1),
+                Land::Bog => t.bog(x, z, i, fine, &n1),
+                Land::Sand => t.sand(x, z, i, fine, &n1),
+                _ => t.city(x, z, i, fine, &n1),
+            };
         }
-        // дороги далеких теренів: згладжені й сухі, через річку — насип
-        for (i, d) in far_road.iter().enumerate() {
-            if *d < 6.0 && matches!(land, Land::Home | Land::Bog | Land::Sand) {
-                let low = if land == Land::Home { 0.55 } else { 0.6 };
-                t.hm[i] = lerp(t.hm[i], t.hm[i].max(low), ss(6.0, 2.8, *d));
-            }
-        }
-        if damp {
+        t.shape_wild(def, q, Some(&core));
+        if damp && !crate::wild::turn_of(land).is_some_and(|t| t.drain.is_some()) {
             t.water = Some(t.sea());
         }
         let t = Rc::new(t);
@@ -460,7 +367,7 @@ impl Terrain {
     pub fn chunks(&self) -> usize {
         (self.n - 1) / C
     }
-    /// Нові землі: скільки метрів до краю прохідного місця, від'ємне всередині. У старих завжди всередині.
+    /// Скільки метрів до краю прохідного місця, від'ємне всередині. У підземеллі завжди всередині.
     pub fn open(&self, x: f32, z: f32) -> f32 {
         if self.gap.is_empty() { -99.0 } else { self.at(&self.gap, x, z) }
     }
@@ -485,11 +392,14 @@ impl Terrain {
     }
     /// Наскільки земля випалена, 0–1.
     pub fn ash(&self, x: f32, z: f32) -> f32 {
-        if self.land != Land::Home {
+        if self.land != Land::Home || crate::wild::turn_of(self.land).is_some_and(|t| !t.burnt) {
             return 0.0;
         }
-        if x.abs().max(z.abs()) > 105.0 {
+        if !crate::wild::turn_of(self.land).is_some_and(|t| t.burnt) && x.abs().max(z.abs()) > 105.0 {
             return if self.zone(x, z) == "burnt" { 0.45 } else { 0.0 };
+        }
+        if crate::wild::turn_of(self.land).is_some_and(|t| t.burnt) {
+            return 0.72;
         }
         // відбудована застава вже не жевріє
         let fort = if crate::g::g().stage >= 4 { 0.42 } else { 1.0 };
@@ -498,7 +408,7 @@ impl Terrain {
     /// Чи не можна сюди ступити: глибока вода або прірва.
     pub fn blocked(&self, from: Vector3, to: Vector3) -> bool {
         match self.land {
-            Land::Home | Land::Bog | Land::Sand => from.y < 1.2 && self.height(to.x, to.z) < WATER - 0.55,
+            Land::Home | Land::Bog => from.y < 1.2 && self.height(to.x, to.z) < WATER - 0.55 && self.deck(v3(to.x, from.y, to.z)).is_none(),
             Land::Crypt => self.height(to.x, to.z) < -1.5,
             Land::Wild(_) => {
                 // прірва, лава чи глибінь: ступити можна лише на поміст
@@ -628,10 +538,16 @@ impl Terrain {
                 if self.road(x, z) < 2.0 {
                     c = rgb(0.83, 0.72, 0.5);
                 }
-                if self.land.wild() {
+                // стіни коридорів темніші за дорогу
+                if !self.land.wild() {
+                    c = times(c, 1.0 - 0.42 * ss(-1.0, 5.0, self.open(x, z))).with_alpha(1.0);
+                }
+                if !self.decks.is_empty() || self.land.wild() {
                     if self.decks.iter().any(|d| d.open.get() && d.over(x, z, 0.5).is_some()) {
                         c = rgb(0.72, 0.55, 0.35);
                     }
+                }
+                if self.land.wild() {
                 } else if h < WATER {
                     c = rgb(0.23, 0.42, 0.47);
                 } else if h < WATER + 0.35 {
