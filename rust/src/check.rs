@@ -2894,6 +2894,7 @@ async fn troops() {
         }
         battle::toggle_auto();
         // бій догравають самі: перевіряємо й рішення автобою
+        bm().fast = 20.0;
         rt::until(|| b().done.is_some()).await;
         godot_print!("бій: перемога {}", b().done.as_ref().unwrap().win);
         battle::close();
@@ -4199,16 +4200,21 @@ async fn news() {
     gm().gold = 5200;
     let s = w().def.pois.iter().find(|p| p.kind == "school").map(|p| (p.x, p.z)).unwrap();
     at(s.0 + 3.0, s.1 + 11.0, 0.25, "n_school").await;
+    godot_print!("news: школа");
     window(screens::school("Відунка Мирослава"), "n_window").await;
+    godot_print!("news: дар");
     gm().level = 5;
     rt::spawn(screens::level_up());
     rt::sleep(0.6).await;
     shut_top();
     rt::sleep(0.6).await;
     snap("n_gift").await;
-    // дар не закрити, лише обрати
+    godot_print!("news: обрати");
+    // дар не закрити, лише обрати; далі відкривається дерево вмінь, його закриваємо
+    btn(JoyButton::A).await;
     while screens::busy() {
-        btn(JoyButton::A).await;
+        shut_top();
+        rt::frames(3).await;
     }
     for (id, n) in [("r_home9", "n_easy"), ("a_home", "n_hard")] {
         let p = w().sites[&Id::new(id)].pos;
