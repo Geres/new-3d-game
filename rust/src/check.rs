@@ -947,7 +947,7 @@ async fn camp16() {
     assert_eq!(gs::till(), 380 * 3);
     gs::take_till();
     assert_eq!(gs::till(), 0);
-    assert!(gs::keep_hire().iter().any(|q| *q == "oathguard"));
+    assert!(gs::keep_hire().iter().any(|q| *q == "dawnspears"));
     army(&[("swords", 5), ("archers", 5)]);
     gm().reserve = vec![];
     gm().lead = 900;
@@ -1054,6 +1054,10 @@ async fn sides() {
             go_land(Id::new(l).s()).await;
         }
         for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == l && d.by.is_none() && d.hunt.is_none() && !d.id.starts_with("reg_")) {
+            // супутник, якого забирає історія, свого завдання окремо вже не дає
+            if d.mate.is_some() && !w().uses.iter().any(|u| matches!(u.act, Act::Side(k) if k == i)) {
+                continue;
+            }
             let near = w().blockers.iter().filter(|q| dist2(q[0], q[1], d.x, d.z) < q[2] + 1.1).count();
             go(|a| matches!(a, Act::Side(k) if *k == i)).await;
             assert_eq!(gs::side_state(&d.id), 1);
