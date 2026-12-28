@@ -1320,14 +1320,14 @@ fn saves() {
         }
         o["army"][0].as_array_mut().unwrap().pop();
         o["shops"].as_object_mut().unwrap().retain(|k, _| k != "sand" && k != "keep");
-        o["stock"].as_object_mut().unwrap().retain(|k, _| k != "oathguard" && k != "lancers");
+        o["stock"].as_object_mut().unwrap().retain(|k, _| k != "halberds" && k != "knights");
         v.to_string()
     };
     assert!(gs::load_text(&t), "збереження 1.5 не читається");
     {
         let s = g();
         assert!(s.diff == 1 && s.sand == 0 && s.bowls.len() == 5 && s.army[0].0 == "swords" && s.army[0].2 == 510 && s.army[0].ripe());
-        assert!(s.shops.contains_key("sand") && s.shops.contains_key("keep"));
+        assert!(s.shops.contains_key("sand") && s.shops.contains_key("keep") && s.stock["halberds"] > 0);
     }
     godot_print!("saves ok");
 }
@@ -3963,6 +3963,12 @@ async fn looks() {
     let on = |k: &str| only.is_empty() || only.split(',').any(|q| q == k);
     at(-20.0, 34.0, 0.4, "l_hud").await;
     if on("army") { window(screens::army(), "l_army").await; }
+    if on("kin") {
+        // троє орків у строю будять рису народу, двом ельфам бракує третього
+        let was = std::mem::replace(&mut gm().army, ["or_ogre", "or_wolves", "or_shamans", "el_dancers", "el_oaks"].iter().map(|q| Squad(Id::new(q), 3, 0, 0)).collect());
+        window(screens::army(), "l_kin").await;
+        gm().army = was;
+    }
     if on("hire") { window(screens::recruit("Вербувальник Богдан Кремінь", &db().u.recruits_snow), "l_hire").await; }
     if on("compare") { window(async { let _ = screens::compare("d_queen".into()).await; }, "l_compare").await; }
     if on("gear") { window(screens::gear(), "l_gear").await; }
@@ -4712,33 +4718,27 @@ async fn races() {
     }
     assert!(far.is_empty(), "раси нерівні: {far:?}");
 }
-/// Два народи в строю: RACE="el-dk,gn-or" (типово всі по колу), TIERS="12345"; знімки s_line_<а>_<б><n>.jpg.
+/// Два народи в строю: RACE=el-dk TIERS=12345 SET=0; знімок s_line_<а>_<б><набір>.jpg.
 async fn line() {
     gs::start_as("zlata", "general");
-    let list = std::env::var("RACE").unwrap_or("el-dk,gn-or,gb-dm,un-an".into());
-    let tiers = std::env::var("TIERS").unwrap_or("12345,54321".into());
-    battle::BARE.set(true);
-    for p in list.split(',') {
-        let (x, z) = p.split_once('-').unwrap();
-        for (k, t) in tiers.split(',').enumerate() {
-            let team = |r: &str| -> Vec<(Id, i32)> {
-                let mut out: Vec<(Id, i32)> = vec![];
-                for c in t.chars() {
-                    let l: Vec<Id> = db().u.units.iter().filter(|(i, u)| u.race.is_some_and(|q| q == r) && !u.ways.is_empty() && u.tier == c as i32 - 48 && out.iter().all(|o| o.0 != **i)).map(|q| *q.0).collect();
-                    // у другому наборі стають інші загони того самого рангу
-                    out.push((l[k % l.len()], [0, 9, 7, 5, 3, 1][c as usize - 48]));
-                }
-                out
-            };
-            clash(&team(x), &team(z), 1.0);
-            bm().auto = false;
-            my_turn().await;
-            rt::sleep(0.6).await;
-            snap(&format!("line_{x}_{z}{k}")).await;
-            battle::close();
-            rt::frames(3).await;
+    let p = std::env::var("RACE").unwrap_or("el-dk".into());
+    let t = std::env::var("TIERS").unwrap_or("12345".into());
+    let k: usize = std::env::var("SET").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let (x, z) = p.split_once('-').unwrap();
+    let team = |r: &str| -> Vec<(Id, i32)> {
+        let mut out: Vec<(Id, i32)> = vec![];
+        for c in t.chars() {
+            let l: Vec<Id> = db().u.units.iter().filter(|(i, u)| u.race.is_some_and(|q| q == r) && !u.ways.is_empty() && u.tier == c as i32 - 48 && out.iter().all(|o| o.0 != **i)).map(|q| *q.0).collect();
+            // SET=1: інші загони того самого рангу
+            out.push((l[k % l.len()], [0, 9, 7, 5, 3, 1][c as usize - 48]));
         }
-    }
+        out
+    };
+    clash(&team(x), &team(z), 1.0);
+    bm().auto = false;
+    my_turn().await;
+    rt::sleep(0.6).await;
+    snap(&format!("line_{x}_{z}{k}")).await;
 }
 /// Один загін: крок, удар, постріл, особлива сила й бій до кінця.
 async fn force(id: Id) {
