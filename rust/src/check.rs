@@ -4464,9 +4464,11 @@ async fn tale_spots() {
         gm().tale.insert(Id::new(l), 0);
         go_land(l).await;
         let Some(q) = w().def.wild.as_ref() else { continue };
+        // у Вільшанку приходять дорогою з півдня
+        let from = if l == "home" { [0.0, 86.0] } else { q.gate_in };
         let open = || w().t.decks.iter().for_each(|d| d.open.set(d.need.is_none_or(|b| gs::won(&b))));
         open();
-        let mut walk = crate::wild::Walk::new(&w(), q.gate_in);
+        let mut walk = crate::wild::Walk::new(&w(), from);
         let steps = &db().tale.lands[l].steps;
         let places = crate::tale::places(l);
         let mut seen = vec![];
@@ -4505,7 +4507,7 @@ async fn tale_spots() {
                     // чи відчинив цей бій якусь дорогу
                     if q.decks.iter().any(|d| d.need == Some(id)) || q.seals.iter().any(|s| s.need == id) {
                         open();
-                        walk = crate::wild::Walk::new(&w(), q.gate_in);
+                        walk = crate::wild::Walk::new(&w(), from);
                     }
                 }
                 _ => {
