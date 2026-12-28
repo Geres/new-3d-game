@@ -315,6 +315,7 @@ fn shut() {
     HUD.with(|h| *h.borrow_mut() = None);
     player::put(None);
     world::put(None);
+    crate::wild::drop_all();
     NEAR.with(|n| *n.borrow_mut() = None);
     SIEGE.set(None);
     LOCK.set(false);
@@ -382,10 +383,11 @@ fn usable(u: &Use) -> bool {
     match &u.act {
         Act::Chest => !s.chest,
         Act::Box { key, need, .. } => !g::found(key) && need.is_none_or(g::found),
-        Act::Gate("city") => w().land != crate::terrain::Land::Home || s.stage >= 4,
-        Act::Gate("snow") => s.city >= 6,
-        Act::Gate("bog") => s.snow >= 6,
-        Act::Gate("sand") => s.bog >= 6,
+        Act::Gate(to) => {
+            drop(s);
+            crate::tale::open(to)
+        }
+        Act::Tale(_) | Act::Pick(_) => true,
         Act::Hearth => s.sand == 5,
         Act::Side(i) => g::side_state(&db::db().side[*i].id) < 2 && g::side_open(&db::db().side[*i]),
         Act::Spot(i, k) => {
@@ -430,7 +432,13 @@ fn roam(dt: f32) {
     let hit = w().sites.iter().find(|(_, s)| s.live && dist2(s.pos.x, s.pos.z, pos.x, pos.z) < s.r).map(|q| *q.0);
     if let Some(id) = hit {
         scene(story::enter(id));
+        return;
     }
+    if crate::tale::arrived(pos) {
+        scene(crate::tale::reach());
+        return;
+    }
+    crate::tale::chatter(dt);
 }
 /// Зупиняє мандрівку, доки триває сцена.
 pub fn scene(f: impl Future<Output = ()> + 'static) {
@@ -710,6 +718,12 @@ pub async fn load_land(first: bool) {
     let land = g().land;
     let x = World::build(land, host().upcast(), &ld).await;
     let (r, def) = (x.root.clone(), x.def);
+    // земля могла змінитися відтоді, як гру збережено: тоді стаємо біля каменя мандрів
+    if let Some(q) = x.shelter_from(g().pos) {
+        let mut s = gm();
+        s.pos = q;
+        s.horse = [q[0] + 2.2, q[1] + 1.2];
+    }
     world::put(Some(x));
     player::put(Some(Player::new(&r, def.riding)));
     if g().land != "crypt" {
@@ -739,15 +753,8 @@ pub async fn go_land(to: &'static str) {
     let from = g().land;
     let (x, z, yaw) = match (to, from.s()) {
         ("city", "crypt") => (30.0, -28.0, PI),
-        ("city", "snow") => (10.0, -69.0, PI),
-        ("city", _) => (1.0, 73.0, 0.0),
         ("crypt", _) => (0.0, 31.0, 0.0),
-        ("snow", "bog") => (-12.0, 70.0, 0.0),
-        ("snow", _) => (0.0, 92.0, 0.0),
-        ("bog", "sand") => (-6.0, 85.0, 0.0),
-        ("bog", _) => (0.0, 92.0, 0.0),
-        ("sand", _) => (0.0, 92.0, 0.0),
-        _ => (-22.0, -92.5, 0.0),
+        _ => crate::wild::arrive(to, &from).unwrap(),
     };
     {
         let mut s = gm();
@@ -780,6 +787,7 @@ pub async fn go_land(to: &'static str) {
         changed();
         say(&g::hero_name(), "Повітря б'є в обличчя, як із печі. На обрії стоїть дим, рівний, мов щогла. Той самий запах, що й тієї ночі. Отже, сюди.").await;
     }
+    crate::tale::hello().await;
     save_soft();
 }
 pub fn travel(k: usize) {
@@ -821,6 +829,7 @@ pub async fn fight(id: Id) -> Outcome {
     show(false);
     snd::music(match id.s() {
         "c_lady" | "s_throne" | "s_lake" | "b_heart" | "d_wyrm" | "d_queen" => "boss",
+        q if q.ends_with("_boss") || q == "last" => "boss",
         "fort" | "c_crypt" | "s_wall" | "s_yard" | "b_dam" | "b_nest" | "d_salt" | "d_glass" | "d_gate" => "battle2",
         _ => "battle1",
     });

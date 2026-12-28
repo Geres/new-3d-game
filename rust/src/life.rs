@@ -252,7 +252,7 @@ impl World {
                 ways = vec![vec![]];
             }
         }
-        let n = art::human(look);
+        let n = art::human(&self.shade_of(look));
         let mut tools: Vec<(&'static str, Gd<Node3D>)> = vec![];
         for j in &l {
             if !j.tool.is_empty() && !tools.iter().any(|t| t.0 == j.tool) {
@@ -368,6 +368,23 @@ impl World {
     pub fn host(&mut self, n: &Gd<Node3D>, wall: Gd<CollisionShape3D>, anim: &str) {
         let left = self.rr(3.0, 9.0);
         self.hosts.push(Host { node: n.clone(), wall, base: Id::new(anim), home: n.get_position(), yaw: n.get_rotation().y, left, goal: None, awake: true, roam: anim.starts_with("Idle") && anim != "Idle_Torch" });
+    }
+    /// Мешканець пішов: на його місці знову можна стояти.
+    pub fn evict(&mut self, n: &Gd<Node3D>) {
+        let at = n.get_position();
+        self.hosts.retain(|h| {
+            if !h.node.is_instance_valid() {
+                return false;
+            }
+            if h.node != *n {
+                return true;
+            }
+            if h.wall.is_instance_valid() {
+                h.wall.clone().queue_free();
+            }
+            false
+        });
+        self.blockers.retain(|b| b[2] != 0.4 || dist2(b[0], b[1], at.x, at.z) > 1.6);
     }
     /// Щокадру; далеких мешканців зупинено, щоб не гаяти сили.
     pub fn live(&mut self, dt: f32, p: Vector3) {

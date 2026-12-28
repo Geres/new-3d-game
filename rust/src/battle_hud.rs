@@ -151,8 +151,9 @@ impl Battle {
         }
         let hs = &self.stacks[self.hs];
         let life = if hs.n <= 0 { "Поранена".to_string() } else { format!("Здоров'я {}/{}", hs.top, hs.u.hp) };
+        let task = self.task();
         let h = &mut self.hud;
-        h.round.set_text(&format!("Раунд {}", self.round));
+        h.round.set_text(&if task.is_empty() { format!("Раунд {}", self.round) } else { format!("Раунд {}: {task}", self.round) });
         h.mana.set_text(&format!("Мана {}/{}\n{life}", self.mana, g::stat("mana_max")));
         h.auto.set_text(if self.auto { "Автобій: так" } else { "Автобій: ні" });
         h.auto.set_modulate(if self.auto { rgb(1.0, 0.85, 0.5) } else { Color::WHITE });

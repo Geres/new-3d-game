@@ -132,11 +132,11 @@ impl World {
         self.stones();
         self.finds();
         self.camp(36.0, 62.0, 215.0, rgb(0.72, 0.3, 0.12), rgb(0.95, 0.82, 0.55));
-        self.portal(on(0.0, 97.0), rgb(1.0, 0.6, 0.25), 1.25, true);
-        self.spot(Act::Gate("bog"), 0.0, 97.0, 3.0, "Увійти в портал: Тиха Драговина");
+        self.way_in("bog", rgb(1.0, 0.6, 0.25), "Увійти в портал: Тиха Драговина");
+        self.way_out("ashsea", rgb(0.85, 0.45, 0.35), g().sand >= 6, "Увійти в портал: Попільне Море");
     }
     fn sand_clear(&self, x: f32, z: f32, road: f32) -> bool {
-        SAND_FLATS.iter().all(|f| dist2(x, z, f[0], f[1]) >= f[2] + 1.0) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) >= 3.5) && self.t.road(x, z) > road && self.quiet(x, z)
+        self.t.open(x, z) < -0.6 && SAND_FLATS.iter().all(|f| dist2(x, z, f[0], f[1]) >= f[2] + 1.0) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) >= 3.5) && self.t.road(x, z) > road && self.quiet(x, z)
     }
     fn sand_wood(&mut self) {
         let mut k: Map<Vec<Transform3D>> = Map::new();

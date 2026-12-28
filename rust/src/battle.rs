@@ -26,6 +26,9 @@ const R: f32 = 1.42;
 /// Кут камери: вузький, щоб поле лишалося прямокутником.
 const FOV: f32 = 30.0;
 /// Перешкоди: літера на карті бою, назва й висота. Дорогу заступають усі, стрілу не спиняє жодна, лише прикриває ціль.
+#[path = "goal.rs"]
+pub mod goal;
+
 const BLOCKS: [(char, &str, f32); 15] = [
     ('g', "crag", 2.4),
     ('t', "tree", 4.0),
@@ -203,6 +206,8 @@ pub struct Battle {
     casts: i32,
     /// Чи вже спрацювала «Незламна» і чи осердя вже врятувало загін.
     risen: bool,
+    /// Ватажок уже показав другу силу.
+    turned: bool,
     kept: bool,
     pub mode: Mode,
     pub cursor: i32,
@@ -261,6 +266,11 @@ pub struct Battle {
     /// «Кіно в бою»: наїзд на вирішальний удар; і чи камеру зараз зсунуто.
     cine: Option<Cine>,
     moved: bool,
+    /// Кого треба вберегти, скільки хвиль підмоги вже прийшло, погода й наслідок.
+    charge: Option<usize>,
+    came: usize,
+    pub sky: i32,
+    won: bool,
 }
 struct Cine {
     at: Vector3,
@@ -442,7 +452,8 @@ pub fn start_as(id: Id, def: &'static BattleDef, mana: Option<i32>, fast: f32, a
         l.set_param(light_3d::Param::ENERGY, 0.7);
         root.add_child(&l);
     }
-    let land = ground().land;
+    let own = ground().land;
+    let land = own.base();
     let fx = fx::Fx::new(&root, if id == "c_stairs" { 0.24 } else { 0.07 }, matches!(land, Land::Snow | Land::Sand));
     let mut x = Battle {
         hud: Hud::new(),
@@ -460,6 +471,7 @@ pub fn start_as(id: Id, def: &'static BattleDef, mana: Option<i32>, fast: f32, a
         mana: m,
         casts: 0,
         risen: false,
+        turned: false,
         kept: false,
         mode: Mode::Plain,
         cursor: -1,
@@ -502,6 +514,10 @@ pub fn start_as(id: Id, def: &'static BattleDef, mana: Option<i32>, fast: f32, a
         fx,
         cine: None,
         moved: false,
+        charge: None,
+        came: 0,
+        sky: goal::weather(world::w().land),
+        won: false,
     };
     x.len = if def.enemies.len() > 4 || def.enemies.iter().any(|q| db::unit(&q.0).boss) { 11 } else if def.enemies.len() == 4 { 10 } else { 9 };
     x.off = (ROWS - x.len) / 2;
@@ -514,6 +530,8 @@ pub fn start_as(id: Id, def: &'static BattleDef, mana: Option<i32>, fast: f32, a
     x.place(&mine, 0);
     x.place(&g::squads(&def.enemies), 1);
     x.unite();
+    x.ward();
+    SKY.set(x.sky);
     if !def.drill {
         def.enemies.iter().for_each(|q| crate::deeds::meet(q.0));
         x.pal();
@@ -562,7 +580,7 @@ impl Battle {
             let p = self.local(lx, lz);
             let mark = self.mark_at(i);
             let mut inb = (self.off..self.off + self.len).contains(&(i / COLS));
-            inb &= !(matches!(self.land, Land::Home | Land::Bog) && p.y < WATER + 0.3) && t.normal(p.x, p.z).y >= 0.8;
+            inb &= !((matches!(self.land, Land::Home | Land::Bog) || t.land.wild()) && p.y < WATER + 0.3) && t.normal(p.x, p.z).y >= 0.8;
             inb &= near.iter().all(|q| dist2(q[0], q[1], p.x, p.z) >= q[2] + 0.75);
             let kind = BLOCKS.iter().find(|q| q.0 == mark);
             // будинок чи стовбур посеред поля теж прикриває
@@ -735,7 +753,7 @@ impl Battle {
         let (land, mid) = (self.land, self.pos.y);
         let free = |p: Vector3, r: f32| {
             (p.y - mid).abs() < 2.2
-                && !(matches!(land, Land::Home | Land::Bog) && p.y < WATER + 0.25)
+                && !((matches!(land, Land::Home | Land::Bog) || ground().land.wild()) && p.y < WATER + 0.25)
                 && ground().normal(p.x, p.z).y > 0.82
                 && field.iter().all(|c| dist2(c.x, c.z, p.x, p.z) > R + r + 0.12)
                 && near.iter().all(|q| dist2(q[0], q[1], p.x, p.z) > q[2] + r)
@@ -750,7 +768,7 @@ impl Battle {
             Land::Crypt => (&[("village/Prop_Brick1", 1.0, 0.4), ("village/Prop_Brick4", 1.0, 0.4), ("nature/Rock_Medium_3", 0.2, 0.4)], &[("nature/Rock_Medium_2", 0.6, 1.0), ("village/Prop_Brick2", 1.6, 0.6)]),
             Land::Snow => (&[("nature/Rock_Medium_1", 0.3, 0.5), ("nature/Rock_Medium_2", 0.22, 0.4)], &[("nature/Rock_Medium_3", 1.0, 1.4), ("nature/DeadTree_1", 0.4, 0.8), ("nature/Rock_Medium_1", 0.7, 1.1), ("nature/DeadTree_3", 0.36, 0.8)]),
             Land::Bog => (&[("nature/Mushroom_Laetiporus", 1.0, 0.3), ("nature/Rock_Medium_3", 0.24, 0.4), ("nature/Mushroom_Common", 1.4, 0.3)], &[("nature/DeadTree_5", 0.42, 0.8), ("nature/Rock_Medium_2", 0.8, 1.2), ("nature/DeadTree_2", 0.36, 0.8)]),
-            Land::Sand => (&[("nature/Rock_Medium_1", 0.3, 0.5), ("nature/Rock_Medium_3", 0.22, 0.4)], &[("nature/Rock_Medium_2", 1.0, 1.5), ("nature/Rock_Medium_1", 0.7, 1.1), ("nature/DeadTree_4", 0.34, 0.8)]),
+            Land::Sand | Land::Wild(_) => (&[("nature/Rock_Medium_1", 0.3, 0.5), ("nature/Rock_Medium_3", 0.22, 0.4)], &[("nature/Rock_Medium_2", 1.0, 1.5), ("nature/Rock_Medium_1", 0.7, 1.1), ("nature/DeadTree_4", 0.34, 0.8)]),
         };
         let tone = match land {
             _ if ash => rgb(0.5, 0.46, 0.46),
@@ -904,7 +922,16 @@ impl Battle {
         let mut used: Vec<i32> = vec![];
         for (k, sq) in list.iter().enumerate() {
             let (id, cnt) = (&sq.0, &sq.1);
-            let u = if side == 1 && !self.def.drill { db::foe(sq.0, g().diff, self.def.hard) } else { sq.unit() };
+            let u = if side == 1 && !self.def.drill { db::foe(sq.0, g().diff, self.def.hard_of(k)) } else { sq.unit() };
+            let u: &'static Unit = match &self.def.phase2 {
+                Some(f) if side == 1 && k == 0 && !f.name.is_empty() => {
+                    let mut q = u.clone();
+                    q.name = f.name.clone();
+                    q.boss = true;
+                    Box::leak(Box::new(q))
+                }
+                _ => u,
+            };
             let u: &'static Unit = if side == 1 && u.boss && PREP.get() {
                 // підготовка до полювання: звір уже ослаблений
                 let mut q = u.clone();
@@ -1078,8 +1105,9 @@ impl Battle {
         (0..self.stacks.len()).filter(|i| self.stacks[*i].n > 0 && self.stacks[*i].side == side).collect()
     }
     fn check_end(&mut self) {
-        if self.alive(0).is_empty() || self.alive(1).is_empty() {
+        if let Some(w) = self.verdict() {
             self.over = true;
+            self.won = w;
         }
     }
     pub fn me(&self) -> usize {
@@ -1316,6 +1344,7 @@ impl Battle {
             k(self.high(ai, di), 1.2);
             k(d.u.ghost && !(a.side == 0 && g::sk("p_lamp") > 0), 0.75);
             k(d.u.is("solid") && !a.u.magic, 0.65);
+            k(!a.u.magic, [1.0, 1.0, 0.85, 0.8, 0.85][self.sky as usize]);
             k(true, 1.0 - self.cover(ai, di) as f32 / 100.0);
         } else {
             k(a.u.shots > 0 && !a.u.is("both"), 0.5);
@@ -1426,6 +1455,15 @@ impl Battle {
             self.burst(p + v3(0.0, 1.0, 0.0), rgb(1.0, 0.7, 0.2), 50, 0.16, 4.0, 1.0);
             snd::play("horn", 0.7);
             return;
+        }
+        // ватажок не падає, доки не показав другої сили
+        if !self.turned
+            && let Some(f) = &self.def.phase2
+            && self.chief() == Some(d)
+            && x >= self.stacks[d].total()
+        {
+            let low = (self.stacks[d].full() * f.at / 200).max(1);
+            x = (self.stacks[d].total() - low).max(0);
         }
         let k = self.kills(d, x);
         self.lately = k;
@@ -1638,6 +1676,28 @@ impl Battle {
         self.queue.push_back(i);
         self.settle_ground();
         i
+    }
+    /// Підмога ворогові.
+    fn reinforce(&mut self, id: Id, n: i32, cell: i32) {
+        let mut node = node3();
+        self.root.add_child(&node);
+        node.set_position(self.c(cell).pos);
+        let face = self.yaw;
+        node.set_rotation(v3(0.0, face, 0.0));
+        node.set_scale(Vector3::ONE * grow(db::unit(&id)));
+        let mut s = stack(id, db::foe(id, g::g().diff, self.def.hard), 1, n, -1, cell, node, face);
+        s.guest = true;
+        fill_figs(&mut s);
+        art::spot(&mut s.node, 0.55);
+        let at = s.pos() + v3(0.0, 0.8, 0.0);
+        self.stacks.push(s);
+        self.burst(at, rgb(0.6, 0.5, 0.45), 40, 0.18, 3.4, 1.0);
+        self.settle_ground();
+    }
+    /// Ватажок бою з двома фазами: перший загін у списку ворогів.
+    fn chief(&self) -> Option<usize> {
+        self.def.phase2.as_ref()?;
+        self.stacks.iter().position(|s| s.side == 1 && !s.guest)
     }
     fn restore(&mut self, t: usize, p: i32) {
         let s = &mut self.stacks[t];
@@ -2234,6 +2294,10 @@ impl Battle {
         if q.u.shots > 0 {
             v *= 1.25;
         }
+        // ті, кого бережуть, ваблять ворога найдужче
+        if self.charge == Some(d) {
+            v = v * 1.5 + 1.0;
+        }
         let me = &self.stacks[a];
         if !ranged && q.retal && !self.sly(a) {
             let left = (q.n - self.kills(d, x as i32)) as f32;
@@ -2307,6 +2371,9 @@ pub fn spell_power(s: &str) -> i32 {
     if !["fire", "heal", "bolt", "frost"].contains(&s) {
         return p;
     }
+    // дощ гасить вогонь і веде блискавку
+    let rain = SKY.get() == 1;
+    let p = if rain && s == "fire" { p * 3 / 4 } else if rain && s == "bolt" { p * 6 / 5 } else { p };
     let mut k = 1.0 + 0.08 * g::stat("magic") as f32 + g::skp("m_pow");
     if s == "fire" || s == "bolt" {
         k += g::skp("m_fire");
@@ -2316,6 +2383,8 @@ pub fn spell_power(s: &str) -> i32 {
     }
     (p as f32 * k) as i32
 }
+thread_local!(/// Погода над полем бою.
+    static SKY: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
 thread_local!(/// Для перевірок: ворогів щораунду лишається по одному.
     pub static FEEBLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 thread_local!(/// Для перевірок: бій лише на папері, без постатей, рамки й оздоб.
@@ -2364,6 +2433,11 @@ async fn run() {
                 wait(0.8).await;
                 continue;
             }
+            // кого бережуть, той не ходить
+            if b().charge == Some(c) {
+                bm().stacks[c].guard = true;
+                continue;
+            }
             let ai = {
                 let mut x = bm();
                 x.cur = Some(c);
@@ -2409,9 +2483,15 @@ async fn run() {
             if b().stacks[c].guard {
                 b().idle(c);
             }
+            second_wind().await;
             bm().check_end();
         }
         let mut x = bm();
+        if !x.over && x.endured() {
+            x.over = true;
+            x.won = true;
+            toast("Вистояли!");
+        }
         if x.round > 60 && x.fast > 5.0 {
             x.over = true;
         }
@@ -2425,8 +2505,60 @@ async fn run() {
     wait(1.1).await;
     let mut x = bm();
     let left = x.alive(0).into_iter().map(|i| (x.stacks[i].slot, x.stacks[i].n)).filter(|q| q.0 >= 0).collect();
-    let o = Outcome { win: x.alive(1).is_empty(), left, rounds: x.round, mana: x.mana };
+    let o = Outcome { win: x.won, left, rounds: x.round, mana: x.mana };
     x.done = Some(o);
+}
+/// Друга фаза ватажка: коли здоров'я впало до межі, він кличе своїх і стає лютіший.
+async fn second_wind() {
+    let Some(f) = b().def.phase2.as_ref() else { return };
+    {
+        let x = b();
+        if x.turned || x.over {
+            return;
+        }
+        let Some(c) = x.chief() else { return };
+        let s = &x.stacks[c];
+        if s.n <= 0 || s.total() * 100 > s.full() * f.at {
+            return;
+        }
+    }
+    let c = {
+        let mut x = bm();
+        x.turned = true;
+        let c = x.chief().unwrap();
+        x.busy = true;
+        x.cur = Some(c);
+        x.pop(c, "Друга сила!", rgb(1.0, 0.45, 0.25));
+        let at = x.stacks[c].pos() + v3(0.0, 1.2, 0.0);
+        x.burst(at, rgb(1.0, 0.5, 0.2), 70, 0.2, 5.0, 1.4);
+        c
+    };
+    snd::pitched("horn", 1.0, 0.55);
+    if f.say.is_empty() || crate::check::fast() > 1.0 || b().fast > 5.0 {
+        wait(0.4).await;
+    } else {
+        crate::screens::say(&b().stacks[c].u.name.clone(), &f.say).await;
+    }
+    let mut x = bm();
+    let from = x.stacks[c].cell;
+    for (id, n) in &f.summon {
+        let spot = (0..x.cells.len() as i32).filter(|k| x.vacant(*k)).min_by_key(|k| dist(*k, from));
+        if let Some(k) = spot {
+            x.reinforce(*id, *n, k);
+        }
+    }
+    let buff = |k: &str| f.buff.get(k).copied().unwrap_or(0);
+    if buff("heal") > 0 {
+        let p = x.stacks[c].full() * buff("heal") / 100;
+        x.restore(c, p);
+    }
+    let mut u = x.stacks[c].u.clone();
+    u.def += buff("def");
+    u.spd += buff("spd");
+    u.dmg = u.dmg.map(|d| d * (100 + buff("rage")) / 100);
+    x.stacks[c].u = Box::leak(Box::new(u));
+    x.busy = false;
+    x.refresh();
 }
 fn new_round() {
     if FEEBLE.get() {
@@ -2435,6 +2567,7 @@ fn new_round() {
     let mut x = bm();
     x.round += 1;
     x.casts = 0;
+    x.wave();
     let tact = g::sk("s_tact");
     if x.round > 1 {
         let m = g::sk("m_flow");
@@ -2510,6 +2643,34 @@ fn new_round() {
         if toll > 0 {
             snd::play("horn", 0.6);
         }
+    }
+    // дари великої історії
+    let (light, call, keep, count) = (g::sk("p_light"), g::sk("p_call"), g::sk("p_keep"), g::sk("p_count"));
+    let now = x.round;
+    for i in &q {
+        let s = &mut x.stacks[*i];
+        if s.side == 1 && now <= light {
+            s.hush = s.hush.max(1);
+        }
+        if s.side == 0 && count > 0 {
+            s.rage = s.rage.max(count * (now - 1).min(5));
+        }
+    }
+    if call > 0 && now == 3 {
+        snd::pitched("horn", 0.7, 0.8);
+        for i in x.alive(0) {
+            let (full, have) = (x.stacks[i].full(), x.stacks[i].total());
+            if have < full {
+                x.restore(i, full * call / 100);
+            }
+        }
+    }
+    if keep > 0
+        && let Some(i) = x.alive(0).into_iter().min_by_key(|i| x.stacks[*i].total())
+    {
+        let s = &mut x.stacks[i];
+        (s.stone, s.stone_t) = (s.stone.max(keep), s.stone_t.max(1));
+        x.pop(i, &format!("Бережу: шкода -{keep}%"), rgb(1.0, 0.8, 0.45));
     }
     let hs = x.hs;
     if let Some(a) = x.stacks[hs].act {

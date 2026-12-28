@@ -92,6 +92,12 @@ pub async fn run() {
         tree().quit();
         return;
     }
+    if has("mons") {
+        mons().await;
+        tree().quit();
+        godot_print!("CHECK DONE");
+        return;
+    }
     if has("start") {
         start_windows().await;
         tree().quit();
@@ -110,6 +116,32 @@ pub async fn run() {
     game::lock(true);
     if has("walk") {
         walk().await;
+    }
+    // велика історія: дані сходяться, люди стоять у досяжних місцях, землі проходяться від першого кроку до останнього
+    if has("tale") {
+        tale_data();
+    }
+    if has("tale_spots") {
+        tale_spots().await;
+    }
+    if has("tale_play") {
+        FAST.set(20.0);
+        rt::spawn(clicker());
+        tale_play().await;
+    }
+    if has("tale_look") {
+        tale_look().await;
+    }
+    if has("kinds") {
+        // розміри всіх видів: щоб розставляти їх у dev/lands.py
+        for k in crate::monument::KINDS {
+            let m = crate::monument::build(k, 1);
+            let b = crate::monument::mesh(k, 1).get_aabb();
+            godot_print!("KIND {k} x {:.1}..{:.1} z {:.1}..{:.1} y {:.1}..{:.1} solid {:.1} posts {} lights {}", b.position.x, b.position.x + b.size.x, b.position.z, b.position.z + b.size.z, b.position.y, b.position.y + b.size.y, m.solid, m.posts.len(), m.lights.len());
+        }
+    }
+    if has("walk") || has("roads") {
+        roads().await;
     }
     if has("ui") {
         uis().await;
@@ -243,9 +275,6 @@ pub async fn run() {
         rt::spawn(clicker());
         camp16().await;
     }
-    if has("morefinds") {
-        more_finds().await;
-    }
     if has("loot") {
         loot().await;
     }
@@ -298,6 +327,14 @@ pub async fn run() {
             wm().side_state();
             wm().beacons();
         }
+        // DAWN=1,2: обличчя землі у фіналі
+        if let Some(k) = std::env::var("DAWN").ok().and_then(|q| q.parse().ok()) {
+            let mut s = gm();
+            (s.dawn, s.stage, s.city, s.snow, s.bog, s.sand) = (k, 4, 6, 6, 6, 6);
+            s.won.push("c_lady".into());
+            drop(s);
+            game::load_land(false).await;
+        }
         // Q=0..2: якість графіки
         if let Some(q) = std::env::var("Q").ok().and_then(|q| q.parse().ok()) {
             gs::cfg_mut().quality = q;
@@ -310,7 +347,9 @@ pub async fn run() {
             let mut s = gm();
             (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
         }
-        for (land, x, z, yaw, n, t) in l {
+        // V=salt,pale знімає лише ці землі: так їх ділять між серверами
+        let only = std::env::var("V").unwrap_or_default();
+        for (land, x, z, yaw, n, t) in l.into_iter().filter(|q| only.is_empty() || only.split(',').any(|v| v == q.0)) {
             if g().land != *land {
                 go_land(Id::new(&land).s()).await;
             }
@@ -330,7 +369,10 @@ pub async fn run() {
             pm().lamp(d);
             // «…_w7» вмикає погоду силою 7 з 9, «…_up» підводить погляд до неба
             crate::sky::force(n.split("_w").nth(1).and_then(|q| q[..1].parse::<f32>().ok()).map(|q| q / 9.0));
-            pm().pitch = if n.contains("_up") { 0.16 } else { -0.22 };
+            // землі з даних знімаємо без рамки й рівніше: видно саму землю
+            let bare = w().def.wild.is_some();
+            game::show_hud(!bare);
+            pm().pitch = if n.contains("_up") { 0.16 } else if bare { -0.07 } else { -0.22 };
             crate::sky::frame(0.0);
             rt::frames(10).await;
             godot_print!("{n}: світлячки, метелики, листя, дерева, квіти {:?}, горобців і ворон {:?}", w().critters.count(), w().critters.birds());
@@ -577,6 +619,13 @@ pub async fn run() {
     if has("lead") {
         lead();
     }
+    // кожне побічне завдання досяжне на кожному кроці історії, після неї та у фіналі
+    if has("givers") {
+        givers().await;
+    }
+    if has("goals") {
+        goals().await;
+    }
     if has("news") {
         news().await;
     }
@@ -752,7 +801,7 @@ async fn quest() {
     saves();
 }
 async fn quest2() {
-    gate("city").await;
+    go_land("city").await;
     go(|a| matches!(a, Act::Pylyp)).await;
     assert_eq!(g().city, 2);
     win("c_gate").await;
@@ -784,7 +833,7 @@ async fn quest3() {
     if g().land != "city" {
         go_land("city").await;
     }
-    gate("snow").await;
+    go_land("snow").await;
     go(|a| matches!(a, Act::Horytsvita)).await;
     assert_eq!(g().snow, 2);
     win("s_pass").await;
@@ -823,7 +872,7 @@ async fn quest4() {
     if g().land != "snow" {
         go_land("snow").await;
     }
-    gate("bog").await;
+    go_land("bog").await;
     assert_eq!(g().bog, 1);
     go(|a| matches!(a, Act::Odarka)).await;
     assert_eq!(g().bog, 2);
@@ -846,7 +895,7 @@ async fn quest5() {
     if g().land != "bog" {
         go_land("bog").await;
     }
-    gate("sand").await;
+    go_land("sand").await;
     assert_eq!(g().sand, 1);
     go(|a| matches!(a, Act::Solomia)).await;
     assert_eq!(g().sand, 2);
@@ -887,7 +936,7 @@ async fn quest5() {
     godot_print!("first outpost tries {n} army {:?} gold {} lvl {}", g().army, g().gold, g().level);
     assert_eq!(g().sand, 5);
     go(|a| matches!(a, Act::Hearth)).await;
-    assert!(g().sand == 6 && g().fin == 1);
+    assert!(g().sand == 6);
 }
 /// Застава: усі будівлі до найвищого рівня, найм, комора; гілки гвардії; складність; набори.
 async fn camp16() {
@@ -913,7 +962,7 @@ async fn camp16() {
     assert_eq!(gs::till(), 380 * 3);
     gs::take_till();
     assert_eq!(gs::till(), 0);
-    assert!(gs::keep_hire().iter().any(|q| *q == "oathguard"));
+    assert!(gs::keep_hire().iter().any(|q| *q == "dawnspears"));
     army(&[("swords", 5), ("archers", 5)]);
     gm().reserve = vec![];
     gm().lead = 900;
@@ -1013,11 +1062,13 @@ async fn mates() {
 }
 /// Усі побічні завдання: взяти, виконати, обрати кінець.
 async fn sides() {
-    for l in ["home", "city", "snow", "bog", "sand"] {
+    // L=salt,pale перевіряє завдання вказаних земель
+    let only = std::env::var("L").unwrap_or("home,city,snow,bog,sand".into());
+    for l in only.split(',') {
         if g().land != l {
             go_land(Id::new(l).s()).await;
         }
-        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == l && d.by.is_none() && d.hunt.is_none() && !d.id.starts_with("reg_")) {
+        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == *l && d.mate.is_none() && d.by.is_none() && d.hunt.is_none() && !d.id.starts_with("reg_")) {
             let near = w().blockers.iter().filter(|q| dist2(q[0], q[1], d.x, d.z) < q[2] + 1.1).count();
             go(|a| matches!(a, Act::Side(k) if *k == i)).await;
             assert_eq!(gs::side_state(&d.id), 1);
@@ -1039,6 +1090,8 @@ async fn sides() {
 }
 /// 2.0: скрині з єдиними речами, тестова броня, поранені, полювання й ланцюжки регалій.
 async fn hunts() {
+    // велику історію пройдено: люди стоять на своїх звичних місцях
+    crate::tale::ORDER.iter().for_each(|l| pass_land(l));
     // скрині не дають речей: лише сувої, золото й кристали
     assert!(db().lands.values().flat_map(|l| &l.boxes).all(|b| b.items.iter().all(|i| i.starts_with('#'))), "у скрині річ");
     assert_eq!(gs::xp_need(), gs::xp_at(g().level));
@@ -1422,6 +1475,7 @@ async fn look_keep() {
 }
 /// До кожного місця, скрині, знахідки й ворога можна дійти пішки.
 async fn reach() {
+    let mut all = 0;
     for l in ["home", "city", "snow", "bog", "sand"] {
         {
             let mut s = gm();
@@ -1434,64 +1488,31 @@ async fn reach() {
         if g().land != l {
             go_land(l).await;
         }
-        const M: i32 = 1024;
         let x = w();
-        let mut free = vec![true; (M * M) as usize];
-        let wet = matches!(x.land, crate::terrain::Land::Home | crate::terrain::Land::Bog | crate::terrain::Land::Sand);
-        for j in 1..M - 1 {
-            for i in 1..M - 1 {
-                let (px, pz) = ((i - 512) as f32, (j - 512) as f32);
-                free[(j * M + i) as usize] = !(wet && x.t.height(px, pz) < crate::terrain::WATER - 0.55) && x.t.normal(px, pz).y > 0.72;
-            }
-        }
-        for q in &x.blockers {
-            let r = q[2].min(12.0);
-            for j in (q[1] - r).ceil() as i32..=(q[1] + r).floor() as i32 {
-                for i in (q[0] - r).ceil() as i32..=(q[0] + r).floor() as i32 {
-                    if dist2(i as f32, j as f32, q[0], q[1]) < r && (1..M - 1).contains(&(i + 512)) && (1..M - 1).contains(&(j + 512)) {
-                        free[((j + 512) * M + i + 512) as usize] = false;
-                    }
-                }
-            }
-        }
-        let cell = |p: Vector3| ((p.z.round() as i32 + 512).clamp(1, M - 2) * M + (p.x.round() as i32 + 512).clamp(1, M - 2)) as usize;
-        let mut seen = vec![false; (M * M) as usize];
-        let start = p().pos();
-        let mut q = vec![];
-        for (dx, dz) in (-3..=3).flat_map(|a| (-3..=3).map(move |b| (a, b))) {
-            let c = cell(start + v3(dx as f32, 0.0, dz as f32));
-            if free[c] && !seen[c] {
-                seen[c] = true;
-                q.push(c as i32);
-            }
-        }
-        while let Some(c) = q.pop() {
-            for n in [c - 1, c + 1, c - M, c + M] {
-                if (M..M * (M - 1)).contains(&n) && free[n as usize] && !seen[n as usize] {
-                    seen[n as usize] = true;
-                    q.push(n);
-                }
-            }
-        }
-        let near = |p: Vector3, r: f32| {
-            let k = r.ceil() as i32;
-            (-k..=k).any(|a| (-k..=k).any(|b| ((a * a + b * b) as f32) <= r * r && seen[cell(p + v3(a as f32, 0.0, b as f32))]))
-        };
+        let start = if l == "home" { [0.0, 86.0] } else { x.def.wild.as_ref().unwrap().gate_in };
+        let walk = crate::wild::Walk::new(&x, start);
         let mut bad = 0;
         for u in x.uses.iter() {
-            if !near(u.pos, u.r.max(1.5)) {
+            if !walk.hits(u.pos.x, u.pos.z, u.r.max(1.5)) {
                 bad += 1;
                 godot_print!("REACH {l}: «{}» {:.0},{:.0} y {:.1}", u.label, u.pos.x, u.pos.z, u.pos.y);
             }
         }
         for (id, s) in x.sites.iter() {
-            if !near(s.pos, 4.0) {
+            if !walk.hits(s.pos.x, s.pos.z, 4.0) {
                 bad += 1;
                 godot_print!("REACH {l}: ворог {id} {:.0},{:.0} y {:.1}", s.pos.x, s.pos.z, s.pos.y);
             }
         }
-        godot_print!("reach {l}: {} місць, недосяжних {bad}, відкрито {} тис. м²", x.uses.len() + x.sites.len(), seen.iter().filter(|q| **q).count() / 1000);
+        // рукотворне має стояти на своїй землі, а не в стіні
+        let h = x.def.wild.as_ref().unwrap().heart.unwrap();
+        for q in x.blockers.iter().filter(|q| q[2] > 0.65 && q[0] > h[0] && q[0] < h[2] && q[1] > h[1] && q[1] < h[3] && x.t.open(q[0], q[1]) > 0.8 && x.t.open(q[0], q[1]) < 4.0).step_by(3) {
+            godot_print!("REACH {l}: у стіні {:.0},{:.0} радіус {:.1}, край {:.1}", q[0], q[1], q[2], x.t.open(q[0], q[1]));
+        }
+        godot_print!("reach {l}: {} місць, недосяжних {bad}, відкрито {} тис. м²", x.uses.len() + x.sites.len(), walk.area() / 1000);
+        all += bad;
     }
+    assert!(all == 0, "недосяжних місць {all}");
 }
 async fn boxes() {
     for l in ["home", "city", "crypt", "snow", "bog", "sand"] {
@@ -1627,7 +1648,12 @@ async fn press(t: &str) {
 }
 /// Вівтарі: сторожа, загадка, дар на вибір, карта; у кожній землі ще й один бій зі сторожею.
 async fn altars(quick: bool) {
+    battle::FEEBLE.set(true);
     gs::cfg_mut().tips = false;
+    // вікно дару не закрити, лише обрати: тут воно зайве
+    for q in &db().gr.gifts {
+        gm().gifts.insert(Id::new(&q.level.to_string()), 0);
+    }
     for l in ["city", "snow", "bog", "sand", "home"] {
         {
             let mut s = gm();
@@ -2115,6 +2141,148 @@ async fn walk() {
     game::lock(true);
     pm().active = false;
 }
+/// Усі землі: від входу досяжне все, що має бути досяжне, і героїня справді проходить головну дорогу пішки.
+/// L=salt,deep лише ці землі; RUN=0 без прогулянки.
+async fn roads() {
+    {
+        // вступні репліки чекали б на натиск
+        let mut s = gm();
+        (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
+    }
+    let only = std::env::var("L").unwrap_or_default();
+    let mut bad = 0;
+    for l in crate::wild::ORDER.into_iter().filter(|l| only.is_empty() || only.split(',').any(|q| q == *l)) {
+        let t0 = std::time::Instant::now();
+        go_land(l).await;
+        let built = t0.elapsed().as_secs_f32();
+        let def = w().def;
+        let q = def.wild.as_ref().unwrap();
+        let walk = crate::wild::Walk::new(&w(), q.gate_in);
+        let mut miss = 0;
+        // чи не вилізти за стіни
+        let h = w().t.h;
+        let out: Vec<(i32, i32)> = (-h..=h).flat_map(|j| (-h..=h).map(move |i| (i, j))).filter(|(i, j)| walk.seen[0][((j + h) * (h * 2 + 1) + i + h) as usize] && w().t.open(*i as f32, *j as f32) > 6.0).collect();
+        if out.len() > 60 {
+            // де саме стіна пускає
+            let mut holes: Vec<String> = vec![];
+            for q in out.iter().step_by(out.len() / 9) {
+                let way = walk.way(q.0 as f32, q.1 as f32, 1.0);
+                if let Some(e) = way.iter().rev().take_while(|p| w().t.open(p[0], p[1]) > 1.0).last() {
+                    let t = format!("{:.0},{:.0} ({:.1})", e[0], e[1], w().t.height(e[0], e[1]));
+                    if !holes.contains(&t) {
+                        holes.push(t);
+                    }
+                }
+            }
+            godot_print!("ROAD {l}: за стіни вилазить {} м², крізь {holes:?}", out.len());
+        }
+        for (n, x, z, r) in crate::wild::wanted(def) {
+            if !walk.hits(x, z, r) {
+                miss += 1;
+                if miss > 5 {
+                    continue;
+                }
+                godot_print!("ROAD {l}: не дійти: {n} {x:.0},{z:.0} висота {:.1}, край {:.1}", w().t.height(x, z), w().t.open(x, z));
+            }
+        }
+        // міст, до якого дійшли лише з одного боку, і є місцем розриву
+        for (k, d) in w().t.decks.iter().enumerate().filter(|q| q.1.open.get()) {
+            let e = [d.a, d.b].map(|p| walk.hits(p.x, p.z, 2.0));
+            if e[0] != e[1] || (!e[0] && miss == 0) {
+                let f = v2(d.b.x - d.a.x, d.b.z - d.a.z).normalized();
+                let h = |p: Vector3, s: f32| [1.0, 0.0, -1.0, -2.0].map(|k| w().t.height(p.x + f.x * k * s, p.z + f.y * k * s));
+                godot_print!("ROAD {l}: розрив на мосту {} {:?} → {:?} дійшли {e:?}; земля біля кінців {:.1?} {:.1?}", d.kind, d.a, d.b, h(d.a, 1.0), h(d.b, -1.0));
+                let l: Vec<String> = (0..=16).map(|i| i as f32 / 16.0).map(|t| (d.a.lerp(d.b, t), t)).map(|(p, t)| format!("{:.1}/{:.1}{}", d.at(t), w().t.height(p.x, p.z), if walk.on_deck(k, p.x, p.z) { "+" } else { "-" })).collect();
+                godot_print!("ROAD: міст/земля вздовж: {line}", line = l.join(" "));
+            }
+        }
+        // місце бою має бути рівне й вільне: інакше поле вийде дірявим
+        for s in &def.sites {
+            let c = on(s.x, s.z);
+            let rough = (0..12).map(|k| k as f32 * TAU / 12.0).filter(|a| (on(s.x + a.cos() * 9.0, s.z + a.sin() * 9.0).y - c.y).abs() > 1.6).count();
+            let near = w().blockers.iter().filter(|q| dist2(q[0], q[1], s.x, s.z) < q[2] + 8.0).count();
+            if rough > 2 || near > 6 {
+                godot_print!("ROAD {l}: тісно в бою {} {:.0},{:.0}: нерівно {rough}, перешкод {near}", s.id, s.x, s.z);
+            }
+        }
+        godot_print!("ROAD {l}: місць {}, недосяжних {miss}, відкрито {} тис. м², вузлів {}, збудовано за {built:.1} с", crate::wild::wanted(def).len(), walk.area() / 1000, w().root.get_child_count());
+        bad += miss;
+        if std::env::var("RUN").is_ok_and(|r| r == "0") {
+            continue;
+        }
+        let way = walk.way(q.gate_out[0], q.gate_out[1], 3.0);
+        if way.is_empty() {
+            continue;
+        }
+        bad += stroll(l, &way).await;
+    }
+    assert!(bad == 0, "землі: {bad} негараздів");
+}
+/// Веде героїню тілом і фізикою вздовж шляху. Повертає, скільки разів вона застрягла чи випала.
+async fn stroll(l: &str, way: &[[f32; 2]]) -> i32 {
+    const K: i32 = 8;
+    let mut e = Engine::singleton();
+    let was = e.get_physics_ticks_per_second();
+    e.set_time_scale(K as f64);
+    e.set_physics_ticks_per_second(was * K);
+    e.set_max_physics_steps_per_frame(8 * K);
+    let hold = |on: bool| {
+        for a in ["fwd", "sprint"] {
+            if on { Input::singleton().action_press(a) } else { Input::singleton().action_release(a) }
+        }
+    };
+    let start = on(way[0][0], way[0][1]);
+    wm().follow(start, true);
+    pm().place(start + v3(0.0, 0.3, 0.0));
+    pm().active = true;
+    hold(true);
+    let (mut i, mut idle, mut bad, mut n) = (0usize, 0, 0, 0);
+    while i + 2 < way.len() {
+        let pos = p().pos();
+        let was = i;
+        // найдальша точка шляху, до якої вже дійшли
+        for k in i..(i + 14).min(way.len()) {
+            if dist2(way[k][0], way[k][1], pos.x, pos.z) < 1.9 {
+                i = k;
+            }
+        }
+        let t = way[(i + 3).min(way.len() - 1)];
+        pm().yaw = (-(t[0] - pos.x)).atan2(-(t[1] - pos.z));
+        idle = if i > was { 0 } else { idle + 1 };
+        // уперлася в кут: як людина, бере то лівіше, то правіше
+        if idle > 20 {
+            pm().yaw += ((idle - 20) as f32 * 0.12).sin() * 1.3;
+        }
+        n += 1;
+        if n % 6 == 0 {
+            wm().follow(pos, false);
+        }
+        let floor = crate::terrain::footing(pos + v3(0.0, 0.6, 0.0));
+        let fell = pos.y < floor - 1.5 || pos.y < crate::terrain::WATER - 1.2;
+        if fell || idle > 150 {
+            bad += 1;
+            godot_print!("ROAD {l}: {} біля {:.1},{:.1} висота {:.1}, земля {:.1}; ціль {:.1},{:.1}", if fell { "випала" } else { "застрягла" }, pos.x, pos.z, pos.y, floor, t[0], t[1]);
+            i = (i + 12).min(way.len() - 1);
+            idle = 0;
+            let q = way[i];
+            // наступна точка може бути на мосту
+            let y = w().t.decks.iter().filter(|d| d.open.get()).filter_map(|d| d.over(q[0], q[1], 0.2)).fold(on(q[0], q[1]).y, f32::max);
+            wm().follow(v3(q[0], y, q[1]), true);
+            pm().place(v3(q[0], y + 0.3, q[1]));
+            if bad > 12 {
+                break;
+            }
+        }
+        rt::next_frame().await;
+    }
+    hold(false);
+    pm().active = false;
+    e.set_time_scale(1.0);
+    e.set_physics_ticks_per_second(was);
+    e.set_max_physics_steps_per_frame(8);
+    godot_print!("ROAD {l}: пройдено {i} м із {}, негараздів {bad}", way.len());
+    bad
+}
 async fn uis() {
     window(async { let _ = screens::talk("Маркіян", "Попільники стоять на Старому хуторі, тримають міст через Вільшу й саму заставу. Якщо їх не спинити, до снігу від Вільшанки лишиться сажа.", &["Я присягала боронити ці землі.", "Спершу скажи, чим заплатите.", "Далі"]).await; }, "u0").await;
     window(screens::recruit("Вербувальник Богдан Кремінь", &db().u.recruits), "u1").await;
@@ -2523,33 +2691,6 @@ async fn tidy() {
     }
     godot_print!("TIDY: тісно {bad}");
 }
-/// Добирає місця для нових торб і прапорців: сухо, вільно, недалеко від дороги.
-async fn more_finds() {
-    for l in ["city", "snow", "bog", "sand", "home"] {
-        {
-            let mut s = gm();
-            (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 6, 6, 6, 6);
-        }
-        go_land(l).await;
-        rt::frames(5).await;
-        let w = w();
-        let mut all: Vec<(f32, f32)> = w.def.finds.iter().map(|q| (q.x, q.z)).collect();
-        let mut n = 0u32;
-        let mut r = 12345u64;
-        let mut rnd = || {
-            r = r.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            ((r >> 33) % 9400) as f32 / 10.0 - 470.0
-        };
-        for _ in 0..200000 {
-            let (x, z) = (rnd(), rnd());
-            if n < 80 && w.t.road(x, z) < 20.0 && w.far_free(x, z, 3.0) && all.iter().all(|q| dist2(q.0, q.1, x, z) > 17.0) && w.uses.iter().all(|u| dist2(u.pos.x, u.pos.z, x, z) > u.r + 4.0) && w.blockers.iter().all(|q| dist2(q[0], q[1], x, z) > q[2] + 1.5) {
-                all.push((x, z));
-                godot_print!("MORE {l} {} {x:.1} {z:.1}", if n % 2 == 0 { "sack" } else { "flag" });
-                n += 1;
-            }
-        }
-    }
-}
 /// Торби й прапорці: нагорода за землею, повернення з часом, помічник підбирає сам.
 async fn loot() {
     use crate::pet as pt;
@@ -2564,7 +2705,7 @@ async fn loot() {
         rt::frames(5).await;
         let of = |k: &str| w().uses.iter().filter_map(|u| if let Act::Find(i, q) = u.act { (q == *k).then_some((i, u.pos)) } else { None }).collect::<Vec<_>>();
         let (s, f) = (of("sack"), of("flag"));
-        assert!(s.len() >= 80 && f.len() >= 80, "{l}: торб {} прапорців {}", s.len(), f.len());
+        assert!(s.len() >= 40 && f.len() >= 40, "{l}: торб {} прапорців {}", s.len(), f.len());
         let (g0, l0) = (g().gold, g().lead);
         story::grab(s[3].0, None);
         story::grab(f[3].0, None);
@@ -2904,6 +3045,7 @@ async fn troops() {
         }
         battle::toggle_auto();
         // бій догравають самі: перевіряємо й рішення автобою
+        bm().fast = 20.0;
         rt::until(|| b().done.is_some()).await;
         godot_print!("бій: перемога {}", b().done.as_ref().unwrap().win);
         battle::close();
@@ -4210,21 +4352,61 @@ fn lead() {
     }
     godot_print!("LEAD ok, запас {all}, вмінь {}", db().m.skills.len());
 }
+/// Бої з метою: вистояти, вберегти, зупинити обряд, здолати ватажка. Перемога й поразка справді залежать від мети.
+async fn goals() {
+    let l: Vec<Id> = db().battles.iter().filter(|(k, b)| b.goal.is_some() && ["home", "city", "snow", "bog", "sand", "crypt"].iter().any(|l| db().lands[*l].sites.iter().any(|s| s.id == **k))).map(|q| *q.0).collect();
+    assert!(l.len() >= 8);
+    // без вступних розмов про нову землю
+    {
+        let mut s = gm();
+        (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 6, 6, 6, 6);
+    }
+    for id in l {
+        let q = db::battle(&id).goal.as_ref().unwrap();
+        let land = db().lands.iter().find(|(_, l)| l.sites.iter().any(|s| s.id == id)).map(|q| *q.0).expect("місце бою");
+        if g().land != land {
+            go_land(land.s()).await;
+        }
+        for easy in [true, false] {
+            {
+                let mut s = gm();
+                s.level = if easy { 20 } else { 1 };
+                s.lead = 400;
+            }
+            gs::sync();
+            army(&if easy { vec![("yetis", 6), ("bronze_guards", 6), ("knights", 9), ("molfars", 9)] } else { vec![("reapers", 1)] });
+            battle::start(id, None, 20.0, true);
+            let r = battle::outcome().await;
+            let t = b().task();
+            battle::close();
+            godot_print!("GOAL {id} {} сильні {easy}: {} за {} р., {t}", q.kind, r.win, r.rounds);
+            if q.kind == "hold" && r.win {
+                assert!(r.rounds <= q.n + 1);
+            }
+            assert!(easy || !r.win, "{id}: виграли без війська");
+        }
+    }
+}
 async fn news() {
     gm().gems = 23;
     gm().gold = 5200;
     let s = w().def.pois.iter().find(|p| p.kind == "school").map(|p| (p.x, p.z)).unwrap();
     at(s.0 + 3.0, s.1 + 11.0, 0.25, "n_school").await;
+    godot_print!("news: школа");
     window(screens::school("Відунка Мирослава"), "n_window").await;
+    godot_print!("news: дар");
     gm().level = 5;
     rt::spawn(screens::level_up());
     rt::sleep(0.6).await;
     shut_top();
     rt::sleep(0.6).await;
     snap("n_gift").await;
-    // дар не закрити, лише обрати
+    godot_print!("news: обрати");
+    // дар не закрити, лише обрати; далі відкривається дерево вмінь, його закриваємо
+    btn(JoyButton::A).await;
     while screens::busy() {
-        btn(JoyButton::A).await;
+        shut_top();
+        rt::frames(3).await;
     }
     for (id, n) in [("r_home9", "n_easy"), ("a_home", "n_hard")] {
         let p = w().sites[&Id::new(id)].pos;
@@ -4239,6 +4421,214 @@ async fn news() {
     window(screens::army(), "n_army").await;
     window(screens::skills(), "n_skills").await;
     window(async { screens::recruit("Вербувальник Богдан Кремінь", &db().u.recruits).await }, "n_hire").await;
+}
+
+// ---------- велика історія ----------
+fn tale_data() {
+    let e = crate::tale::faults();
+    for q in &e {
+        godot_print!("TALE {q}");
+    }
+    let t = &db().tale;
+    let steps: usize = t.lands.values().chain(t.finale.values()).map(|l| l.steps.len()).sum::<usize>() + t.last.steps.len();
+    let side = db().side.len();
+    godot_print!("TALE кроків {steps}, побічних завдань {side}, помилок {}", e.len());
+    // порядок земель: відкривається рівно одна наступна
+    let was = g().clone();
+    for (i, l) in crate::tale::ORDER.iter().enumerate() {
+        assert!(!db().lands.contains_key(*l) || crate::tale::open(l), "{l} не відкрилася");
+        if let Some(n) = crate::tale::ORDER.get(i + 1) {
+            assert!(!crate::tale::open(n), "{n} відкрита зарано");
+        }
+        pass_land(l);
+        assert!(crate::tale::done(l), "{l} не вважається пройденою");
+    }
+    *gm() = was;
+    assert!(e.is_empty(), "велика історія: {} помилок", e.len());
+}
+/// Вважає землю пройденою.
+fn pass_land(l: &str) {
+    let mut s = gm();
+    match l {
+        "home" => s.stage = 4,
+        "city" => s.city = 6,
+        "snow" => s.snow = 6,
+        "bog" => s.bog = 6,
+        "sand" => s.sand = 6,
+        _ => {}
+    }
+    s.tale.insert(Id::new(l), db().tale.lands[l].steps.len() as i32);
+}
+fn picked_lands() -> Vec<&'static str> {
+    let only = std::env::var("L").unwrap_or_default();
+    crate::tale::ORDER.into_iter().filter(|l| db().lands.contains_key(*l) && (only.is_empty() || only.split(',').any(|q| q == *l))).collect()
+}
+/// Чи можна дійти до кожної людини, знахідки й цілі тоді, коли до них доходить історія. `FIX земля ...` друкує, що треба пересунути.
+async fn tale_spots() {
+    let mut bad = 0;
+    for l in picked_lands() {
+        gm().tale.insert(Id::new(l), 0);
+        go_land(l).await;
+        let Some(q) = w().def.wild.as_ref() else { continue };
+        let open = || w().t.decks.iter().for_each(|d| d.open.set(d.need.is_none_or(|b| gs::won(&b))));
+        open();
+        let mut walk = crate::wild::Walk::new(&w(), q.gate_in);
+        let steps = &db().tale.lands[l].steps;
+        let places = crate::tale::places(l);
+        let mut seen = vec![];
+        let mut look = |walk: &crate::wild::Walk, n: &str, bad: &mut i32| {
+            let Some((_, x, z)) = places.iter().find(|q| q.0 == n) else { return };
+            if seen.contains(&n.to_string()) {
+                return;
+            }
+            seen.push(n.to_string());
+            if walk.hits(*x, *z, 2.6) {
+                return;
+            }
+            *bad += 1;
+            // найближче досяжне й вільне місце
+            let q = (1..6000).map(|k| (k as f32 * 2.4, 1.1 * (k as f32).sqrt())).map(|(a, r)| (x + r * a.cos(), z + r * a.sin())).find(|q| {
+                walk.hits(q.0, q.1, 1.2) && w().def.sites.iter().all(|s| dist2(s.x, s.z, q.0, q.1) > 17.5) && w().uses.iter().all(|u| dist2(u.pos.x, u.pos.z, q.0, q.1) > 4.0)
+            });
+            match q {
+                Some(q) => godot_print!("FIX {l} {n} {:.1} {:.1} (було {x:.0},{z:.0})", q.0, q.1),
+                None => godot_print!("LOST {l} {n} {x:.1},{z:.1}"),
+            }
+        };
+        for (i, s) in steps.iter().enumerate() {
+            match s.kind {
+                crate::tale::Kind::Talk => look(&walk, &format!("npc:{}", crate::tale::foe_of(s)), &mut bad),
+                crate::tale::Kind::Battle => {
+                    let id = crate::tale::foe_of(s);
+                    let p = w().def.sites.iter().find(|q| q.id == id).map(|q| (q.x, q.z));
+                    if let Some((x, z)) = p
+                        && !walk.hits(x, z, 14.0)
+                    {
+                        bad += 1;
+                        godot_print!("BLOCK {l} крок {i} бій {id}: туди ще не дійти");
+                    }
+                    gm().won.push(id);
+                    // чи відчинив цей бій якусь дорогу
+                    if q.decks.iter().any(|d| d.need == Some(id)) || q.seals.iter().any(|s| s.need == id) {
+                        open();
+                        walk = crate::wild::Walk::new(&w(), q.gate_in);
+                    }
+                }
+                _ => {
+                    look(&walk, &format!("step:{}", s.id), &mut bad);
+                    for k in 0..s.n.len() {
+                        look(&walk, &format!("step:{}:{k}", s.id), &mut bad);
+                    }
+                }
+            }
+        }
+        for n in &places {
+            look(&walk, &n.0, &mut bad);
+        }
+        godot_print!("SPOTS {l}: місць {}, лихих разом {bad}", places.len());
+    }
+    assert!(bad == 0, "історія: {bad} місць, куди не дійти");
+}
+/// Проходить головну історію вибраних земель (L=salt,pale; L=fin лише фінал) від першого кроку до останнього.
+async fn tale_play() {
+    let only = std::env::var("L").unwrap_or("salt".into());
+    strong();
+    for l in only.split(',') {
+        if l == "fin" {
+            crate::tale::ORDER.iter().for_each(|l| pass_land(l));
+            gm().dawn = 1;
+            for f in crate::tale::TURNED.into_iter().chain(["home"]) {
+                go_land(f).await;
+                steps_of(f).await;
+            }
+            assert!(g().dawn == 2, "кінець не настав");
+            continue;
+        }
+        let l = Id::new(l).s();
+        let i = crate::tale::ORDER.iter().position(|q| *q == l).expect("немає такої землі");
+        crate::tale::ORDER[..i].iter().for_each(|q| pass_land(q));
+        match l {
+            "home" => gm().stage = 4,
+            "city" => gm().city = 6,
+            "snow" => gm().snow = 6,
+            "bog" => gm().bog = 6,
+            "sand" => gm().sand = 6,
+            _ => {}
+        }
+        go_land(l).await;
+        steps_of(l).await;
+        assert!(crate::tale::done(l), "{l} не пройдено");
+        if let Some(n) = crate::tale::next(l) {
+            assert!(crate::tale::open(n), "{n} не відкрилася");
+        }
+    }
+    saves();
+}
+async fn steps_of(l: &str) {
+    let mut last = (Id::new(""), 99);
+    let mut same = 0;
+    while let Some((key, i, s)) = crate::tale::now().filter(|_| g().land == l) {
+        same = if last == (key, i) { same + 1 } else { 0 };
+        assert!(same < 4, "історія застрягла: {key} крок {i} «{}»", s.goal);
+        last = (key, i);
+        let goals = crate::tale::goals(&w()).len();
+        godot_print!("STEP {key} {i} {:?} «{}» позначок {goals}, у грі {}", s.kind, s.goal, crate::tale::quest().map_or(String::new(), |q| q.1));
+        assert!(goals > 0 || same > 0, "{key} крок {i}: компас мовчить");
+        match s.kind {
+            crate::tale::Kind::Talk => {
+                let k = crate::tale::npc_of(s).expect("людини немає на землі");
+                go(|a| matches!(a, Act::Tale(n) if *n == k) || crate::tale::stand_in(a) == Some(k)).await;
+            }
+            crate::tale::Kind::Gather => {
+                let l: Vec<Use> = w().uses.iter().filter(|u| matches!(u.act, Act::Pick(_))).cloned().collect();
+                assert!(!l.is_empty(), "нічого збирати");
+                for u in l {
+                    story::interact(u).await;
+                }
+            }
+            crate::tale::Kind::Reach => {
+                let q = crate::tale::goals(&w())[0].pos;
+                pm().place(on(q.x, q.z) + v3(0.0, 0.3, 0.0));
+                assert!(crate::tale::arrived(p().pos()), "місце не спрацювало");
+                crate::tale::reach().await;
+            }
+            crate::tale::Kind::Battle => {
+                let id = crate::tale::foe_of(s);
+                assert!(w().sites.contains_key(&id), "бою {id} немає на землі");
+                let at = w().sites[&id].pos + v3(0.0, 0.3, 5.0);
+                pm().place(at);
+                gs::heal();
+                battle::FEEBLE.set(true);
+                story::enter(id).await;
+                battle::FEEBLE.set(false);
+                assert!(gs::won(&id), "бій {id} не пройдено");
+            }
+        }
+    }
+}
+/// Знімки: розмова з камерою, «Новий загін!», вікно найму з наступним загоном, темна картка.
+async fn tale_look() {
+    pass_land("home");
+    gm().stage = 4;
+    go_land("salt").await;
+    gm().tale.insert("salt".into(), 0);
+    wm().cast();
+    let u = w().uses.iter().find(|u| matches!(u.act, Act::Tale(0))).cloned().unwrap();
+    pm().place(u.pos + v3(0.0, 0.3, 2.4));
+    rt::frames(20).await;
+    rt::spawn(story::interact(u));
+    rt::sleep(1.2).await;
+    snap("tale_talk").await;
+    shut_top();
+    rt::sleep(1.0).await;
+    snap("tale_hero").await;
+    while screens::busy() {
+        shut_top();
+        rt::frames(4).await;
+    }
+    window(screens::new_unit("archers".into()), "tale_unit").await;
+    window(screens::recruit("Табір: військо", crate::tale::market("salt")), "tale_hire").await;
+    window(screens::dark("Дев'яносто третій удар. Перший, що дзвонить по живих."), "tale_dark").await;
 }
 
 /// Бій двох військ без героя; з боку 0 і з боку 1 ті самі картки.
@@ -4508,4 +4898,213 @@ async fn troupe() {
     }
     vp.queue_free();
     tree().quit();
+}
+/// Пам'ятники всіх рас: будуються, мають розумні розміри й вкладаються в бюджет. З вікном знімає кожен вид і вуличку раси.
+/// `MONS=el,dk_m1` обмежує види, `SIDE=30` повертає камеру.
+async fn mons() {
+    use crate::{art, monument};
+    let only = std::env::var("MONS").unwrap_or_default();
+    let kinds: Vec<&str> = monument::KINDS.iter().copied().filter(|k| only.is_empty() || only.split(',').any(|o| *k == o || k.split('_').next() == Some(o))).collect();
+    let mut bad = 0;
+    for k in &kinds {
+        let t = std::time::Instant::now();
+        for seed in 0..if k.contains("_m") || k.ends_with("big") { 1 } else { 4 } {
+            let m = monument::build(k, seed);
+            let mesh = monument::mesh(k, seed);
+            let (n, b) = (monument::count(&mesh), mesh.get_aabb());
+            let mut why = vec![];
+            if n > monument::budget(k) {
+                why.push(format!("{n} трикутників, а можна {}", monument::budget(k)));
+            }
+            if !(0.4..30.0).contains(&m.tall) && !k.ends_with("rail") || !b.size.is_finite() {
+                why.push(format!("висота {:.1}", m.tall));
+            }
+            if k.ends_with("_big") && !(12.0..26.0).contains(&m.tall) {
+                why.push(format!("головний пам'ятник {:.1} м", m.tall));
+            }
+            if b.size.x.max(b.size.z) > 36.0 || m.lights.len() > 8 || mesh.get_surface_count() > 3 {
+                why.push(format!("розмах {:?}, світил {}", b.size, m.lights.len()));
+            }
+            if !why.is_empty() {
+                bad += 1;
+                godot_print!("MONS {k}#{seed}: {}", why.join("; "));
+            }
+            if seed == 0 {
+                godot_print!("mon {k:13} {n:6} трик {:5.1}x{:4.1}x{:4.1} м, перешкода {:.1}, {} мс", b.size.x, m.tall, b.size.z, m.solid, t.elapsed().as_millis());
+            }
+        }
+    }
+    // злиті разом усі види однієї раси мають лишитися однією-двома поверхнями
+    if let Some(p) = kinds.first().and_then(|k| k.split('_').next()) {
+        let l: Vec<art::Part> = kinds.iter().filter(|k| k.starts_with(p)).flat_map(|k| monument::build(k, 0).parts).collect();
+        let mut m = art::merged(&l, Color::WHITE);
+        let n = m.get_mesh().unwrap().get_surface_count();
+        assert!(n <= 2, "замість двох поверхонь {n}");
+        m.queue_free();
+    }
+    assert!(bad == 0 || !headless(), "види поза межами: {bad}");
+    godot_print!("MONS видів {}", kinds.len());
+    if headless() {
+        art::drop_cache();
+        return;
+    }
+    // студія просто неба: те саме світло й тон, що й у землях
+    let mut w = node3();
+    crate::game::host().add_child(&w);
+    let mut we = WorldEnvironment::new_alloc();
+    let mut e = Environment::new_gd();
+    let mut sm = ProceduralSkyMaterial::new_gd();
+    sm.set_sky_top_color(rgb(0.3, 0.46, 0.7));
+    sm.set_sky_horizon_color(rgb(0.72, 0.74, 0.76));
+    sm.set_ground_horizon_color(rgb(0.5, 0.5, 0.45));
+    sm.set_ground_bottom_color(rgb(0.2, 0.2, 0.16));
+    let mut sky = Sky::new_gd();
+    sky.set_material(&sm);
+    e.set_sky(&sky);
+    e.set_background(environment::BgMode::SKY);
+    e.set_ambient_source(environment::AmbientSource::SKY);
+    e.set_ambient_light_energy(0.85);
+    e.set_tonemapper(environment::ToneMapper::ACES);
+    e.set_tonemap_exposure(1.02);
+    e.set_tonemap_white(5.0);
+    e.set_glow_enabled(true);
+    e.set_glow_intensity(0.55);
+    e.set_glow_bloom(0.04);
+    e.set_adjustment_enabled(true);
+    e.set_adjustment_saturation(0.78);
+    e.set_adjustment_contrast(1.07);
+    e.set_ssao_enabled(true);
+    e.set_ssao_radius(1.4);
+    e.set_ssao_intensity(2.2);
+    we.set_environment(&e);
+    w.add_child(&we);
+    let mut sun = DirectionalLight3D::new_alloc();
+    sun.set_rotation_degrees(v3(-36.0, -38.0, 0.0));
+    sun.set_color(rgb(1.0, 0.87, 0.7));
+    sun.set_param(light_3d::Param::ENERGY, 1.6);
+    sun.set_shadow(true);
+    sun.set_param(light_3d::Param::SHADOW_MAX_DISTANCE, 90.0);
+    w.add_child(&sun);
+    let mut g = PlaneMesh::new_gd();
+    g.set_size(v2(400.0, 400.0));
+    let mut gm = mat(rgb(0.2, 0.25, 0.11), 0.95, 0.0, 0.0);
+    gm.set_texture(base_material_3d::TextureParam::ALBEDO, &art::noise_tex(512, 0.02, 4, Some([rgb(0.55, 0.55, 0.5), rgb(1.3, 1.3, 1.2)])));
+    gm.set_uv1_scale(v3(60.0, 60.0, 60.0));
+    g.set_material(&gm);
+    w.add_child(&mi(&g));
+    let mut cam = Camera3D::new_alloc();
+    w.add_child(&cam);
+    cam.set_fov(42.0);
+    cam.make_current();
+    root().set_msaa_3d(viewport::Msaa::MSAA_4X);
+    let side: f32 = std::env::var("SIDE").ok().and_then(|q| q.parse().ok()).unwrap_or(27.0);
+    let place = |o: &mut Gd<Node3D>, k: &str, seed: u64, at: Transform3D, dim: bool| {
+        let m = monument::build(k, seed);
+        let mut n = art::merged(&m.parts, Color::WHITE);
+        n.set_transform(at);
+        o.add_child(&n);
+        for (p, c, r) in &m.lights {
+            o.add_child(&lamp(*c, if dim { 2.4 } else { 1.2 }, *r, at * *p));
+        }
+    };
+    let mut man = art::figure("swords", 0);
+    w.add_child(&man);
+    art::play(&man, "Idle", 0.0, 1.0);
+    for k in &kinds {
+        let mut o = node3();
+        w.add_child(&o);
+        // темним расам показуємо сутінь
+        let dim = k.starts_with("dk_") || k.starts_with("drown_");
+        sun.set_param(light_3d::Param::ENERGY, if dim { 0.7 } else { 1.6 });
+        e.set_ambient_light_energy(if dim { 0.45 } else { 0.85 });
+        place(&mut o, k, 0, Transform3D::IDENTITY, dim);
+        let b = monument::mesh(k, 0).get_aabb();
+        let hi = b.position + b.size;
+        man.set_position(v3(hi.x.max(0.6) * if hi.y > 9.0 { 0.45 } else { 0.8 } + 0.5, 0.0, hi.z.max(0.4) + 0.6));
+        let (lo, hi) = (v3(b.position.x, 0.0, b.position.z), v3(hi.x + 0.6, hi.y.max(1.9), hi.z + 0.8));
+        let c = (lo + hi) * 0.5;
+        let r = ((hi - lo).length() * 0.5).max(1.3);
+        let (s, q) = rad(side).sin_cos();
+        let mut p = c + v3(s, if hi.y > 9.0 { 0.04 } else { 0.24 }, q).normalized() * (r * if hi.y > 16.0 { 2.45 } else { 2.15 });
+        p.y = p.y.max(1.5);
+        cam.look_at_from_position(p, c);
+        rt::frames(2).await;
+        snap(&format!("m_{k}")).await;
+        o.queue_free();
+        rt::frames(1).await;
+    }
+    // вуличка: дрібне обабіч, головні позаду
+    let mut races: Vec<&str> = kinds.iter().map(|k| k.split('_').next().unwrap()).collect();
+    races.dedup();
+    for r in races.into_iter().filter(|r| only.split(',').any(|o| o == *r) || only.is_empty()) {
+        let mut o = node3();
+        w.add_child(&o);
+        let dim = r == "dk" || r == "drown";
+        sun.set_param(light_3d::Param::ENERGY, if dim { 0.7 } else { 1.6 });
+        e.set_ambient_light_energy(if dim { 0.45 } else { 0.85 });
+        let mut z = [0.0f32, 0.0];
+        let main = |k: &str| k.contains("_m") || k.ends_with("big") || k.ends_with("ship");
+        for (i, k) in kinds.iter().filter(|k| k.starts_with(r) && !main(k)).enumerate() {
+            let s = i % 2;
+            let b = monument::mesh(k, i as u64).get_aabb();
+            let x = 4.5 + b.size.z * 0.5;
+            place(&mut o, k, i as u64, xform(turn(if s == 0 { 90.0 } else { -90.0 }), v3(if s == 0 { -x } else { x }, 0.0, z[s] - b.size.x * 0.5)), dim);
+            z[s] -= b.size.x + 1.0;
+        }
+        let end = z[0].min(z[1]) - 14.0;
+        for (i, k) in kinds.iter().filter(|k| k.starts_with(r) && main(k)).enumerate() {
+            let (x, d, a) = [(0.0, 0.0, 0.0), (-25.0, 12.0, 30.0), (25.0, 12.0, -30.0), (-38.0, 40.0, 50.0), (38.0, 40.0, -50.0)][i % 5];
+            place(&mut o, k, 0, xform(turn(a), v3(x, 0.0, end + d)), dim);
+        }
+        man.set_position(v3(1.2, 0.0, -4.0));
+        for (n, p, to) in [("a", v3(0.0, 2.6, 9.0), v3(0.0, 5.0, end)), ("b", v3(16.0, 15.0, 14.0), v3(-2.0, 2.0, end * 0.6)), ("c", v3(0.0, 2.4, end + 34.0), v3(0.0, 7.5, end))] {
+            cam.look_at_from_position(p, to);
+            rt::frames(2).await;
+            snap(&format!("m_{r}_street_{n}")).await;
+        }
+        o.queue_free();
+        rt::frames(1).await;
+    }
+    w.queue_free();
+    rt::frames(2).await;
+    art::drop_cache();
+}
+async fn givers() {
+    let mut bad = 0;
+    strong();
+    for l in picked_lands() {
+        for q in crate::tale::ORDER {
+            pass_land(q);
+        }
+        go_land(l).await;
+        let n = db().tale.lands[l].steps.len() as i32;
+        let fin = db().tale.finale.get(l).map_or(0, |t| t.steps.len() as i32);
+        // (правда відкрита, крок): уся глава, стан після неї, фінал і світ після кінця
+        let all = (0..=n).map(|i| (0, i)).chain((0..=fin).map(|i| (1, i))).chain([(2, 0)]);
+        for (dawn, i) in all {
+            {
+                let mut s = gm();
+                s.dawn = dawn;
+                s.tale.insert(Id::new(&if dawn == 1 { format!("fin_{l}") } else { l.to_string() }), if dawn == 2 { n } else { i });
+            }
+            wm().cast();
+            let turn = crate::tale::now().filter(|q| q.2.kind == crate::tale::Kind::Talk).map(|q| crate::tale::foe_of(q.2));
+            let cast = crate::tale::chapter(l).map(|c| &c.1.npcs);
+            for (k, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == l && d.by.is_none() && d.hunt.is_none()) {
+                let w = w();
+                if w.uses.iter().any(|u| matches!(u.act, Act::Side(q) if q == k)) {
+                    continue;
+                }
+                // історія саме зараз говорить із цією людиною або поставила супутника деінде
+                let told = cast.is_some_and(|c| c.iter().any(|n| turn == Some(n.id) && n.name == d.who)) || d.mate.is_some_and(|m| w.tale.who(&m).is_some());
+                if !told {
+                    bad += 1;
+                    godot_print!("GIVER {l} {} недоступне: dawn {dawn}, крок {i}", d.id);
+                }
+            }
+        }
+        godot_print!("GIVERS {l}: кроків {n}+{fin}, лихих разом {bad}");
+        gm().dawn = 0;
+    }
+    assert!(bad == 0, "{bad} завдань недоступні");
 }

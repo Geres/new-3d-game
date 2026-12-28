@@ -38,6 +38,7 @@ pub fn drop_cache() {
     crate::snow::thaw();
     A.with(|a| *a.borrow_mut() = Cache::default());
     crate::moves::drop_all();
+    crate::monument::drop_cache();
     crate::folk::drop_all();
 }
 
@@ -1005,6 +1006,10 @@ fn boulder(m: &mut Gd<Mesh>) {
 pub fn parts_of(key: &str) -> Vec<(Gd<Mesh>, Transform3D)> {
     if let Some(l) = A.with(|a| a.borrow().parts.get(key).cloned()) {
         return l;
+    }
+    if key.starts_with("mon/") {
+        // пам'ятники будує код, а не файл
+        return vec![(crate::monument::part_mesh(key).upcast(), Transform3D::IDENTITY)];
     }
     let n = inst(&format!("res://assets/{key}.gltf"));
     let mut l = vec![];

@@ -34,7 +34,7 @@ impl World {
             w.solid(-22.0, -80.5, 0.5, 0.8);
         });
         self.keep.insert("base".into(), (1, base.0, base.1));
-        self.spot(Act::Keeper, -18.0, -87.5, 3.2, "Сьома застава: управитель Северин");
+        self.spot(Act::Keeper, -18.0, -87.5, 3.2, "Сьома застава: писар Овсій");
         for id in db().c.keep.keys() {
             self.raise(*id);
         }
@@ -181,7 +181,8 @@ pub fn follow(dt: f32) {
     PAL.with(|c| {
         let mut c = c.borrow_mut();
         let Some(q) = c.as_mut() else { return };
-        q.node.set_visible(!up);
+        // коли історія ставить супутника окремо, за плечем його немає
+        q.node.set_visible(!up && w().tale.who(&q.id).is_none());
         let to = at - Basis::from_axis_angle(Vector3::UP, yaw) * v3(1.75, 0.0, 0.3);
         let mut pos = q.node.get_position();
         let gap = v3(to.x - pos.x, 0.0, to.z - pos.z);
@@ -199,7 +200,7 @@ pub fn follow(dt: f32) {
             q.face = angle_to(q.face, yaw, (dt * 3.0).min(1.0));
         }
         // на мосту земля нижче за настил
-        let ground = y(pos.x, pos.z);
+        let ground = crate::terrain::footing(pos);
         pos.y = if at.y - y(at.x, at.z) > 0.8 && (at - pos).length() < 5.0 { at.y } else { ground };
         q.node.set_position(pos);
         q.node.set_rotation(v3(0.0, q.face, 0.0));
@@ -208,6 +209,10 @@ pub fn follow(dt: f32) {
             art::play(&q.node, if go { "Jog_Fwd" } else { "Idle" }, 0.2, 1.0);
         }
     });
+}
+/// Постать супутника, якщо він поруч і його видно.
+pub fn beside(id: &str) -> Option<Gd<Node3D>> {
+    PAL.with(|c| c.borrow().as_ref().filter(|q| q.id == *id && q.node.is_visible()).map(|q| q.node.clone()))
 }
 /// Приймає супутника; якщо поруч нікого, він одразу йде слідом.
 pub fn welcome(id: Id) {
@@ -230,12 +235,5 @@ pub fn take(id: Option<Id>) {
 }
 /// Чи можна вже дістатися цієї землі.
 pub fn open(land: &str) -> bool {
-    let s = g();
-    match land {
-        "city" | "crypt" => s.city > 0,
-        "snow" => s.snow > 0,
-        "bog" => s.bog > 0,
-        "sand" => s.sand > 0,
-        _ => true,
-    }
+    crate::tale::open(land)
 }

@@ -161,6 +161,14 @@ pub struct State {
     pub medals: Map<i32>,
     /// Підказки, які вже показано.
     pub tips: Vec<Id>,
+    /// Кроки великої історії: земля (або її фінал) і скільки вже пройдено.
+    pub tale: Map<i32>,
+    /// 0 звичайний світ, 1 правда відкрита, 2 після кінця.
+    pub dawn: i32,
+    /// Загони, про які вже сказано «Новий загін!».
+    pub known: Vec<Id>,
+    /// Супутники, що зараз не поруч.
+    pub away: Vec<Id>,
 }
 
 fn map<T>(l: Vec<(&str, T)>) -> Map<T> {
@@ -250,6 +258,10 @@ impl Default for State {
             feats: vec![],
             medals: Map::new(),
             tips: vec![],
+            tale: Map::new(),
+            dawn: 0,
+            known: vec![],
+            away: vec![],
         }
     }
 }
@@ -1692,6 +1704,9 @@ pub fn side_list() -> Vec<(&'static db::Side, String)> {
 }
 
 pub fn quest() -> (&'static str, String) {
+    if let Some(q) = crate::tale::quest() {
+        return q;
+    }
     let s = g();
     let n = |l: &[&str]| l.iter().filter(|x| s.won.iter().any(|w| *w == **x)).count();
     if s.land == "sand" || s.sand > 0 {
