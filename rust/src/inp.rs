@@ -87,6 +87,7 @@ pub fn setup() {
     k("b_speed", &[Key::X], Some(JoyButton::LEFT_STICK));
     ax("b_pet", &[Key::G], JoyAxis::TRIGGER_RIGHT, 1.0);
     k("b_info", &[Key::T], Some(JoyButton::BACK));
+    ax("b_deal", &[Key::Z], JoyAxis::RIGHT_Y, -1.0);
     // задні кнопки, якщо Steam передає їх грі
     for p in [JoyButton::PADDLE1, JoyButton::PADDLE2, JoyButton::PADDLE3, JoyButton::PADDLE4] {
         k("b_info", &[], Some(p));
@@ -138,6 +139,7 @@ pub fn key(a: &str) -> &'static str {
         "b_auto" => ("B", "R3"),
         "b_speed" => ("X", "L3"),
         "b_pet" => ("G", "RT"),
+        "b_deal" => ("Z", "R↑"),
         "b_info" => ("T", "⧉"),
         "map" => ("M", "⧉"),
         "talents" => ("K", "↑"),

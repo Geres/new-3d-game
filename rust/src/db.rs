@@ -15,6 +15,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_STACK: i32 = 10;
 /// Скільки воїнів щонайбільше тримає загін такого рангу.
 pub const MOST: [i32; 6] = [10, 10, 10, 9, 6, 3];
+/// Скільки загонів однієї раси треба, щоб подіяла риса народу.
+pub const KIN: usize = 3;
 pub fn most(id: &str) -> i32 {
     MOST[unit(id).tier.clamp(0, 5) as usize]
 }
@@ -264,6 +266,23 @@ pub struct Unit {
     /// Дві гілки, з яких обирає гвардія.
     #[serde(default)]
     pub ways: Vec<Way>,
+    /// Народ: el, dk, gn, or, gb, dm, un, an.
+    #[serde(default)]
+    pub race: Option<Id>,
+    /// Більше не наймають; лишився для старих боїв і збережень.
+    #[serde(default)]
+    pub retired: bool,
+}
+/// Народ і його риса: діє, коли у війську три й більше його загони.
+#[derive(Deserialize)]
+pub struct Race {
+    pub name: String,
+    pub land: Id,
+    pub icon: Id,
+    #[serde(deserialize_with = "color")]
+    pub col: Color,
+    pub trait_name: String,
+    pub trait_text: String,
 }
 /// Гілка поліпшення загону: відсотки здоров'я й шкоди, прибавки, нові особливості.
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -718,6 +737,14 @@ pub struct Units {
     pub recruits_bog: Vec<Id>,
     pub recruits_sand: Vec<Id>,
     pub recruits_camp: Vec<Id>,
+    /// Кого наймають у нових землях: земля -> загони.
+    #[serde(default)]
+    pub recruits_far: Map<Vec<Id>>,
+    #[serde(default)]
+    pub races: Map<Race>,
+    /// Хто заступає зниклий загін у старих збереженнях: старий -> новий.
+    #[serde(default)]
+    pub swap: Map<Id>,
 }
 #[derive(Deserialize)]
 pub struct Magic {
@@ -1040,6 +1067,12 @@ impl Db {
         if let Some(q) = self.c.hire.iter().flat_map(|q| &q.2).find(|q| !unit(q)) {
             return Some(format!("на заставі наймають {q}, а в units.json такого немає"));
         }
+        if let Some(q) = self.u.recruits_far.values().flatten().chain(self.u.swap.values()).find(|q| !unit(q)) {
+            return Some(format!("у списках найму чи замін є {q}, а загону такого немає"));
+        }
+        if let Some((k, _)) = self.u.units.iter().find(|q| q.1.race.is_some_and(|r| !self.u.races.contains_key(&r))) {
+            return Some(format!("у загону {k} невідома раса"));
+        }
         None
     }
 }
@@ -1188,6 +1221,10 @@ pub fn rating(mine: f32, theirs: f32) -> (&'static str, Color) {
     }
 }
 
+/// Риса народу цього загону.
+pub fn race_of(id: &str) -> Option<&'static Race> {
+    unit(id).race.and_then(|r| db().u.races.get(&r))
+}
 /// Історія загону й порада, як ним битися: `загін|історія|порада`.
 pub fn about(id: &str) -> Option<(&'static str, &'static str)> {
     include_str!("../data/about.txt").lines().find_map(|l| {
