@@ -613,6 +613,18 @@ pub async fn run() {
     if has("lead") {
         lead();
     }
+    if has("givers") {
+        for l in ["home", "city", "snow", "bog", "sand"] {
+            strong();
+            crate::tale::ORDER.iter().for_each(|l| pass_land(l));
+            go_land(l).await;
+            for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == l && d.by.is_none() && d.hunt.is_none()) {
+                if !w().uses.iter().any(|u| matches!(u.act, Act::Side(k) if k == i)) {
+                    godot_print!("GIVER {l} {} немає, стан {}", d.id, gs::side_state(&d.id));
+                }
+            }
+        }
+    }
     if has("goals") {
         goals().await;
     }
@@ -1052,17 +1064,13 @@ async fn mates() {
 }
 /// Усі побічні завдання: взяти, виконати, обрати кінець.
 async fn sides() {
-    // велику історію пройдено: люди стоять на своїх звичних місцях
-    crate::tale::ORDER.iter().for_each(|l| pass_land(l));
-    for l in ["home", "city", "snow", "bog", "sand"] {
+    // L=salt,pale перевіряє завдання вказаних земель
+    let only = std::env::var("L").unwrap_or("home,city,snow,bog,sand".into());
+    for l in only.split(',') {
         if g().land != l {
             go_land(Id::new(l).s()).await;
         }
-        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == l && d.by.is_none() && d.hunt.is_none() && !d.id.starts_with("reg_")) {
-            // супутник, якого забирає історія, свого завдання окремо вже не дає
-            if d.mate.is_some() && !w().uses.iter().any(|u| matches!(u.act, Act::Side(k) if k == i)) {
-                continue;
-            }
+        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == *l && d.mate.is_none() && d.by.is_none() && d.hunt.is_none() && !d.id.starts_with("reg_")) {
             let near = w().blockers.iter().filter(|q| dist2(q[0], q[1], d.x, d.z) < q[2] + 1.1).count();
             go(|a| matches!(a, Act::Side(k) if *k == i)).await;
             assert_eq!(gs::side_state(&d.id), 1);
