@@ -814,6 +814,9 @@ pub struct DeckDef {
     /// Наскільки середина вища за краї; від'ємне провисає.
     #[serde(default)]
     pub arc: f32,
+    /// Скільки метрів з кожного краю міст лежить рівно на землі.
+    #[serde(default = "lap")]
+    pub lap: f32,
     /// Міст з'являється, коли здолано цього ворога.
     #[serde(default)]
     pub need: Option<Id>,
@@ -857,6 +860,9 @@ pub struct Decor {
     /// Висить під склепінням.
     #[serde(default)]
     pub hang: bool,
+}
+fn lap() -> f32 {
+    1.4
 }
 fn whole() -> f32 {
     1.0

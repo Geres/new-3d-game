@@ -52,9 +52,9 @@ class Land:
         s.d['zones'].append(dict(x=x, z=z, r=r, kind=kind)); s.w['outs'].append(dict(dict(x=x, z=z, r=r, soft=6, tint=[0, 0, 0, 0]), **k))
     def cut(s, pts, w, to, soft=4.0): s.w['cuts'].append(dict(p=[[float(a), float(b)] for a, b in pts], w=w, to=to, soft=soft))
     def mound(s, x, z, r, h, steep=.8): s.w['mounds'].append([x, z, r, h, steep])
-    def deck(s, a, b, w=4.5, kind='wood', arc=0.0, need=None):
+    def deck(s, a, b, w=4.5, kind='wood', arc=0.0, need=None, lap=None):
         a = [a[0], a[2] if len(a) > 2 else AUTO, a[1]]; b = [b[0], b[2] if len(b) > 2 else AUTO, b[1]]
-        s.w['decks'].append(dict(a=[float(v) for v in a], b=[float(v) for v in b], w=float(w), kind=kind, arc=float(arc), **(dict(need=need) if need else {})))
+        s.w['decks'].append(dict(a=[float(v) for v in a], b=[float(v) for v in b], w=float(w), kind=kind, arc=float(arc), **(dict(need=need) if need else {}), **(dict(lap=lap) if lap else {})))
     def short(s, pts, need, hw=5.0, at=.8, kind=None):
         """Зріз між двома місцями: вузька ущелина, завалена, доки не здолано `need`. Точки (x, z, висота), завал на частці `at`."""
         c = s.lane(pts, hw, road=False); i = int(len(c) * at); a, b = c[i], c[min(i + 1, len(c) - 1)]
@@ -86,6 +86,13 @@ class Land:
                 dx, dz = abs(X) - rx, abs(Z) - rz; g = min(g, math.hypot(max(dx, 0), max(dz, 0)) + min(max(dx, dz), 0))
             else: g = min(g, (math.hypot(X / rx, Z / rz) - 1) * min(rx, rz))
         return g
+    def floor(s, x, z):
+        """Висота найближчої дороги чи зали."""
+        b = (99, 0)
+        for c in s.curves:
+            for q in c: b = min(b, (math.dist(q[:2], (x, z)) - q[3], q[2]))
+        for h in s.w['halls']: b = min(b, (math.dist(h[:2], (x, z)) - max(h[2], h[3]), h[5]))
+        return b[1]
     def road(s, x, z):
         d = 99.0
         for c in ([s.main] if not s.curves else s.curves):
@@ -103,7 +110,9 @@ class Land:
     # --- місця
     def gates(s, a, b):
         s.w['gate_in'], s.w['gate_out'] = list(map(float, a)), list(map(float, b))
-        for p in (a, b): s.take(*p, 7); s.flat(*p, 5)
+        for p in (a, b):
+            if s.gap(*p) > -7: s.w['halls'].append([float(p[0]), float(p[1]), 9.5, 9.5, 0., s.near(*p)[2] if s.gap(*p) > 4 else s.floor(*p), 0.])
+            s.take(*p, 7); s.flat(*p, 5)
     def site(s, id, x, z, yaw=None):
         if yaw is None:
             _, _, _, (dx, dz), _ = s.near(x, z); yaw = heading(dx, dz)

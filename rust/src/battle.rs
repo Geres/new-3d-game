@@ -267,7 +267,7 @@ pub struct Battle {
     cine: Option<Cine>,
     moved: bool,
     /// Кого треба вберегти, скільки хвиль підмоги вже прийшло, погода й наслідок.
-    kin: Option<usize>,
+    dear: Option<usize>,
     came: usize,
     pub sky: i32,
     won: bool,
@@ -500,7 +500,7 @@ pub fn start_as(id: Id, def: &'static BattleDef, mana: Option<i32>, fast: f32, a
         fx,
         cine: None,
         moved: false,
-        kin: None,
+        dear: None,
         came: 0,
         sky: goal::weather(world::w().land),
         won: false,
@@ -2276,7 +2276,7 @@ impl Battle {
             v *= 1.25;
         }
         // ті, кого бережуть, ваблять ворога найдужче
-        if self.kin == Some(d) {
+        if self.dear == Some(d) {
             v = v * 1.5 + 1.0;
         }
         let me = &self.stacks[a];
@@ -2413,7 +2413,7 @@ async fn run() {
                 continue;
             }
             // кого бережуть, той не ходить
-            if b().kin == Some(c) {
+            if b().dear == Some(c) {
                 bm().stacks[c].guard = true;
                 continue;
             }
@@ -2466,7 +2466,7 @@ async fn run() {
             bm().check_end();
         }
         let mut x = bm();
-        if !x.over && x.held() {
+        if !x.over && x.stood() {
             x.over = true;
             x.won = true;
             toast("Вистояли!");

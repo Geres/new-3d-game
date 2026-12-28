@@ -48,7 +48,7 @@ impl Battle {
         let Some(cell) = (0..self.cells.len() as i32).filter(|i| self.c(*i).ok && self.at(*i).is_none()).min_by_key(|i| dist(*i, mid)) else { return };
         self.summon(id, n, cell);
         self.queue.clear();
-        self.kin = Some(self.stacks.len() - 1);
+        self.dear = Some(self.stacks.len() - 1);
     }
     /// Раунд починається: приходить підмога.
     pub(super) fn wave(&mut self) {
@@ -87,10 +87,10 @@ impl Battle {
     }
     /// Чи скінчено бій і чи це перемога.
     pub(super) fn verdict(&self) -> Option<bool> {
-        if self.alive(0).iter().all(|i| Some(*i) == self.kin) {
+        if self.alive(0).iter().all(|i| Some(*i) == self.dear) {
             return Some(false);
         }
-        if self.kin.is_some_and(|i| self.stacks[i].n <= 0) {
+        if self.dear.is_some_and(|i| self.stacks[i].n <= 0) {
             return Some(false);
         }
         let q = self.goal();
@@ -104,7 +104,7 @@ impl Battle {
         None
     }
     /// Раунд скінчився: чи вистояли.
-    pub(super) fn held(&self) -> bool {
+    pub(super) fn stood(&self) -> bool {
         self.goal().is_some_and(|q| (q.kind == "hold" || q.kind == "guard") && q.n > 0 && self.round >= q.n)
     }
     /// Короткий напис угорі: що лишилося зробити.
