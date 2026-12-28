@@ -892,7 +892,16 @@ impl Battle {
         let mut used: Vec<i32> = vec![];
         for (k, sq) in list.iter().enumerate() {
             let (id, cnt) = (&sq.0, &sq.1);
-            let u = if side == 1 && !self.def.drill { db::foe(sq.0, g().diff, self.def.hard) } else { sq.unit() };
+            let u = if side == 1 && !self.def.drill { db::foe(sq.0, g().diff, self.def.hard_of(k)) } else { sq.unit() };
+            let u: &'static Unit = match &self.def.phase2 {
+                Some(f) if side == 1 && k == 0 && !f.name.is_empty() => {
+                    let mut q = u.clone();
+                    q.name = f.name.clone();
+                    q.boss = true;
+                    Box::leak(Box::new(q))
+                }
+                _ => u,
+            };
             let u: &'static Unit = if side == 1 && u.boss && PREP.get() {
                 // підготовка до полювання: звір уже ослаблений
                 let mut q = u.clone();

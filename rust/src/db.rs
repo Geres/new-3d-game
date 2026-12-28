@@ -580,6 +580,11 @@ pub struct BattleDef {
 #[derive(Deserialize, Debug)]
 pub struct Phase {
     pub at: i32,
+    /// Власне ім'я ватажка й у скільки разів (%) він дужчий за звичайного.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "full")]
+    pub might: i32,
     #[serde(default)]
     pub say: String,
     #[serde(default)]
@@ -1516,10 +1521,14 @@ pub fn might(u: &Unit, n: i32) -> f32 {
 }
 
 impl BattleDef {
+    /// Вишкіл загону за його місцем у списку: ватажок двофазного бою стоїть перший і дужчий за решту.
+    pub fn hard_of(&self, i: usize) -> i32 {
+        self.phase2.as_ref().filter(|_| i == 0).map_or(self.hard, |p| self.hard * p.might / 100)
+    }
     /// Сила ворогів на обраній складності.
     pub fn might(&self, diff: i32) -> f32 {
         let d = if self.drill { 1 } else { diff };
-        self.enemies.iter().map(|e| might(foe(e.0, d, self.hard), e.1)).sum()
+        self.enemies.iter().enumerate().map(|(i, e)| might(foe(e.0, d, self.hard_of(i)), e.1)).sum()
     }
 }
 pub fn rating(mine: f32, theirs: f32) -> (&'static str, Color) {

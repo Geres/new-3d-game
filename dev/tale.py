@@ -39,11 +39,50 @@ def tier(u): return U[u].get('tier',3) if u in U else TIER.get(u,3)
 def one(u): return u in U and bool(U[u].get('boss'))
 def pw(u): return might(U[u]) if u in U else STAND[tier(u)]
 def cap(u): return 1 if one(u) else CAP.get(tier(u),10)
-def fit(E,T):
-    """Підганяє кількість воїнів і вишкіл так, щоб сила війська була T."""
-    E=[[u,n] for u,n in E]
+KIN=[ # родини: від слабших до сильніших; коли повного загону замало, на його місце стає дужчий родич
+ 'cinders embers ash_slingers ash_walkers ash_archers ash_wolves ash_knights fire_elementals ash_lords lava_giant great_fire',
+ 'militia sellswords swords archers halberds knights cavalry black_knight siege_bows dawnspears',
+ 'stray_wolves foxes wolves elder_wolves great_eagles yetis aurochs_riders t_tusk',
+ 'frogs bog_hoppers drowners bog_snakes bog_spiders bog_witches shrooms trolls treants',
+ 'wasps light_spirits clay_golems wind_spirits ice_elementals great_ice bronze_guards t_titan',
+ 'shades fog_hounds night_hags weavers phantoms whisperers warlocks black_knight',
+ 'frost_archers frost_walkers frost_hounds frost_guards ice_elementals yetis great_ice']
+KIN=[[u for u in k.split() if u in U] for k in KIN]
+for p in ('el','dk','gn','or','gb','dm','un','an'): KIN.append(sorted([u for u in U if u.startswith(p+'_') and u in TIER],key=lambda u:tier(u)))
+FULL=lambda u: pw(u)*cap(u)
+HARDEST=1.62; SEEN={}
+def fit(E,T,swap=False,seed='',keep=0):
+    """Пробує кілька складів, доки не знайде такого, якого ще не було."""
+    best=None
+    for i in range(24 if swap else 1):
+        r=fit1(E,T,swap,f'{seed}{i or ""}',keep,i); key=tuple(sorted(u for u,_ in r[0]))
+        if best is None: best=r
+        if not swap or SEEN.get(key,seed)==seed: SEEN[key]=seed; return r
+    return best
+def fit1(E,T,swap,seed,keep,extra):
+    """Підганяє загони, кількість воїнів і вишкіл так, щоб сила війська була T. Перші `keep` загонів не міняє."""
+    E=[[u,n] for u,n in E]; r=random.Random(seed)
     tot=lambda: sum(pw(u)*n for u,n in E)
-    for _ in range(3):
+    room=lambda: sum(FULL(u) for u,_ in E)
+    if swap:
+        for z in range(14):
+            if room()*HARDEST>=T and z>=extra: break
+            free=sorted(E[keep:],key=lambda e:FULL(e[0]))
+            if extra: r.shuffle(free)
+            for e in free:
+                k=next((k for k in KIN if e[0] in k),[]); have=[x[0] for x in E]
+                up=[u for u in k if FULL(u)>FULL(e[0])*1.05 and u not in have and tier(u)<5]
+                if up: up.sort(key=FULL); e[0]=up[min(len(up)-1,r.choice([0,0,1] if not extra else [0,1,2,3]))]; e[1]=cap(e[0]); break
+            else:
+                # родичів дужчих немає: дозволяємо другий такий самий найдужчий загін
+                w=free[0]; best=max(E[keep:],key=lambda e:FULL(e[0]))
+                if sum(x[0]==best[0] for x in E)<2 and FULL(best[0])>FULL(w[0])*1.05: w[0]=best[0]; w[1]=best[1]
+                elif len(E)<5:
+                    have=[x[0] for x in E]; more=[u for k in KIN if best[0] in k for u in k if u not in have and tier(u)<5]
+                    if not more: break
+                    u=max(more,key=FULL); E.append([u,cap(u)])
+                else: break
+    for _ in range(4):
         k=T/tot()
         for e in E:
             if not one(e[0]): e[1]=max(1,min(cap(e[0]),round(e[1]*k)))
@@ -294,9 +333,13 @@ def load(path):
                 # BATTLE id | назва | поле | рівень 0..1 | важкість | загони | вступ | опції
                 lv=lo+(hi-lo)*float(a[3]); T=target(lv,idx,float(a[4]))
                 E=[[q.split()[0],int(q.split()[1])] for q in a[5].split(',')]
-                E,h,tot=fit(E,T); o=opts(a[7]) if len(a)>7 else {}
+                chief=E[0][0] if a[0].endswith('_boss') or a[0]=='last' else None
+                if chief: E=E[1:]
+                E,h,tot=fit(E,T*(.72 if chief else 1),True,a[0]); o=opts(a[7]) if len(a)>7 else {}
                 q=float(a[4]); n=need(lv)
                 B=dict(name=a[1],enemies=E,gold=int(T*.20/10+.5)*10,xp=int(n*(.12+.30*q)*.5/5+.5)*5,intro=a[6],map=field(a[0],a[2]))
+                if chief:
+                    B['enemies']=[[chief,1]]+E; B['phase2']={'might':max(100,round(T*.28/pw(chief)/h*1e4))}
                 if h!=100: B['hard']=h
                 g=0 if q<.6 else 1 if q<1 else 2 if q<1.25 else 3
                 if g: B['gems']=g
@@ -305,15 +348,16 @@ def load(path):
                 if 'at' in o:
                     p=spot(land,o['at'])
                     if p: out['sites'].setdefault(land,[]).append(dict(id=a[0],x=p[0],z=p[1],yaw=float(o.get('yaw',0))))
-                battles[a[0]]=B
+                B['might_']=T; battles[a[0]]=B
+                if chief: B['phase2']['name']=a[8] if len(a)>8 else a[1]
             elif w=='PHASE': # PHASE at | репліка | кого кличе | лють, загоєння
                 o=opts(a[3]) if len(a)>3 else {}
                 B=list(battles.values())[-1]
                 s=[[q.split()[0],int(q.split()[1])] for q in a[2].split(',')] if a[2] else []
-                k=sum(pw(u)*n for u,n in B['enemies'])*B.get('hard',100)/100*.16
+                k=B['might_']*.16
                 t=sum(pw(u)*n for u,n in s) or 1
-                s=[[u,max(1,min(cap(u),round(n*k/t)))] for u,n in s]
-                B['phase2']={'at':int(a[0]),'say':a[1],'summon':s,'buff':{x:int(y) for x,y in o.items()}}
+                s=[[u,max(1,min(cap(u),round(n*k/t/(B.get('hard',100)/100))))] for u,n in s]
+                B['phase2']={**B.get('phase2',{}),'at':int(a[0]),'say':a[1],'summon':s,'buff':{x:int(y) for x,y in o.items()}}
             else:
                 m=re.match(r"^(\*?[^:]{1,40}): ?(.*)$",l)
                 if not m: raise ValueError('не розумію рядка')
@@ -358,7 +402,7 @@ files=[l+'.txt' for l in ORDER]+['fin_'+l+'.txt' for l in ORDER[:8]]+['last.txt'
 for f in files:
     if os.path.exists(P+f): load(P+f)
     else: warn.append('немає файлу '+f)
-E=[]
+for b_ in battles.values(): b_.pop('might_',None)
 # перевірки тексту
 def every(o):
     if isinstance(o,str): yield o
@@ -406,6 +450,27 @@ for k,b in battles.items():
         if u not in U and u not in TIER: warn.append(f'{k}: немає загону {u}')
 for l in out['finale'].values():
     if l['opens'] is None: l.pop('opens')
+# ---------- досвід: земля піднімає з першого свого рівня до першого рівня наступної.
+# Рахуємо, що гравець пройде всю головну історію, 60% завдань і боїв та третину диких.
+def span(l):
+    a,b=LEVEL[l]; return sum(need(x) for x in range(a,b))
+five=lambda x: max(5,int(x/5+.5)*5)
+def level_out(keys,want,steps,sides,wild):
+    main={s['at'] for s in steps if s['kind']=='battle'}
+    have=sum(s['xp'] for s in steps)+sum(battles[k]['xp']*(1 if k in main else .33 if k in wild else .6) for k in keys)+.6*sum(q['choices'][0]['xp'] for q in sides)
+    k=want/max(1,have)
+    for s in steps: s['xp']=five(s['xp']*k)
+    for q in keys: battles[q]['xp']=five(battles[q]['xp']*k)
+    for q in sides: q['choices'][0]['xp']=five(q['choices'][0]['xp']*k)
+OLD=('home','city','snow','bog','sand')
+for l in ORDER:
+    if l in OLD: 
+        for s in out[l]['steps']: s['xp']=five(span(l)*.03)
+        continue
+    keys=[k for k in battles if re.match(rf'^(r_)?{l}[_\d]',k)]
+    level_out(keys,span(l),out[l]['steps'],[q for q in out['side'] if q['land']==l],{k for k in keys if k.startswith('r_')})
+keys=[k for k in battles if k.startswith('fin_') or k=='last']
+level_out(keys,span('fin'),[s for q in list(out['finale'].values())+[out['last']] for s in q['steps']],[],set())
 def rows(o,ind=1):
     p=' '*ind
     return '{\n'+',\n'.join(p+json.dumps(k)+': '+(rows(v,ind+1) if ind<3 and isinstance(v,dict) and v and k not in('battles',) else ('[\n'+',\n'.join(p+' '+j(x) for x in v)+'\n'+p+']' if isinstance(v,list) and v and isinstance(v[0],(dict,list)) else j(v))) for k,v in o.items())+'\n'+' '*(ind-1)+'}'
@@ -417,6 +482,44 @@ keep={k:v for k,v in B.items() if not ours(k)}
 miss=[k for k,b in battles.items() if any(u not in U for u,_ in b['enemies']+b.get('phase2',{}).get('summon',[]))]
 keep.update({k:b for k,b in battles.items() if k not in miss or '--force' in sys.argv})
 if miss: warn.append(f'боїв не записано: {len(miss)}, у units.json ще немає їхніх загонів')
+if '--balance' in sys.argv: # старі землі: та сама складність відносно нових рівнів
+    import subprocess
+    git=lambda f: json.loads(subprocess.check_output(['git','-C',R,'show','7e76de1:rust/data/'+f]))
+    B0=git('battles.json')['battles']; W0=git('world.json')
+    main={'n_field':(2,.5),'farm':(3,.5),'n_wood':(5,.6),'q_den':(4,.55),'bridge':(6,.72),'fort':(9,.95),'a_home':(11,1.1),'c_gate':(11,.8),'c_stairs':(13,.88),'c_crypt':(14,.9),'c_lady':(16,1.05),'a_city':(17,1.1),'q_ravine':(18,.7),'s_pass':(17,.82),'s_lake':(18,.92),'s_wall':(20,.55),'s_yard':(20,.62),'s_throne':(21,.8),'a_snow':(22,1.15),'b_dam':(22,.85),'b_nest':(23,.92),'b_heart':(25,1.1),'a_bog':(26,1.15),'d_salt':(26,.9),'d_glass':(27,.95),'d_gate':(29,.6),'d_wyrm':(29,.7),'d_queen':(30,.9),'a_sand':(30,1.2),'q_oasis':(27,.75),'x_mill':(5,.7),'x_quarry':(7,.8),'x_grove':(8,.85),'x_watch':(9,.95),'x_cem':(12,.8),'x_stage':(13,.85),'x_dye':(14,.95),'x_gallows':(12,.6),'x_ossuary':(14,.75),'x_archive':(15,.85),'x_deep':(17,1.1),'x_graves':(18,.8),'x_cave':(19,.9),'x_herd':(20,.95),'x_beacon':(21,1.0),'x_drown':(22,.8),'x_ferry':(23,.88),'x_stump':(24,.95),'x_witch':(25,1.05),'x_caravan':(27,.85),'x_nest':(28,.95),'x_tower':(29,1.0),'x_kiln':(30,1.05),'hunt_fang':(7,.95),'hunt_stag':(10,1.05),'hunt_bell':(15,1.05),'hunt_tusk':(20,1.05),'hunt_scale':(22,1.1),'hunt_mire':(25,1.1),'hunt_phoen':(28,1.1),'hunt_night':(30,1.2),'reg_home2':(9,.85),'reg_home3':(11,1.05),'reg_city2':(15,.9),'reg_city3':(17,1.1),'reg_snow2':(20,.9),'reg_snow3':(22,1.12),'reg_bog2':(24,.95),'reg_bog3':(26,1.15),'reg_sand2':(28,.95),'reg_sand3':(31,1.2)}
+    rng=dict(home=(1,11),city=(11,17),crypt=(11,17),snow=(16,22),bog=(21,26),sand=(25,31)); up=lambda l:'city' if l=='crypt' else l
+    ramp=[.33,.4,.4,.48,.5,.6,.66,.72,.78,.85,.95,1.05,1.15,1.25]
+    story={'farm','bridge','fort','c_gate','c_stairs','c_crypt','c_lady','s_pass','s_lake','s_wall','s_yard','s_throne','b_dam','b_nest','b_heart','d_salt','d_glass','d_gate','d_wyrm','d_queen'}
+    where_={}; 
+    for l,d in W0['lands'].items():
+        S={s['id']:s for s in d['sites']}; c=d['town']
+        r=sorted([k for k in S if k.startswith('r_')],key=lambda k:(S[k]['x']-c['x'])**2+(S[k]['z']-c['z'])**2)
+        for i,k in enumerate(r): a,b=rng[l]; main[k]=(a+(b-a)*(i/13)**1.1,ramp[i])
+        for k in S: where_[k]=l
+    xp={l:0 for l in OLD}
+    for k,l in where_.items():
+        if k in B0: xp[up(l)]+=B0[k]['xp']*(1 if k in story else .33 if k.startswith('r_') else .6)
+    for q in W0['side']: xp[up(q['land'])]+=.6*(q['choices'][0]['xp'] if q['choices'] else q['hunt']['xp'])
+    K={l:span(l)*.88/xp[l] for l in OLD}
+    for k,(lv,q) in main.items():
+        l=where_.get(k)
+        if k not in keep or not l: continue
+        a,b=rng[l]; lo,hi=LEVEL[up(l)]; lv=lo+(hi-lo)*max(0,min(1,(lv-a)/(b-a)))
+        d=keep[k]; T=target(lv,ORDER.index(up(l)),q); E,h,tot=fit(d['enemies'],T,True,k); d['enemies']=E; d.pop('hard',None)
+        if h!=100: d['hard']=h
+        d['gold']=int(T*.22/10+.5)*10; d['xp']=five(B0[k]['xp']*K[up(l)])
+    # досвід за завдання старих земель
+    S0={q['id']:q for q in W0['side']}; lines=open(D+'world.json',encoding='utf8').read().split('\n')
+    for i,x in enumerate(lines):
+        m=re.match(r'^(\s*)(\{"id": "(\w+)", "land": .*\})(,?)$',x)
+        if not m or m[3] not in S0: continue
+        q=json.loads(m[2]); z=S0[m[3]]; k=K[up(q['land'])]
+        for c,c0 in zip(q.get('choices',[]),z['choices']): c['xp']=five(c0['xp']*k)
+        if q.get('hunt'): q['hunt']['xp']=five(z['hunt']['xp']*k)
+        lines[i]=m[1]+json.dumps(q,ensure_ascii=False)+m[4]
+    open(D+'world.json','w',encoding='utf8').write('\n'.join(lines))
+    lv=1; pool=0
+    for l in ORDER: print(' ',l,LEVEL[l],'треба досвіду',round(span(l)),'рівень війська',round(army(LEVEL[l][0],ORDER.index(l))),round(army(LEVEL[l][1],ORDER.index(l))))
 open(D+'battles.json','w',encoding='utf8').write('{\n "battles": {\n'+',\n'.join(f'  "{k}": {j(v)}' for k,v in keep.items())+'\n }\n}\n')
 a=[x for x in sys.argv[1:] if not x.startswith('-')]
 if a: open(a[0],'w',encoding='utf8').write('# Сценарій «Попіл і Присяга»\n\nКлюч біля репліки: назва звукового файлу `game/assets/voice/<ключ>.ogg` (для чоловічого роду, де слова різняться, `<ключ>.m.ogg`). `{а~б}`: жіночий і чоловічий рід. ГЕРОЙ: обрана героїня чи герой.\n'+'\n'.join(script)+'\n')
