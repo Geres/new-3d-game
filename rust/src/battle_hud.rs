@@ -146,6 +146,9 @@ fn text(c: &mut Gd<Control>, mut p: Vector2, t: &str, size: i32, col: Color) {
 
 impl Battle {
     pub fn refresh(&mut self) {
+        if battle::BARE.get() {
+            return;
+        }
         let hs = &self.stacks[self.hs];
         let life = if hs.n <= 0 { "Поранена".to_string() } else { format!("Здоров'я {}/{}", hs.top, hs.u.hp) };
         let task = self.task();
@@ -250,6 +253,9 @@ impl Battle {
         put("b_def", tile(&painted("bt_guard", "shield", 58.0, TEXT), Tile { key: "b_def", name: "Захист", tip: "Захист\nЗагін закінчує хід і до наступного дістає менше шкоди.", edge: COPPER, on: free, wait: 0 }, battle::do_guard));
     }
     pub fn hover(&mut self) {
+        if battle::BARE.get() {
+            return;
+        }
         let act = self.player_turn && !self.busy;
         let (t, c) = match self.mode {
             Mode::Abil if act => (format!("{}: обери ціль", self.stacks[self.me()].abil().unwrap().name), GOLD),

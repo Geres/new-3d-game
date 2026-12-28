@@ -508,7 +508,9 @@ pub fn start_as(id: Id, def: &'static BattleDef, mana: Option<i32>, fast: f32, a
     x.len = if def.enemies.len() > 4 || def.enemies.iter().any(|q| db::unit(&q.0).boss) { 11 } else if def.enemies.len() == 4 { 10 } else { 9 };
     x.off = (ROWS - x.len) / 2;
     x.grid();
-    x.dress();
+    if !BARE.get() {
+        x.dress();
+    }
     let mut mine: g::Squads = vec![Squad("hero".into(), 1, 0, 0)];
     mine.extend(if def.drill { g::squads(&def.army) } else { g().army.clone() });
     x.place(&mine, 0);
@@ -2012,6 +2014,9 @@ impl Battle {
         l
     }
     pub fn draw(&mut self) {
+        if BARE.get() {
+            return;
+        }
         self.mesh.clear_surfaces();
         self.mesh.surface_begin(PrimitiveType::TRIANGLES);
         let act = self.player_turn && !self.busy;
@@ -2325,7 +2330,7 @@ fn stack(id: Id, u: &'static Unit, side: i32, n: i32, slot: i32, cell: i32, node
 }
 /// Додає постаті, поки їх не стане стільки, скільки треба для кількості воїнів.
 fn fill_figs(s: &mut Stack) {
-    let want = figs_for(s.u, s.n);
+    let want = if BARE.get() { 0 } else { figs_for(s.u, s.n) };
     while s.figs.len() < want {
         let i = s.figs.len();
         let mut f = art::figure(&s.id, if s.plus.form { 1 } else { i });
@@ -2368,6 +2373,8 @@ thread_local!(/// Погода над полем бою.
     static SKY: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
 thread_local!(/// Для перевірок: ворогів щораунду лишається по одному.
     pub static FEEBLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+thread_local!(/// Для перевірок: бій лише на папері, без постатей, рамки й оздоб.
+    pub static BARE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
 thread_local!(/// Скільки заклять прочитано в цьому бою.
     static SUNG: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
 pub fn spell_cost(s: &str) -> i32 {
