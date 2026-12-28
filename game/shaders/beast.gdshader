@@ -40,10 +40,8 @@ void vertex(){
 	float d = max(hip * size.y - (p.y - lo.y), 0.0);
 	if (gait == 1) a = phase + (x > 0.0 ? 3.14159 : 0.0);
 	if (gait == 2) {
-		// павуки й жуки: сусідні ноги ступають по черзі, що далі від тіла, то ширше
-		float an = atan(p.z - (lo.z + size.z * 0.62), abs(x));
-		a = phase + (mod(floor((an + 1.5708) / 0.6283), 2.0) + (x > 0.0 ? 1.0 : 0.0)) * 3.14159;
-		k = smoothstep(0.3, 0.75, abs(x) / hw) * legs; d = size.y * 0.42;
+		// павуки й жуки: черга ноги (UV.x) й належність їй (UV.y) записані в сітці
+		a = phase + UV.x * 6.28318; k = UV.y * legs; d = size.y * 0.42;
 	}
 	p.z += sin(a) * stride * 0.42 * d * k;
 	p.y += max(cos(a), 0.0) * stride * (gait == 2 ? 0.34 : 0.22) * d * k;

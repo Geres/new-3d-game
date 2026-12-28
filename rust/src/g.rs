@@ -546,6 +546,8 @@ pub fn load_text(t: &str) -> bool {
     let old18 = v.get("kpoints").is_none();
     let old29 = v.get("tiers").is_none();
     let old211 = v.get("pool").is_none();
+    // народи прийшли пізніше: у старих збереженнях цього поля немає
+    let old213 = v.get("folk").is_none();
     let (old10, old12) = (v.get("talents").is_none() && old14, v.get("snow").is_none());
     let s: State = match serde_json::from_value(v) {
         Ok(s) => s,
@@ -656,7 +658,7 @@ pub fn load_text(t: &str) -> bool {
         fill_stock(s);
         s.tiers = true;
     }
-    if !g().folk {
+    if old213 || !g().folk {
         renew_folk(&mut gm());
     }
     fit();
@@ -669,7 +671,7 @@ fn renew_folk(s: &mut State) {
     let turn = |id: &mut Id, n: &mut i32| {
         if let Some(to) = swap.get(id) {
             let k = db::power(id, 1) / db::power(to, 1).max(0.1);
-            *n = ((*n as f32 * k).round() as i32).clamp(1, db::most(to));
+            *n = ((*n as f32 * k).round() as i32).max(1);
             *id = *to;
         }
     };
@@ -683,7 +685,8 @@ fn renew_folk(s: &mut State) {
                 a.3 = 0;
             }
             match out.iter_mut().find(|q| q.0 == a.0 && q.3 == a.3) {
-                Some(q) => q.1 = (q.1 + a.1).min(db::most(&a.0)),
+                // зайвих воїнів далі розкладе fit()
+                Some(q) => q.1 += a.1,
                 None => out.push(a),
             }
         }

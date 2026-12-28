@@ -27,6 +27,8 @@ def glb(path, parts):
         AC.append(dict(bufferView=view((np.clip(m['c'], 0, 1) * 255 + .5).astype(np.uint8).tobytes(), 34962), componentType=5121, normalized=True, count=len(v), type='VEC4'))
         AC.append(dict(bufferView=view(m['f'].astype(np.uint32).reshape(-1).tobytes(), 34963), componentType=5125, count=m['f'].size, type='SCALAR'))
         ME.append(dict(name=name, primitives=[dict(attributes=dict(POSITION=i, NORMAL=i + 1, COLOR_0=i + 2), indices=i + 3, material=0)])); NO.append(dict(name=name, mesh=len(ME) - 1))
+        if 'uv' in m:   # хода багатоногих: черга ноги й наскільки точка їй належить
+            AC.append(dict(bufferView=view(m['uv'].astype(np.float32).tobytes(), 34962), componentType=5126, count=len(v), type='VEC2')); ME[-1]['primitives'][0]['attributes']['TEXCOORD_0'] = len(AC) - 1
     js = json.dumps(dict(asset=dict(version='2.0', generator='art/gear.py'), scene=0, scenes=[dict(nodes=list(range(len(NO))))], nodes=NO, meshes=ME, accessors=AC, bufferViews=BV, buffers=[dict(byteLength=len(buf))], materials=[dict(name='Clay', pbrMetallicRoughness=dict(metallicFactor=0))])).encode(); js += b' ' * (-len(js) % 4)
     while len(buf) % 4: buf.append(0)
     with open(path, 'wb') as f: f.write(struct.pack('<4sII', b'glTF', 2, 28 + len(js) + len(buf)) + struct.pack('<I4s', len(js), b'JSON') + js + struct.pack('<I4s', len(buf), b'BIN\0') + bytes(buf))
