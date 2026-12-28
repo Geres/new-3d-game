@@ -986,6 +986,8 @@ pub struct Db {
     pub lands: Map<LandDef>,
     pub notes: Vec<(String, String)>,
     pub side: Vec<Side>,
+    /// Велика історія.
+    pub tale: crate::tale::Tale,
 }
 
 thread_local! {
@@ -1017,8 +1019,20 @@ fn tables(open: bool) -> Db {
         v.id = Some(*k);
     }
     let b: Battles = t!("battles");
-    let w: WorldData = t!("world");
-    Db { c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), gr: t!("growth"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
+    let mut w: WorldData = t!("world");
+    let mut tale: crate::tale::Tale = t!("tale");
+    // побічні завдання й місця боїв нових земель живуть поруч з їхньою історією
+    w.side.extend(std::mem::take(&mut tale.side).into_iter().filter(|d| w.lands.contains_key(&d.land)));
+    for (land, l) in std::mem::take(&mut tale.sites) {
+        if let Some(d) = w.lands.get_mut(&land) {
+            for s in l {
+                if !d.sites.iter().any(|q| q.id == s.id) {
+                    d.sites.push(s);
+                }
+            }
+        }
+    }
+    Db { tale, c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), gr: t!("growth"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
 }
 impl Db {
     /// Чи сходяться посилання між таблицями. Повертає першу розбіжність.

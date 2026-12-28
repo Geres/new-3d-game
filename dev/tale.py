@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Збирає велику історію: dev/tale/*.txt -> rust/data/tale.json, бої в battles.json і сценарій для озвучення.
+   python3 dev/tale.py [шлях до SCRIPT.md]
+Мова файлів: рядок ВЕЛИКИМИ починає частину, далі `хто: репліка`. Місце пишуть назвою точки землі
+(`npc1`, `mid2+6,-4`) або числами (`-22,-80`); точки бере з rust/data/lands/<земля>.json (wild.spots)."""
+import json,re,sys,os,random,math
+R=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); D=R+'/rust/data/'
+ORDER="home salt city pale snow deep drown bog silver under steppe dump sand ashsea cloud rift".split()
+LEVEL=dict(home=(1,4),salt=(4,6),city=(6,8),pale=(8,9),snow=(9,11),deep=(11,13),drown=(13,14),bog=(14,16),silver=(16,18),under=(18,19),steppe=(19,21),dump=(21,22),sand=(22,24),ashsea=(24,25),cloud=(25,27),rift=(27,28),fin=(28,30))
+j=lambda o: json.dumps(o,ensure_ascii=False,separators=(', ',': '))
+U=json.load(open(D+'units.json'))['units']
+W=json.load(open(D+'world.json')); LANDS=dict(W['lands'])
+if os.path.isdir(D+'lands'):
+    for f in os.listdir(D+'lands'):
+        if f.endswith('.json'): LANDS[f[:-5]]=json.load(open(D+'lands/'+f))
+FIX=json.load(open(R+'/dev/tale/places.json')) if os.path.exists(R+'/dev/tale/places.json') else {}
+warn=[]
+FEM=set((open(R+'/dev/tale/fem.ok',encoding='utf8').read() if os.path.exists(R+'/dev/tale/fem.ok') else '').split())
+# ---------- сила: та сама формула, що в db::might
+def might(v): return (v['hp']*sum(v['dmg'])/2*(1+.05*v['atk'])*(1+.05*v['def']))**.5*(1.25 if v.get('shots') else 1)
+def need(l): return 45+35*(l-1)+2.65*(l-1)**2
+def hero(l):
+    hp=140+24*(l-1); d=20+3.5*(l-1); return (hp*d*(1+.05*(8+l))*(1+.05*(5+l/2)))**.5
+def army(l,i): # сила війська свого рівня; i: номер землі (речі й застава додають лідерства)
+    L=88+12*(l-1)+8+170*min(1.2,i/12)
+    return (4.0*L+hero(l))*(1+.04*(3+.3*l))
+def target(l,i,q): # q: наскільки важкий бій (0.35 легкий дикий, 1.0 головний, 1.4 ватажок)
+    top=2.1; return army(l,i)*q*(1.6+(top-1.6)*max(0,min(1,(q-.35)/.4)))
+CAP={1:10,2:10,3:9,4:6,5:3}
+STAND={ # якщо загону ще немає в units.json, силу рахуємо за рангом
+ 1:14,2:32,3:90,4:260,5:800}
+TIER={}
+ids='/home/claude/work/par/units-ids.txt'
+if os.path.exists(ids):
+    for l in open(ids):
+        q=[x.strip() for x in l.split('|')]
+        if len(q)>2 and q[2].isdigit(): TIER[q[0]]=int(q[2])
+def tier(u): return U[u].get('tier',3) if u in U else TIER.get(u,3)
+def one(u): return u in U and bool(U[u].get('boss'))
+def pw(u): return might(U[u]) if u in U else STAND[tier(u)]
+def cap(u): return 1 if one(u) else CAP.get(tier(u),10)
+def fit(E,T):
+    """Підганяє кількість воїнів і вишкіл так, щоб сила війська була T."""
+    E=[[u,n] for u,n in E]
+    tot=lambda: sum(pw(u)*n for u,n in E)
+    for _ in range(3):
+        k=T/tot()
+        for e in E:
+            if not one(e[0]): e[1]=max(1,min(cap(e[0]),round(e[1]*k)))
+    h=T/tot(); h=min(2.4,max(.6,h))
+    return E,(100 if abs(h-1)<.06 else round(h*100)),tot()*h
+# ---------- поля боїв: щоразу інша форма й перешкоди
+def field(seed,look):
+    r=random.Random(seed); H=11
+    shape=r.choice(['oval','oval','wide','pinch','slant','cross','long'])
+    rows=[]
+    for y in range(H):
+        t=(y-5)/5
+        if shape=='oval': a=round(2.4*abs(t)**2.2)
+        elif shape=='wide': a=1 if abs(t)>.9 else 0
+        elif shape=='pinch': a=2 if abs(t)<.25 else (1 if abs(t)<.45 else 0)
+        elif shape=='slant': a=None
+        elif shape=='cross': a=2 if abs(t)>.7 else (1 if abs(t)>.5 else 0)
+        else: a=1
+        if a is None:
+            l=max(0,round(1.5-y*.35)); k=max(0,round(y*.35-2)); row=[' ']*l+['.']*(11-l-k)
+        else: row=[' ']*a+['.']*(11-2*a+(1 if a else 0)-(1 if a==0 and shape=='pinch' else 0))
+        rows.append(row[:11])
+    marks={'ruin':'wpsr','sea':'lbcr','bone':'prgr','deep':'pgsb','flood':'pwbl','elf':'ttgl','cave':'gprg','steppe':'grlr','dump':'vcbs','ash':'rwgp','cloud':'ppor','rift':'ggrp','field':'hflr','snow':'itgr','bog':'tlgr','sand':'grrp'}[look]
+    n=r.randint(7,13); tries=0; free=lambda y,x: 0<=y<H and 0<=x<len(rows[y]) and rows[y][x]=='.'
+    while n>0 and tries<200:
+        tries+=1; y=r.randint(2,H-3); x=r.randint(1,9)
+        if not free(y,x): continue
+        m=r.choice(marks); rows[y][x]=m; n-=1
+        if r.random()<.45 and m in 'gtiwspv':
+            yy,xx=y+r.choice([0,0,1,-1]),x+r.choice([-1,1])
+            if 2<=yy<=H-3 and free(yy,xx): rows[yy][xx]=m; n-=1
+    return [''.join(q) for q in rows]
+# ---------- місця
+def spot(land,t):
+    t=t.strip()
+    if t in FIX.get(land,{}): return FIX[land][t]
+    m=re.match(r'^(-?[\d.]+),(-?[\d.]+)$',t)
+    if m: return [float(m[1]),float(m[2])]
+    m=re.match(r'^([a-z]+\d*)(?:([+-][\d.]+),([+-]?[\d.]+))?$',t)
+    if not m: raise SystemExit(f'{land}: не розумію місця «{t}»')
+    s=(LANDS.get(land,{}).get('wild') or {}).get('spots',{}).get(m[1])
+    if not s:
+        warn.append(f'{land}: немає точки {m[1]}'); return None
+    return [round(s[0]+float(m[2] or 0),1),round(s[1]+float(m[3] or 0),1)]
+def opts(t):
+    o={}
+    for q in t.split():
+        if '=' in q: k,v=q.split('=',1); o[k]=v
+    return o
+# ---------- читання
+ITEMS=json.load(open(D+'items.json'))['items']
+out=dict(side=[],notes={},sites={},finale={},last={},titles=[],scenes={}); script=[]; battles={}
+def new(): return dict(name='',arrive=[],npcs=[],steps=[],grants=[],road=[],end=[],opens=None)
+def load(path):
+    key=os.path.basename(path)[:-4]
+    land=key[4:] if key.startswith('fin_') else ('home' if key in('last','scenes') else key)
+    L=new(); lo,hi=LEVEL['fin' if key!=land else land]; idx=16 if key!=land else ORDER.index(land)
+    cur=L['arrive']; S=None; side=None
+    names={}; who=lambda k: names.get(k,k)
+    head=[]
+    def line(k,t): cur.append([k,t])
+    steps=0
+    raw=open(path,encoding='utf8').read().split('\n')
+    total=sum(1 for l in raw if l.startswith('STEP '))
+    T=json.loads('{}')
+    for no,l in enumerate(raw,1):
+        l=l.rstrip()
+        if not l or l.startswith('//'): continue
+        w=l.split(' ',1)[0]; a=[x.strip() for x in l[len(w):].split('|')]
+        try:
+            if w=='NAME': L['name']=a[0]
+            elif w=='OPENS': L['opens']=a[0]
+            elif w=='LEVEL': idx=idx
+            elif w=='NPC':
+                q=dict(id=a[0],name=a[1],look=a[2].replace('/','|')); p=spot(land,a[3])
+                if p: q['x'],q['z']=p
+                else: q['spot']=a[3]
+                q['yaw']=float(a[4] or 0) if len(a)>4 else 0
+                q['anim']='Idle_Talking'
+                if len(a)>5 and a[5]: q['on']=[int(x) for x in a[5].split('-')]
+                q['idle']=[x.strip() for x in a[6].split('//')] if len(a)>6 and a[6] else []
+                names[a[0]]=a[1]; L['npcs'].append(q)
+            elif w=='STEP':
+                o=opts(a[4]) if len(a)>4 else {}
+                S=dict(id=a[0],kind=a[1],goal=a[3]); side=None
+                S['at']=a[2] if a[1] in('talk','battle') else None
+                if a[1]=='reach': S['at']=spot(land,a[2]) or {'spot':a[2]}
+                if a[1]=='gather':
+                    q=[spot(land,x) for x in a[2].split(';')]; S['at']={'spot':a[2]}
+                    S['n']=[x for x in q if x]; S['bits']=[]
+                if len(a)>5: S['label']=a[5]
+                if 'thing' in o: S['thing']=o['thing']
+                l1=lo+(hi-lo)*steps/max(1,total-1); q=need(l1)
+                boss=a[2].endswith('_boss') or a[2].startswith('fin_') or a[2]=='last'
+                S['xp']=int(o.get('xp',round(q*(.10 if a[1]!='battle' else .06)/5)*5 or 5))
+                S['gold']=int(o.get('gold',0 if a[1]=='talk' and 'gold' not in o else round((40+22*l1)/10)*10 if a[1]!='battle' else 0))
+                for k in('gems',): 
+                    if k in o: S[k]=int(o[k])
+                for k in('gain','join','leave'):
+                    if k in o: S[k]=o[k]
+                if 'unlock' in o: S['unlock']=o['unlock'].split(',')
+                if 'stat' in o: S['stat']={x.split(':')[0]:int(x.split(':')[1]) for x in o['stat'].split(',')}
+                S['lines']=[]; S['before']=[]; cur=S['lines']; L['steps'].append(S); steps+=1
+            elif w=='BEFORE': cur=S['before']
+            elif w=='AFTER': cur=S['lines']
+            elif w=='BIT': S['bits'].append(a[0])
+            elif w=='END': cur=L['end']; S=None
+            elif w=='ROAD': L['road'].append([a[0],int(a[1]),a[2]])
+            elif w=='GRANT': L['grants'].append(dict(units=a[1].split(),at=int(a[0])))
+            elif w=='NOTE': out['notes'].setdefault(land,[]).append([a[0],a[1]])
+            elif w=='TITLE': out['titles'].append(a[0])
+            elif w=='SCENE': cur=out['scenes'].setdefault(a[0],[])
+            elif w=='SIDE':
+                o=opts(a[6]) if len(a)>6 else {}
+                p=spot(land,a[4])
+                l1=lo+(hi-lo)*(len([q for q in out['side'] if q['land']==land])+1)/11
+                side=dict(id=a[0],land=land,name=a[1],who=a[2],look=a[3].replace('/','|'),x=(p or [0,0])[0],z=(p or [0,0])[1],yaw=random.Random(a[0]).randint(0,359),anim='Idle_Talking',intro=[],ask='',goal=a[5],spots=[],done='',choices=[])
+                if not p: side['at']=a[4]
+                for k in('battle','after'):
+                    if k in o: side[k]=o[k]
+                if o.get('trail'): side['trail']=True
+                c=dict(label='',text='',gold=int(o.get('gold',0)),xp=int(o.get('xp',round(need(l1)*.22/5)*5)))
+                if 'gold' not in o and not any(k in o for k in('item','units','stat')): c['gold']=round((120+42*l1)/10)*10
+                if 'item' in o: c['item']=o['item']
+                if 'units' in o: c['units']=[o['units'].split(':')[0],int(o['units'].split(':')[1])]
+                if 'spell' in o: c['spell']=o['spell']
+                if 'hp' in o: c['hp']=int(o['hp'])
+                if 'stat' in o: c['stat']={x.split(':')[0]:int(x.split(':')[1]) for x in o['stat'].split(',')}
+                side['choices']=[c]; out['side'].append(side); S=None
+            elif w=='FIND':
+                p=spot(land,a[3]); side['spots'].append(dict(x=(p or [0,0])[0],z=(p or [0,0])[1],label=a[0],text=a[1],look=a[2],**({} if p else {'at':a[3]})))
+            elif w in('INTRO:','ASK:','DONE:','OK:'):
+                t=l[len(w):].strip()
+                if w=='INTRO:': side['intro']=[x.strip() for x in t.split('//')]
+                elif w=='ASK:': side['ask']=t
+                elif w=='DONE:': side['done']=t
+                else: x=t.split('|'); side['choices'][0].update(label=x[0].strip(),text=x[1].strip())
+            elif w=='BATTLE':
+                # BATTLE id | назва | поле | рівень 0..1 | важкість | загони | вступ | опції
+                lv=lo+(hi-lo)*float(a[3]); T=target(lv,idx,float(a[4]))
+                E=[[q.split()[0],int(q.split()[1])] for q in a[5].split(',')]
+                E,h,tot=fit(E,T); o=opts(a[7]) if len(a)>7 else {}
+                q=float(a[4]); n=need(lv)
+                B=dict(name=a[1],enemies=E,gold=int(T*.20/10+.5)*10,xp=int(n*(.12+.30*q)*.5/5+.5)*5,intro=a[6],map=field(a[0],a[2]))
+                if h!=100: B['hard']=h
+                g=0 if q<.6 else 1 if q<1 else 2 if q<1.25 else 3
+                if g: B['gems']=g
+                if o.get('again') or a[0].startswith('r_'): B['again']=True
+                if 'loot' in o: B['loot']=o['loot']
+                if 'at' in o:
+                    p=spot(land,o['at'])
+                    if p: out['sites'].setdefault(land,[]).append(dict(id=a[0],x=p[0],z=p[1],yaw=float(o.get('yaw',0))))
+                battles[a[0]]=B
+            elif w=='PHASE': # PHASE at | репліка | кого кличе | лють, загоєння
+                o=opts(a[3]) if len(a)>3 else {}
+                B=list(battles.values())[-1]
+                s=[[q.split()[0],int(q.split()[1])] for q in a[2].split(',')] if a[2] else []
+                k=sum(pw(u)*n for u,n in B['enemies'])*B.get('hard',100)/100*.16
+                t=sum(pw(u)*n for u,n in s) or 1
+                s=[[u,max(1,min(cap(u),round(n*k/t)))] for u,n in s]
+                B['phase2']={'at':int(a[0]),'say':a[1],'summon':s,'buff':{x:int(y) for x,y in o.items()}}
+            else:
+                m=re.match(r"^(\*?[^:]{1,40}): ?(.*)$",l)
+                if not m: raise ValueError('не розумію рядка')
+                line(m[1],m[2])
+        except Exception as e: raise SystemExit(f'{path}:{no}: {l[:90]}\n   {type(e).__name__}: {e}')
+    if key=='last': out['last']=L
+    elif key.startswith('fin_'): out['finale'][land]=L
+    elif key!='scenes': out[key]=L
+    # сценарій
+    if key=='scenes':
+        for k,ls in out['scenes'].items():
+            script.append(f'\n# Сцена після бою {k}\n'); script.extend((f'- *[{a[1:]} {t}]*' if a in('*bell','*cam','*music','*wait','*snd') else f'- `scene.{k}.{i}` **{"ГЕРОЙ" if a=="hero" else a}**: {t}') for i,(a,t) in enumerate(ls))
+        return
+    title=LANDS.get(land,{}).get('title',land)
+    s=[f'\n# {key}: {title}. «{L["name"]}»\n']
+    def talk(h,ls,k,sub=names):
+        if not ls: return
+        s.append(f'\n## {h}')
+        for i,(a,t) in enumerate(ls):
+            if a in('*bell','*cam','*music','*wait','*snd'): s.append(f'- *[{a[1:]} {t}]*'); continue
+            s.append(f'- `{k}.{i}` **{"ГЕРОЙ" if a=="hero" else "ТЕКСТ НА ТЕМНОМУ" if a=="*card" else MATES.get(a,sub.get(a,a))}**: {t}')
+    talk('Перша хвилина',L['arrive'],f'{key}.arrive')
+    for i,q in enumerate(L['steps']):
+        talk(f'{i+1}. {q["goal"]} (перед боєм)',q['before'],f'{key}.{q["id"]}.pre')
+        if q.get('bits'):
+            s.append(f'\n## {i+1}. {q["goal"]} (знахідки)'); s+= [f'- `{key}.{q["id"]}.bit{n}` **ГЕРОЙ**: {t}' for n,t in enumerate(q['bits'])]
+        talk(f'{i+1}. {q["goal"]}',q['lines'],f'{key}.{q["id"]}')
+    talk('Кінець землі',L['end'],f'{key}.end')
+    if any(n['idle'] for n in L['npcs']):
+        s.append('\n## Поза завданням')
+        for n in L['npcs']: s+=[f'- `{key}.{n["id"]}.idle{i}` **{n["name"]}**: {t}' for i,t in enumerate(n['idle'])]
+    if L['road']: s.append('\n## У дорозі'); s+=[f'- `{key}.road.{i}` **{MATES.get(q[0],q[0])}**: {q[2]}' for i,q in enumerate(L['road'])]
+    mine=[q for q in out['side'] if q['land']==land] if key==land else []
+    if mine:
+        s.append('\n## Побічні завдання')
+        for q in mine: s.append(f'\n### {q["name"]} ({q["who"]})'); s+=[f'- **{q["who"]}**: {t}' for t in q['intro']+[q['ask'],q['done'],q['choices'][0]['text']]]
+    if out['notes'].get(land) and key==land: s.append('\n## Записки'); s+=[f'- *{a}*: {b}' for a,b in out['notes'][land]]
+    script.append('\n'.join(s))
+MATES={k:v['name'] for k,v in json.load(open(D+'camp.json'))['mates'].items()}
+P=R+'/dev/tale/'
+files=[l+'.txt' for l in ORDER]+['fin_'+l+'.txt' for l in ORDER[:8]]+['last.txt','scenes.txt']
+for f in files:
+    if os.path.exists(P+f): load(P+f)
+    else: warn.append('немає файлу '+f)
+E=[]
+# перевірки тексту
+def every(o):
+    if isinstance(o,str): yield o
+    elif isinstance(o,dict):
+        for v in o.values(): yield from every(v)
+    elif isinstance(o,list):
+        for v in o: yield from every(v)
+for t in every(out):
+    for a,b in [('—','тире'),('–','тире'),('...','')]:
+        if a in t and b: warn.append(f'{b}: {t[:80]}')
+    if re.search('[ыэъё]',t): warn.append('не українська літера: '+t[:80])
+    if t.count('{')!=t.count('}') or t.count('{')!=t.count('~'): warn.append('дужки роду: '+t[:80])
+def said(o,h=False):
+    if isinstance(o,dict):
+        for k,v in o.items():
+            if k=='bits': yield from v
+            else: yield from said(v)
+    elif isinstance(o,list):
+        if len(o)==2 and o[0]=='hero' and isinstance(o[1],str): yield o[1]
+        else:
+            for v in o: yield from said(v)
+for t in said(out): # жіночий рід у словах героя поза дужками
+    for m in re.findall(r"\b[а-щьюяєіїґ']+(?:ла|лася|ена|ана|ита)\b|\bсама\b",re.sub(r'\{[^}]*\}','',t.lower())):
+        if m not in FEM: warn.append(f'рід? {m}: {t[:70]}')
+used=set()
+for q in out['side']:
+    c=q['choices'][0]
+    for k in('item',):
+        if c.get(k):
+            if c[k] not in ITEMS: warn.append(f'{q["id"]}: немає речі {c[k]}')
+            if c[k] in used: warn.append(f'{q["id"]}: річ {c[k]} вже дали')
+            used.add(c[k])
+    if q.get('battle') and q['battle'] not in battles: warn.append(f'{q["id"]}: немає бою {q["battle"]}')
+    if not q['done'] or not q['ask'] or not c['label'] or not (q['spots'] or q.get('battle')): warn.append(f'{q["id"]}: неповне завдання')
+seen={}
+for k,b in battles.items():
+    s=tuple(sorted(map(tuple,b['enemies'])))
+    if s in seen: warn.append(f'однакове військо: {k} і {seen[s]}')
+    seen[s]=k
+    for u,_ in b['enemies']+b.get('phase2',{}).get('summon',[]):
+        if u not in U and u not in TIER: warn.append(f'{k}: немає загону {u}')
+for l in out['finale'].values():
+    if l['opens'] is None: l.pop('opens')
+def rows(o,ind=1):
+    p=' '*ind
+    return '{\n'+',\n'.join(p+json.dumps(k)+': '+(rows(v,ind+1) if ind<3 and isinstance(v,dict) and v and k not in('battles',) else ('[\n'+',\n'.join(p+' '+j(x) for x in v)+'\n'+p+']' if isinstance(v,list) and v and isinstance(v[0],(dict,list)) else j(v))) for k,v in o.items())+'\n'+' '*(ind-1)+'}'
+open(D+'tale.json','w',encoding='utf8').write(rows(out)+'\n')
+# бої: свої ставимо в кінець, решту не чіпаємо
+t=open(D+'battles.json',encoding='utf8').read(); B=json.loads(t)['battles']
+ours=lambda k: k in battles or re.match(r'^(r_)?(salt|pale|deep|drown|silver|under|steppe|dump|ashsea|cloud|rift)(_|\d)|^fin_|^last$',k)
+keep={k:v for k,v in B.items() if not ours(k)}
+if all(u in U for b in battles.values() for u,_ in b['enemies']+b.get('phase2',{}).get('summon',[])) or '--force' in sys.argv: keep.update(battles)
+else: warn.append('бої не записано: у units.json ще немає всіх загонів')
+open(D+'battles.json','w',encoding='utf8').write('{\n "battles": {\n'+',\n'.join(f'  "{k}": {j(v)}' for k,v in keep.items())+'\n }\n}\n')
+a=[x for x in sys.argv[1:] if not x.startswith('-')]
+if a: open(a[0],'w',encoding='utf8').write('# Сценарій «Попіл і Присяга»\n\nКлюч біля репліки: назва звукового файлу `game/assets/voice/<ключ>.ogg` (для чоловічого роду, де слова різняться, `<ключ>.m.ogg`). `{а~б}`: жіночий і чоловічий рід. ГЕРОЙ: обрана героїня чи герой.\n'+'\n'.join(script)+'\n')
+from collections import Counter
+print({k:len(out[k]['steps']) for k in ORDER if k in out},'фінал',{k:len(v['steps']) for k,v in out['finale'].items()},'останнє',len(out['last'].get('steps',[])))
+print('завдань',Counter(q['land'] for q in out['side']),'записок',{k:len(v) for k,v in out['notes'].items()},'боїв',len(battles))
+print('реплік у сценарії',sum(s.count('\n- `') for s in script),'знаків',sum(len(t) for t in every(out)))
+for q in sorted(set(warn))[:60]: print(' !',q)

@@ -36,6 +36,7 @@ mod battle_hud;
 mod screens;
 mod hud;
 mod story;
+mod tale;
 mod check;
 mod game;
 mod db;

@@ -209,6 +209,10 @@ pub fn follow(dt: f32) {
         }
     });
 }
+/// Постать супутника, якщо він поруч і його видно.
+pub fn beside(id: &str) -> Option<Gd<Node3D>> {
+    PAL.with(|c| c.borrow().as_ref().filter(|q| q.id == *id && q.node.is_visible()).map(|q| q.node.clone()))
+}
 /// Приймає супутника; якщо поруч нікого, він одразу йде слідом.
 pub fn welcome(id: Id) {
     {
@@ -230,12 +234,5 @@ pub fn take(id: Option<Id>) {
 }
 /// Чи можна вже дістатися цієї землі.
 pub fn open(land: &str) -> bool {
-    let s = g();
-    match land {
-        "city" | "crypt" => s.city > 0,
-        "snow" => s.snow > 0,
-        "bog" => s.bog > 0,
-        "sand" => s.sand > 0,
-        _ => true,
-    }
+    crate::tale::open(land)
 }

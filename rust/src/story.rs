@@ -106,7 +106,7 @@ pub async fn interact(u: Use) {
             save_soft();
         }
         Act::Gate(to) => {
-            if to == "crypt" && g().city < 3 {
+            if to == "crypt" && g().city < 3 && g().dawn == 0 {
                 say(&g::hero_name(), "Двері під каплицею тримає туман. Спершу треба звільнити браму й сходи.").await;
             } else {
                 go_land(to).await;
@@ -167,11 +167,17 @@ pub async fn interact(u: Use) {
             say("Скриня заставників", "300 золота і сувій. Закляття «Вогняна стріла» тепер рівня II.").await;
             save_soft();
         }
+        Act::Tale(k) => crate::tale::meet(k).await,
+        Act::Pick(k) => crate::tale::pick(k).await,
         Act::Find(k, kind) => find(k, kind).await,
         Act::Stone(k) => {
             let n = k as i32 + w().def.stone_base;
             if g().stones.contains(&n) {
-                screens::map().await;
+                if talk(&w().def.stones[k].name, "Камінь теплий. Він пам'ятає всі дороги, якими ти {ходила~ходив}.", &["Карта цієї землі", "Інша земля", "Відійти"]).await == 1 {
+                    crate::tale::roads("Куди?").await;
+                } else {
+                    screens::map().await;
+                }
             } else {
                 gm().stones.push(n);
                 wm().light_stone(k);
@@ -235,7 +241,10 @@ async fn find(k: usize, kind: Id) {
     match kind.s() {
         "note" => {
             snd::play("page", 1.0);
-            let t = &db().notes[g().notes.len() % db().notes.len()];
+            // у нових земель свої записки, у решти спільні
+            let l = db().tale.notes.get(&g().land).filter(|l| !l.is_empty()).unwrap_or(&db().notes);
+            let have = l.iter().filter(|q| g().notes.contains(&q.0)).count();
+            let t = &l[have % l.len()];
             gm().notes.push(t.0.clone());
             say(&t.0, &t.1).await;
             toast("Досвід +10");
@@ -785,12 +794,13 @@ async fn camp() {
         match talk("Маркітант", &t, &["Найняти військо", "Подивитися крам", &heal, if night { "Відпочити до ранку" } else { "Відпочити до ночі" }, "Супутники", "Бувай"]).await {
             0 => {
                 let land = w().land;
-                let l = match land {
+                let far = crate::tale::market(&g().land);
+                let l = if !far.is_empty() && crate::tale::base_done(&g().land) { far } else { match land {
                     Land::Snow => &db().u.recruits_snow,
                     Land::Bog => &db().u.recruits_bog,
                     Land::Sand => &db().u.recruits_sand,
                     _ => &db().u.recruits_camp,
-                };
+                }};
                 recruit("Табір: військо", l).await;
             }
             1 => shop("Маркітант", "camp").await,
@@ -919,6 +929,12 @@ fn back(id: &str) {
 }
 /// Ярина {перетнула~перетнув} межу бою.
 pub async fn enter(id: Id) {
+    if crate::tale::early(&id) {
+        say(&g::hero_name(), "Сюди ще рано. Спершу треба зрозуміти, з ким і за що я б'юся.").await;
+        back(&id);
+        return;
+    }
+    crate::tale::before(&id).await;
     if id == "c_lady" && g().city < 4 {
         say(&g::hero_name(), "Туман тут тримає, наче стіна. Без Ліхтаря сходу далі не пройти.").await;
         back(&id);
@@ -1184,9 +1200,11 @@ async fn reward(id: Id, r: &Outcome) {
             gm().stage = 3;
             toast("Попільників розбито. Повернися до старости Маркіяна");
         }
-        _ if st.stage == 2 => toast(format!("Місце вільне: {} із 3", ["farm", "bridge", "fort"].iter().filter(|w| won(w)).count())),
+        _ if st.stage == 2 && st.land == "home" => toast(format!("Місце вільне: {} із 3", ["farm", "bridge", "fort"].iter().filter(|w| won(w)).count())),
         _ => {}
     }
     changed();
     save_soft();
+    crate::tale::fought(&id).await;
+    crate::tale::news().await;
 }
