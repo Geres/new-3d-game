@@ -21,6 +21,8 @@ pub fn edge(m: &str) -> f32 {
     match m {
         "@halberd" | "@scythe" => PI,
         "Axe_Bronze" | "@crossbow" => -PI / 2.0,
+        "+p_scythe" => PI,
+        m if m.starts_with('+') => 0.0,
         m if m.contains("Axe") || m.contains("Hammer") || m.contains("Sword") || m.contains("Dagger") => PI / 2.0,
         _ => 0.0,
     }
@@ -105,7 +107,7 @@ thread_local!(static OWN: RefCell<HashMap<String, Gd<AnimationLibrary>>> = RefCe
 /// Рухи однієї зброї лежать окремою бібліотекою `own`: програвач не шукає в себе чужих тятив і стріл.
 pub fn shelf(d: &Look) -> Gd<AnimationLibrary> {
     let m = |h: &Option<crate::db::Held>| h.as_ref().map_or("", |x| x.model.s());
-    let key = format!("{}|{}|{}", d.body.is_some_and(|b| b.starts_with("Male")), m(&d.right), m(&d.left));
+    let key = format!("{}|{}|{}|{}", d.body.is_some_and(|b| b.starts_with("Male")), m(&d.right), m(&d.left), d.folk.map_or("", |f| f.s()));
     OWN.with(|o| o.borrow_mut().entry(key).or_insert_with(AnimationLibrary::new_gd).clone())
 }
 pub fn drop_all() {
@@ -131,7 +133,7 @@ fn own(kind: &str, d: &Look, shot: bool) -> &'static str {
         "staff" => "Staff_Swing",
         "cross" => "Stock_Bash",
         "torch" => "Axe_Chop",
-        "pole" => if r == "@scythe" { "Scythe_Sweep" } else { "Halberd_Cleave" },
+        "pole" => if r.contains("scythe") { "Scythe_Sweep" } else { "Halberd_Cleave" },
         "heavy" => if r.contains("Hammer") { "Hammer_Smash" } else { "Axe_Cleave" },
         "two" => "Twin_Slash",
         "one" if r.contains("Dagger") => "Dagger_Stab",
@@ -146,7 +148,7 @@ pub fn name(kind: &str, sk: &Gd<Skeleton3D>, d: &Look, nm: &str, rest: &str) -> 
     let legacy = nm.starts_with("Sword_") && nm != "Sword_Idle" && nm != "Sword_Block" || nm.starts_with("Punch_");
     let shot = nm == "OverhandThrow" || nm.ends_with("_Shot") || nm.ends_with("_Throw");
     let blow = legacy || BLOWS.contains(&nm);
-    let shield = d.left.as_ref().is_some_and(|x| x.model.starts_with("Shield"));
+    let shield = d.left.as_ref().is_some_and(|x| crate::grip::shield(x.model.s()));
     let clip = if nm == "RideHit" {
         if matches!(kind, "guard" | "spear") { "Ride_Thrust" } else { "Ride_Chop" }
     } else if shot {
@@ -591,7 +593,7 @@ fn solve(rig: &Rig, b0: &Body, like: &Body, len: f32, keys: &[K], tag: &str) -> 
             if let Some(m) = mate {
                 let (z, y) = (m.1.col_c(), m.1.col_b());
                 if let (Some(d), "l") = (k.haft, s) {
-                    let (at, el) = (m.0 + z * d, elbow(s));
+                    let (at, el) = (m.0 + z * d * rig.arm, elbow(s));
                     return (at, rig.ease(b, s, at, z, el), el);
                 }
                 if let (Some(d), "r") = (k.pull, s) {
@@ -602,7 +604,7 @@ fn solve(rig: &Rig, b0: &Body, like: &Body, len: f32, keys: &[K], tag: &str) -> 
             match own {
                 Some(H(o, d, y, el)) => {
                     let el = if el == O { elbow(s) } else { el };
-                    (c + o, if y == O { rig.ease(b, s, c + o, d, el) } else { hand(d, y) }, el)
+                    (c + o * rig.arm, if y == O { rig.ease(b, s, c + o * rig.arm, d, el) } else { hand(d, y) }, el)
                 }
                 None => (c + rest[w].0, rest[w].1, rest[w].2),
             }
@@ -865,7 +867,7 @@ pub fn arrow(len: f32, bolt: bool) -> Gd<Node3D> {
 /// Удар і мить, коли він влучає (секунди за швидкості `sp`). На удар у відповідь щитоносці б'ють і щитом.
 pub fn blow(f: Option<&Gd<Node3D>>, hit: &str, back: bool, sp: f32) -> (String, f32) {
     let Some(d) = f.and_then(art::armed) else { return (hit.to_owned(), 0.42) };
-    if back && d.left.as_ref().is_some_and(|x| x.model.starts_with("Shield")) && rnd() < 0.5 {
+    if back && d.left.as_ref().is_some_and(|x| crate::grip::shield(x.model.s())) && rnd() < 0.5 {
         return ("Shield_Bash".into(), beat("Shield_Bash") / sp);
     }
     (hit.to_owned(), beat(own(crate::grip::kind(&d).unwrap_or(""), &d, false)) / sp)
@@ -953,7 +955,7 @@ pub fn cheer(f: &Gd<Node3D>, fast: f32) {
 pub fn warm(f: &Gd<Node3D>, u: &Unit) {
     let (Some(d), Some(sk)) = (art::armed(f), crate::grip::bones(f)) else { return };
     let kind = crate::grip::kind(&d).unwrap_or("");
-    let shield = d.left.as_ref().is_some_and(|x| x.model.starts_with("Shield"));
+    let shield = d.left.as_ref().is_some_and(|x| crate::grip::shield(x.model.s()));
     for nm in [u.hit.s(), u.shoot.as_ref().map_or("", |x| x.s()), if shield { "Shield_Bash" } else { "" }, "Hurt_Light", "Hurt_Hard", "Guard", "Die_Back", "Die_Knees", "Die_Spin", "Cheer"].into_iter().filter(|n| !n.is_empty()) {
         name(kind, &sk, &d, nm, u.idle.s());
     }

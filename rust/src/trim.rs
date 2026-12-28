@@ -8,6 +8,12 @@ use godot::prelude::*;
 
 /// Одна оздоба: назва й кольори через «|», наприклад `cape|0.4,0.05,0.05|0.8,0.6,0.2|1`.
 pub fn put(sk: &mut Gd<Skeleton3D>, s: &str) {
+    if s.starts_with('+') {
+        return crate::folk::put(sk, s);
+    }
+    if s.starts_with('~') {
+        return crate::folk::mist(sk, s);
+    }
     let mut p = s.split('|');
     let k = p.next().unwrap_or("");
     let mut col = |d: Color| -> Color {
