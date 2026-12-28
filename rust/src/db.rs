@@ -15,6 +15,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_STACK: i32 = 10;
 /// Скільки воїнів щонайбільше тримає загін такого рангу.
 pub const MOST: [i32; 6] = [10, 10, 10, 9, 6, 3];
+/// Скільки загонів однієї раси треба, щоб подіяла риса народу.
+pub const KIN: usize = 3;
 pub fn most(id: &str) -> i32 {
     MOST[unit(id).tier.clamp(0, 5) as usize]
 }
@@ -163,8 +165,22 @@ pub struct Look {
     pub fur: f32,
     /// Під вершником: модель, розмір, місце сідла (висота, вперед).
     pub mount: Option<Mount>,
-    /// Оздоби: плащ, хутро, кристали тощо (див. trim.rs).
+    /// Оздоби: плащ, хутро, кристали тощо (див. trim.rs); `+назва|…` і `~вид|…` — з folk.rs.
     pub trim: Vec<String>,
+    /// Народ: будова тіла (elf, dwarf, orc, goblin, …), голова з теки races, барва шкіри (прозорість — сила) й очей (прозорість — світло).
+    pub folk: Option<Id>,
+    pub head: Option<Id>,
+    #[serde(deserialize_with = "color_opt")]
+    pub skin: Option<Color>,
+    #[serde(deserialize_with = "color_opt")]
+    pub eyes: Option<Color>,
+    /// Голі частини тіла: Torso, Arms, Legs, Feet.
+    pub bare: Vec<Id>,
+    /// Без одягу взагалі: лише те, що назвали.
+    pub naked: bool,
+    /// Кістяк чи інша постать, виліплена на людському скелеті, та її колір із силою світла.
+    pub frame: Option<Id>,
+    pub frame_col: Option<[f32; 4]>,
 }
 #[derive(Deserialize, Clone, Debug)]
 pub struct Mount {
@@ -173,6 +189,19 @@ pub struct Mount {
     pub seat: [f32; 2],
     #[serde(default)]
     pub paint: Vec<[f32; 4]>,
+    /// Оздоби звіра (див. `gear` в beast.rs) і решта залоги: хто ще сидить на спині.
+    #[serde(default)]
+    pub trim: Vec<String>,
+    #[serde(default)]
+    pub crew: Vec<Crew>,
+}
+/// Ще один вершник: вигляд, місце таза й поворот у градусах.
+#[derive(Deserialize, Clone, Debug)]
+pub struct Crew {
+    pub look: Look,
+    pub at: [f32; 3],
+    #[serde(default)]
+    pub yaw: f32,
 }
 impl Look {
     pub fn size(&self) -> f32 {
@@ -264,6 +293,23 @@ pub struct Unit {
     /// Дві гілки, з яких обирає гвардія.
     #[serde(default)]
     pub ways: Vec<Way>,
+    /// Народ: el, dk, gn, or, gb, dm, un, an.
+    #[serde(default)]
+    pub race: Option<Id>,
+    /// Більше не наймають; лишився для старих боїв і збережень.
+    #[serde(default)]
+    pub retired: bool,
+}
+/// Народ і його риса: діє, коли у війську три й більше його загони.
+#[derive(Deserialize)]
+pub struct Race {
+    pub name: String,
+    pub land: Id,
+    pub icon: Id,
+    #[serde(deserialize_with = "color")]
+    pub col: Color,
+    pub trait_name: String,
+    pub trait_text: String,
 }
 /// Гілка поліпшення загону: відсотки здоров'я й шкоди, прибавки, нові особливості.
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -550,6 +596,9 @@ pub struct BattleDef {
     /// Скільки рунних кристалів дає перша перемога.
     #[serde(default)]
     pub gems: i32,
+    /// Ватажок (перший у списку ворогів) має другу фазу.
+    #[serde(default)]
+    pub phase2: Option<Phase>,
     /// Мета, коли просто перемогти замало.
     #[serde(default)]
     pub goal: Option<crate::battle::goal::Goal>,
@@ -557,6 +606,22 @@ pub struct BattleDef {
     pub map: Vec<String>,
 }
 
+/// Друга фаза: на якій частці здоров'я (%), що каже, кого кличе, чим сильнішає (rage, heal, def, spd).
+#[derive(Deserialize, Debug)]
+pub struct Phase {
+    pub at: i32,
+    /// Власне ім'я ватажка й у скільки разів (%) він дужчий за звичайного.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "full")]
+    pub might: i32,
+    #[serde(default)]
+    pub say: String,
+    #[serde(default)]
+    pub summon: Vec<(Id, i32)>,
+    #[serde(default)]
+    pub buff: Map<i32>,
+}
 #[derive(Deserialize, Debug)]
 pub struct Weapon {
     pub model: Id,
@@ -1093,9 +1158,14 @@ pub struct Units {
     pub recruits_bog: Vec<Id>,
     pub recruits_sand: Vec<Id>,
     pub recruits_camp: Vec<Id>,
-    /// Кого наймають у нових землях.
+    /// Кого наймають у нових землях: земля -> загони.
     #[serde(default)]
     pub recruits_far: Map<Vec<Id>>,
+    #[serde(default)]
+    pub races: Map<Race>,
+    /// Хто заступає зниклий загін у старих збереженнях: старий -> новий.
+    #[serde(default)]
+    pub swap: Map<Id>,
 }
 #[derive(Deserialize)]
 pub struct Magic {
@@ -1366,6 +1436,8 @@ pub struct Db {
     pub lands: Map<LandDef>,
     pub notes: Vec<(String, String)>,
     pub side: Vec<Side>,
+    /// Велика історія.
+    pub tale: crate::tale::Tale,
 }
 
 thread_local! {
@@ -1398,10 +1470,22 @@ fn tables(open: bool) -> Db {
     }
     let b: Battles = t!("battles");
     let mut w: WorldData = t!("world");
+    let mut tale: crate::tale::Tale = t!("tale");
     macro_rules! wild {
         ($($n:literal)*) => { $(w.lands.insert($n.into(), t!("lands/", $n));)* };
     }
     wild!("home" "city" "snow" "bog" "sand" "salt" "pale" "deep" "drown" "silver" "under" "steppe" "dump" "ashsea" "cloud" "rift");
+    // побічні завдання й місця боїв нових земель живуть поруч з їхньою історією
+    w.side.extend(std::mem::take(&mut tale.side).into_iter().filter(|d| w.lands.contains_key(&d.land)));
+    for (land, l) in std::mem::take(&mut tale.sites) {
+        if let Some(d) = w.lands.get_mut(&land) {
+            for s in l {
+                if !d.sites.iter().any(|q| q.id == s.id) {
+                    d.sites.push(s);
+                }
+            }
+        }
+    }
     // барви змінених земель: ті самі, крім того, що названо
     let mut faces: Map<Vec<Turn>> = t!("faces");
     for (l, v) in &mut faces {
@@ -1410,14 +1494,14 @@ fn tables(open: bool) -> Db {
             t.tone = Some(q.tone.turned(t));
         }
     }
-    Db { faces, c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), gr: t!("growth"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
+    Db { faces, tale, c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), gr: t!("growth"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
 }
 impl Db {
     /// Чи сходяться посилання між таблицями. Повертає першу розбіжність.
     fn check(&self) -> Option<String> {
         let unit = |i: &Id| self.u.units.contains_key(i);
         for (k, b) in &self.battles {
-            if let Some(q) = b.enemies.iter().chain(&b.army).find(|q| !unit(&q.0)) {
+            if let Some(q) = b.enemies.iter().chain(&b.army).chain(b.phase2.iter().flat_map(|f| &f.summon)).find(|q| !unit(&q.0)) {
                 return Some(format!("у бою {k} загін {}, якого немає в units.json", q.0));
             }
             if let Some(l) = b.loot.filter(|l| !self.i.items.contains_key(l)) {
@@ -1431,6 +1515,12 @@ impl Db {
         }
         if let Some(q) = self.c.hire.iter().flat_map(|q| &q.2).find(|q| !unit(q)) {
             return Some(format!("на заставі наймають {q}, а в units.json такого немає"));
+        }
+        if let Some(q) = self.u.recruits_far.values().flatten().chain(self.u.swap.values()).find(|q| !unit(q)) {
+            return Some(format!("у списках найму чи замін є {q}, а загону такого немає"));
+        }
+        if let Some((k, _)) = self.u.units.iter().find(|q| q.1.race.is_some_and(|r| !self.u.races.contains_key(&r))) {
+            return Some(format!("у загону {k} невідома раса"));
         }
         None
     }
@@ -1564,10 +1654,14 @@ pub fn might(u: &Unit, n: i32) -> f32 {
 }
 
 impl BattleDef {
+    /// Вишкіл загону за його місцем у списку: ватажок двофазного бою стоїть перший і дужчий за решту.
+    pub fn hard_of(&self, i: usize) -> i32 {
+        self.phase2.as_ref().filter(|_| i == 0).map_or(self.hard, |p| self.hard * p.might / 100)
+    }
     /// Сила ворогів на обраній складності.
     pub fn might(&self, diff: i32) -> f32 {
         let d = if self.drill { 1 } else { diff };
-        self.enemies.iter().map(|e| might(foe(e.0, d, self.hard), e.1)).sum()
+        self.enemies.iter().enumerate().map(|(i, e)| might(foe(e.0, d, self.hard_of(i)), e.1)).sum()
     }
 }
 pub fn rating(mine: f32, theirs: f32) -> (&'static str, Color) {
@@ -1580,6 +1674,10 @@ pub fn rating(mine: f32, theirs: f32) -> (&'static str, Color) {
     }
 }
 
+/// Риса народу цього загону.
+pub fn race_of(id: &str) -> Option<&'static Race> {
+    unit(id).race.and_then(|r| db().u.races.get(&r))
+}
 /// Історія загону й порада, як ним битися: `загін|історія|порада`.
 pub fn about(id: &str) -> Option<(&'static str, &'static str)> {
     include_str!("../data/about.txt").lines().find_map(|l| {

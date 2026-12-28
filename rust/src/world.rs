@@ -64,6 +64,9 @@ pub enum Act {
     School(usize),
     Find(usize, Id),
     Stone(usize),
+    /// Людина великої історії та річ, яку треба оглянути.
+    Tale(usize),
+    Pick(usize),
 }
 #[derive(Clone)]
 pub struct Use {
@@ -149,6 +152,8 @@ pub struct World {
     pub snow: Option<crate::snow::Snow>,
     pub bog: Option<crate::bog::Bog>,
     pub sand: Option<crate::sand::Sand>,
+    /// Люди й речі великої історії.
+    pub tale: crate::tale::Cast,
     pub wild: Option<crate::wild::Wild>,
     /// Будівлі застави: що вже стоїть і якого рівня.
     pub keep: HashMap<Id, (i32, Gd<Node3D>, Vec<Gd<CollisionShape3D>>)>,
@@ -219,6 +224,11 @@ pub fn w() -> Ref<'static, World> {
 pub fn wm() -> RefMut<'static, World> {
     RefMut::map(W.with(|w| *w).borrow_mut(), |w| w.as_mut().expect("світу ще немає"))
 }
+/// Світ, якщо його зараз ніхто не тримає.
+pub fn try_wm() -> Result<RefMut<'static, World>, ()> {
+    let w = W.with(|w| *w).try_borrow_mut().map_err(|_| ())?;
+    RefMut::filter_map(w, |w| w.as_mut()).map_err(|_| ())
+}
 /// Тіні слухаються камери бою; якщо світ саме зайнятий, вистачить і наступного кадру.
 pub fn shade(far: f32) {
     W.with(|w| {
@@ -249,6 +259,20 @@ pub fn held(model: &str, scale: f32) -> Option<Held> {
     Some(Held { model: model.into(), pos: v3(0.0, 0.09, 0.02), rot: v3(90.0, 0.0, 0.0), scale })
 }
 
+/// Дрібна річ, яку треба знайти: з чого складена і якого кольору її світло.
+pub fn trinket(look: &str) -> (Vec<Part>, Color) {
+    match look {
+        "bell" => (vec![part("nature/Rock_Medium_2", xf(0.0, 0.0, 0.0, 30.0, 0.24)), part("props/Coin_Pile", xf(0.1, 0.12, 0.0, 0.0, 2.2))], rgb(1.0, 0.7, 0.35)),
+        "reed" => (vec![part("nature/Grass_Wispy_Tall", xf(0.0, 0.0, 0.0, 0.0, 1.3)), part("nature/Flower_4_Group", xf(0.2, 0.0, 0.1, 60.0, 0.45))], rgb(0.6, 1.0, 0.55)),
+        "bag" => (vec![part("props/Pouch_Large", xf(0.0, 0.0, 0.0, 40.0, 1.7))], rgb(1.0, 0.85, 0.4)),
+        "blue" => (vec![part("props/Potion_1", xf(0.0, 0.0, 0.0, 0.0, 2.2))], rgb(0.4, 0.6, 1.0)),
+        "gold" => (vec![part("props/Coin_Pile_2", xf(0.0, 0.0, 0.0, 0.0, 2.0))], rgb(1.0, 0.85, 0.35)),
+        "ember" => (vec![part("nature/Pebble_Round_2", xf(0.0, 0.05, 0.0, 0.0, 1.6))], rgb(1.0, 0.45, 0.15)),
+        "track" => (vec![part("nature/Pebble_Round_2", xf(0.0, 0.02, 0.0, 0.0, 0.9)), part("nature/Pebble_Round_1", xf(0.45, 0.02, 0.35, 40.0, 0.8)), part("nature/Pebble_Round_3", xf(-0.4, 0.02, 0.4, 90.0, 0.8))], rgb(1.0, 0.5, 0.25)),
+        "relic" => (vec![part("props/Stool", xf(0.0, 0.0, 0.0, 0.0, 1.0)), part("props/Coin_Pile", xf(0.0, 0.5, 0.0, 0.0, 1.6))], rgb(1.0, 0.4, 0.6)),
+        _ => (vec![part("props/Scroll_1", xf(0.0, 0.05, 0.0, 30.0, 1.6))], rgb(1.0, 0.95, 0.7)),
+    }
+}
 /// Торби й прапорці з часом з'являються знову, решта знахідок одна на гру.
 pub fn loot(kind: &str) -> bool {
     kind == "sack" || kind == "flag"
@@ -286,7 +310,8 @@ impl World {
     /// Створює землю й усе на ній. Поки йде завантаження, `ld` показує поступ.
     pub async fn build(id: Id, mut host: Gd<Node>, ld: &Loader) -> World {
         let land = Land::of(&id);
-        crate::wild::face(g().dawn);
+        // правда відкрита: вісім земель показують справжнє обличчя; після кінця вони живі
+        crate::wild::face(if crate::tale::changed(&id) { 1 } else if crate::tale::healed() { 2 } else { 0 });
         let mut root = node3();
         host.add_child(&root);
         let t = Terrain::build(land, &mut root);
@@ -330,6 +355,7 @@ impl World {
             snow: None,
             bog: None,
             sand: None,
+            tale: Default::default(),
             wild: None,
             keep: HashMap::new(),
             folk: HashMap::new(),
@@ -373,6 +399,8 @@ impl World {
         w.board();
         w.nest();
         w.side_state();
+        w.signs();
+        w.cast();
         ld.step(0.95, "Сідлаю коня").await;
         let at = v3(g().pos[0], 0.0, g().pos[1]);
         w.follow(at, true);
@@ -420,6 +448,9 @@ impl World {
     }
     /// Позначки завдань для компаса й карти.
     pub fn marks(&self) -> Vec<Vector3> {
+        if crate::tale::quest().is_some() {
+            return vec![];
+        }
         let s = g();
         let one = |x: f32, z: f32| vec![v3(x, 0.0, z)];
         if self.land == Land::Sand {
@@ -476,6 +507,7 @@ impl World {
             Land::Sand if s.sand == 4 => &["d_gate"],
             _ => &[],
         };
+        let foes = if crate::tale::quest().is_some() { &[] } else { foes };
         for id in foes.iter().map(|q| Id::new(q)).filter(|q| !g::won(q)) {
             l.extend(self.sites.get(&id).map(|q| Goal { pos: q.pos, aim: Aim::Foe, main: true, site: Some(id) }));
         }
@@ -486,6 +518,7 @@ impl World {
         if !(self.land == Land::Sand && s.sand == 4) {
             l.extend(self.marks().into_iter().map(|pos| Goal { pos, aim: if puzzle { Aim::Item } else if back { Aim::Give } else { Aim::Talk }, main: true, site: None }));
         }
+        l.extend(crate::tale::goals(self));
         // побічні: узяті завдання ведуть до речей і ворогів, нові лише кличуть до розмови
         for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == *self.land.id()) {
             // де взяти, де здати: людина на місці або дошка полювань
@@ -601,16 +634,9 @@ impl World {
     fn side_folk(&mut self) {
         let land = self.land.id();
         for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == *land) {
-            let q: Vec<&str> = d.look.split('|').collect();
-            let col = |t: &str| {
-                let c: Vec<f32> = t.split(',').map(|x| x.parse().unwrap()).collect();
-                rgb(c[0], c[1], c[2])
-            };
-            let mut l = if q[0] == "Male_Noble" { noble(q[1], col(q[2])) } else { folk(q[0], q[1], col(q[2])) };
-            l.tint = Some(col(q[3]));
             // супутник, що вже пішов із героїнею, тут більше не стоїть, а завдання супутників дає він сам
             if d.folk() && !(d.mate.is_some() && g::side_state(&d.id) == 2) {
-                let n = self.npc(&l, d.x, d.z, d.yaw, &d.anim);
+                let n = self.person(&d.look, d.x, d.z, d.yaw, &d.anim);
                 self.folk.insert(i, n);
             }
             if d.by.is_none() && d.hunt.is_none() {
@@ -621,17 +647,7 @@ impl World {
                     continue;
                 }
                 let p = on(s.x, s.z);
-                let (parts, c): (Vec<Part>, Color) = match s.look.s() {
-                    "bell" => (vec![part("nature/Rock_Medium_2", xf(0.0, 0.0, 0.0, 30.0, 0.24)), part("props/Coin_Pile", xf(0.1, 0.12, 0.0, 0.0, 2.2))], rgb(1.0, 0.7, 0.35)),
-                    "reed" => (vec![part("nature/Grass_Wispy_Tall", xf(0.0, 0.0, 0.0, 0.0, 1.3)), part("nature/Flower_4_Group", xf(0.2, 0.0, 0.1, 60.0, 0.45))], rgb(0.6, 1.0, 0.55)),
-                    "bag" => (vec![part("props/Pouch_Large", xf(0.0, 0.0, 0.0, 40.0, 1.7))], rgb(1.0, 0.85, 0.4)),
-                    "blue" => (vec![part("props/Potion_1", xf(0.0, 0.0, 0.0, 0.0, 2.2))], rgb(0.4, 0.6, 1.0)),
-                    "gold" => (vec![part("props/Coin_Pile_2", xf(0.0, 0.0, 0.0, 0.0, 2.0))], rgb(1.0, 0.85, 0.35)),
-                    "ember" => (vec![part("nature/Pebble_Round_2", xf(0.0, 0.05, 0.0, 0.0, 1.6))], rgb(1.0, 0.45, 0.15)),
-                    "track" => (vec![part("nature/Pebble_Round_2", xf(0.0, 0.02, 0.0, 0.0, 0.9)), part("nature/Pebble_Round_1", xf(0.45, 0.02, 0.35, 40.0, 0.8)), part("nature/Pebble_Round_3", xf(-0.4, 0.02, 0.4, 90.0, 0.8))], rgb(1.0, 0.5, 0.25)),
-                    "relic" => (vec![part("props/Stool", xf(0.0, 0.0, 0.0, 0.0, 1.0)), part("props/Coin_Pile", xf(0.0, 0.5, 0.0, 0.0, 1.6))], rgb(1.0, 0.4, 0.6)),
-                    _ => (vec![part("props/Scroll_1", xf(0.0, 0.05, 0.0, 30.0, 1.6))], rgb(1.0, 0.95, 0.7)),
-                };
+                let (parts, c): (Vec<Part>, Color) = trinket(&s.look);
                 let mut n = merged(&parts, Color::WHITE);
                 n.set_position(p);
                 self.add(&n);
@@ -640,6 +656,11 @@ impl World {
                 self.uses.push(Use { act: Act::Spot(i, k), pos: p, r: 2.6, label: s.label.clone() });
             }
         }
+    }
+    /// Задане місце, а якщо воно зайняте, то найближче вільне.
+    pub fn near(&self, x: f32, z: f32) -> (f32, f32) {
+        let ok = self.blockers.iter().all(|q| dist2(q[0], q[1], x, z) > q[2] + 0.9) && self.uses.iter().all(|u| dist2(u.pos.x, u.pos.z, x, z) > 2.2);
+        if ok { (x, z) } else { self.gap(x, z) }
     }
     /// Перше вільне місце поруч: не на дорозі в людей і не в камені.
     fn gap(&self, x0: f32, z0: f32) -> (f32, f32) {
@@ -689,6 +710,12 @@ impl World {
         }
         self.solid(p.x, p.z, 0.8, 2.2);
         self.uses.push(Use { act: Act::Board, pos: p, r: 3.0, label: "Дошка полювань".into() });
+    }
+    /// Показує або ховає мешканця із завданням.
+    pub fn folk_show(&mut self, i: usize, on: bool) {
+        if let Some(n) = self.folk.get_mut(&i).filter(|n| n.is_instance_valid()) {
+            n.set_visible(on);
+        }
     }
     /// Супутник рушає з місця, де чекав.
     pub fn leave(&mut self, i: usize) {
@@ -1357,7 +1384,7 @@ impl World {
             st.live = false;
             root.set_visible(false);
         }
-        if ["s_yard", "s_throne", "d_wyrm", "d_queen"].contains(&id.s()) {
+        if ["s_yard", "s_throne", "d_wyrm", "d_queen"].contains(&id.s()) || crate::tale::staged(&id) {
             st.live = false;
         }
         self.sites.insert(id, st);

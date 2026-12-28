@@ -383,12 +383,11 @@ fn usable(u: &Use) -> bool {
     match &u.act {
         Act::Chest => !s.chest,
         Act::Box { key, need, .. } => !g::found(key) && need.is_none_or(g::found),
-        Act::Gate(to) if w().land.wild() => crate::wild::place(to) < crate::wild::place(w().land.id()) || crate::wild::open(to),
-        Act::Gate(to) if crate::wild::NEW.contains(to) => crate::wild::open(to) && (w().land != crate::terrain::Land::Sand || s.sand >= 6),
-        Act::Gate("city") => w().land != crate::terrain::Land::Home || s.stage >= 4,
-        Act::Gate("snow") => s.city >= 6,
-        Act::Gate("bog") => s.snow >= 6,
-        Act::Gate("sand") => s.bog >= 6,
+        Act::Gate(to) => {
+            drop(s);
+            crate::tale::open(to)
+        }
+        Act::Tale(_) | Act::Pick(_) => true,
         Act::Hearth => s.sand == 5,
         Act::Side(i) => g::side_state(&db::db().side[*i].id) < 2 && g::side_open(&db::db().side[*i]),
         Act::Spot(i, k) => {
@@ -433,7 +432,13 @@ fn roam(dt: f32) {
     let hit = w().sites.iter().find(|(_, s)| s.live && dist2(s.pos.x, s.pos.z, pos.x, pos.z) < s.r).map(|q| *q.0);
     if let Some(id) = hit {
         scene(story::enter(id));
+        return;
     }
+    if crate::tale::arrived(pos) {
+        scene(crate::tale::reach());
+        return;
+    }
+    crate::tale::chatter(dt);
 }
 /// Зупиняє мандрівку, доки триває сцена.
 pub fn scene(f: impl Future<Output = ()> + 'static) {
@@ -782,6 +787,7 @@ pub async fn go_land(to: &'static str) {
         changed();
         say(&g::hero_name(), "Повітря б'є в обличчя, як із печі. На обрії стоїть дим, рівний, мов щогла. Той самий запах, що й тієї ночі. Отже, сюди.").await;
     }
+    crate::tale::hello().await;
     save_soft();
 }
 pub fn travel(k: usize) {
@@ -823,6 +829,7 @@ pub async fn fight(id: Id) -> Outcome {
     show(false);
     snd::music(match id.s() {
         "c_lady" | "s_throne" | "s_lake" | "b_heart" | "d_wyrm" | "d_queen" => "boss",
+        q if q.ends_with("_boss") || q == "last" => "boss",
         "fort" | "c_crypt" | "s_wall" | "s_yard" | "b_dam" | "b_nest" | "d_salt" | "d_glass" | "d_gate" => "battle2",
         _ => "battle1",
     });

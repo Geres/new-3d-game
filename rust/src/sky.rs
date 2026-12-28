@@ -238,12 +238,12 @@ fn forecast(l: Land, now: f32) -> f32 {
 }
 
 impl Sky {
-    pub fn in_field(&self) -> bool {
-        self.field
-    }
     /// Негода зараз: сила й мокра земля.
     pub fn bad(&self) -> (f32, f32) {
         (forecast(self.land, self.now), self.wet)
+    }
+    pub fn in_field(&self) -> bool {
+        self.field
     }
     pub fn new(land: Land) -> Sky {
         Sky { land, mat: shader("sky"), fall: None, mist: None, sun: v4(-33.0, 52.0, 1.0), moon: v4(-24.0, 28.0, 0.0), fog: 0.0062, now: 0.0, fresh: true, field: false, on: true, wet: 0.0, t: 0.0, drift: Vector4::ZERO, haze: Color::WHITE, amb: 0.85, bolt_in: 12.0, bolt: 9.0, boom: 0.0, bolts: 0 }

@@ -96,8 +96,7 @@ pub fn prev(land: &str) -> Option<&'static str> {
 /// Чи відкрито землю: коли пройдено історію попередньої.
 /// Поки стан сюжету (`g().tale`) у сусідній гілці, відкрито все: так перевірки бачать кожну землю.
 pub fn open(land: &str) -> bool {
-    let _before = prev(land);
-    true
+    crate::tale::open(land)
 }
 /// Щедрість знахідок: росте вздовж кампанії.
 pub fn bounty(l: Land) -> (f32, i32) {
