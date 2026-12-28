@@ -2127,12 +2127,37 @@ async fn roads() {
         let h = w().t.h;
         let out: Vec<(i32, i32)> = (-h..=h).flat_map(|j| (-h..=h).map(move |i| (i, j))).filter(|(i, j)| walk.seen[0][((j + h) * (h * 2 + 1) + i + h) as usize] && w().t.open(*i as f32, *j as f32) > 6.0).collect();
         if out.len() > 60 {
-            godot_print!("ROAD {l}: за стіни вилазить {} м², напр. {:?}", out.len(), out.iter().step_by(out.len() / 9).collect::<Vec<_>>());
+            // де саме стіна пускає
+            let mut holes: Vec<String> = vec![];
+            for q in out.iter().step_by(out.len() / 9) {
+                let way = walk.way(q.0 as f32, q.1 as f32, 1.0);
+                if let Some(e) = way.iter().rev().take_while(|p| w().t.open(p[0], p[1]) > 1.0).last() {
+                    let t = format!("{:.0},{:.0} ({:.1})", e[0], e[1], w().t.height(e[0], e[1]));
+                    if !holes.contains(&t) {
+                        holes.push(t);
+                    }
+                }
+            }
+            godot_print!("ROAD {l}: за стіни вилазить {} м², крізь {holes:?}", out.len());
         }
         for (n, x, z, r) in crate::wild::wanted(def) {
             if !walk.hits(x, z, r) {
                 miss += 1;
+                if miss > 5 {
+                    continue;
+                }
                 godot_print!("ROAD {l}: не дійти: {n} {x:.0},{z:.0} висота {:.1}, край {:.1}", w().t.height(x, z), w().t.open(x, z));
+            }
+        }
+        // міст, до якого дійшли лише з одного боку, і є місцем розриву
+        for (k, d) in w().t.decks.iter().enumerate().filter(|q| q.1.open.get()) {
+            let e = [d.a, d.b].map(|p| walk.hits(p.x, p.z, 2.0));
+            if e[0] != e[1] || (!e[0] && miss == 0) {
+                let f = v2(d.b.x - d.a.x, d.b.z - d.a.z).normalized();
+                let h = |p: Vector3, s: f32| [1.0, 0.0, -1.0, -2.0].map(|k| w().t.height(p.x + f.x * k * s, p.z + f.y * k * s));
+                godot_print!("ROAD {l}: розрив на мосту {} {:?} → {:?} дійшли {e:?}; земля біля кінців {:.1?} {:.1?}", d.kind, d.a, d.b, h(d.a, 1.0), h(d.b, -1.0));
+                let l: Vec<String> = (0..=16).map(|i| i as f32 / 16.0).map(|t| (d.a.lerp(d.b, t), t)).map(|(p, t)| format!("{:.1}/{:.1}{}", d.at(t), w().t.height(p.x, p.z), if walk.on_deck(k, p.x, p.z) { "+" } else { "-" })).collect();
+                godot_print!("ROAD: міст/земля вздовж: {line}", line = l.join(" "));
             }
         }
         // місце бою має бути рівне й вільне: інакше поле вийде дірявим
