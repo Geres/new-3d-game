@@ -165,8 +165,22 @@ pub struct Look {
     pub fur: f32,
     /// Під вершником: модель, розмір, місце сідла (висота, вперед).
     pub mount: Option<Mount>,
-    /// Оздоби: плащ, хутро, кристали тощо (див. trim.rs).
+    /// Оздоби: плащ, хутро, кристали тощо (див. trim.rs); `+назва|…` і `~вид|…` — з folk.rs.
     pub trim: Vec<String>,
+    /// Народ: будова тіла (elf, dwarf, orc, goblin, …), голова з теки races, барва шкіри (прозорість — сила) й очей (прозорість — світло).
+    pub folk: Option<Id>,
+    pub head: Option<Id>,
+    #[serde(deserialize_with = "color_opt")]
+    pub skin: Option<Color>,
+    #[serde(deserialize_with = "color_opt")]
+    pub eyes: Option<Color>,
+    /// Голі частини тіла: Torso, Arms, Legs, Feet.
+    pub bare: Vec<Id>,
+    /// Без одягу взагалі: лише те, що назвали.
+    pub naked: bool,
+    /// Кістяк чи інша постать, виліплена на людському скелеті, та її колір із силою світла.
+    pub frame: Option<Id>,
+    pub frame_col: Option<[f32; 4]>,
 }
 #[derive(Deserialize, Clone, Debug)]
 pub struct Mount {

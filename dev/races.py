@@ -20,6 +20,10 @@ M = {1: 11.2, 2: 31, 3: 90, 4: 275, 5: 790}          # сила одного в�
 CL = {1: 1.45, 2: 1.57, 3: 1.76, 4: 1.9, 5: 2.1}      # ціна за одиницю лідерства
 RHO = {1: 4.6, 2: 4.7, 3: 6.2, 4: 7.8, 5: 8.6}        # здоров'я на одиницю шкоди
 
+# поправка сили народу за наслідками боїв раси проти раси (check races); перше число для I-II рангів, друге для III-V
+# підібрано автобоями раса на расу (check races): загони I-III рангу, IV-V рангу
+RK = {"el": [0.978, 0.962], "dk": [0.909, 0.981], "gn": [0.942, 0.932], "or": [1.071, 0.911], "gb": [1.087, 1.118], "dm": [1.055, 1.077], "un": [0.927, 1.005], "an": [1.049, 1.032]}
+if os.environ.get('RK'): RK.update(json.loads(os.environ['RK']))
 A = []
 def u(i, name, t, atk, df, spd, init, abil, trait, ways, about, m=1., f=1., rho=1., shots=0, rng=0, tags=(), spread=.18, **k):
     A.append(dict(id=i, name=name, tier=t, atk=atk, df=df, spd=spd, init=init, abil=abil, trait=trait, ways=ways, about=about, m=m, f=f, rho=rho, shots=shots, rng=rng, tags=list(tags), spread=spread, k=k))
@@ -298,7 +302,7 @@ ours = {a['id'] for a in A}
 about = [l for l in about if l.split('|')[0] not in ours]
 ANIM = dict(idle='Idle', walk='Jog_Fwd', hit='Sword_Regular_A')
 for a in A:
-    t = a['tier']; m = M[t] * a['m']; k = 1.25 if a['shots'] else 1
+    t = a['tier']; m = M[t] * a['m'] * RK.get(a['id'].split('_')[0], (1, 1))[t > 2]; k = 1.25 if a['shots'] else 1
     prod = (m / k) ** 2 / ((1 + .05 * a['atk']) * (1 + .05 * a['df'])); rho = RHO[t] * a['rho']
     mid = math.sqrt(prod / rho); hp = prod / mid; s = a['spread'] if t > 1 else .24
     lo, hi = max(1, round(mid * (1 - s))), max(2, round(mid * (1 + s)))

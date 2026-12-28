@@ -4249,6 +4249,8 @@ async fn races() {
     gs::start_as("zlata", "general");
     let only = std::env::var("RACE").unwrap_or_default();
     let keep = |r: &str| only.is_empty() || only.split(',').any(|q| q == r);
+    // SKIP=1 — лише бої між расами
+    let skip = std::env::var("SKIP").is_ok();
     let all: Vec<Id> = db().u.races.keys().copied().filter(|r| keep(r)).collect();
     let folk = |r: Id| -> Vec<Id> { db().u.units.iter().filter(|(_, u)| u.race == Some(r) && !u.ways.is_empty()).map(|q| *q.0).collect() };
     let mut n = 0;
@@ -4261,23 +4263,36 @@ async fn races() {
         for id in l {
             let u = db::unit(&id);
             assert!(u.ways.len() == 2 && db::about(&id).is_some() && db::abil(&id).is_some(), "{id}: бракує опису");
-            force(id).await;
+            if !skip {
+                force(id).await;
+            }
             n += 1;
         }
     }
     godot_print!("RACES загонів перевірено {n}");
+    battle::BARE.set(true);
     let runs: i32 = std::env::var("FIGHTS").ok().and_then(|v| v.parse().ok()).unwrap_or(6);
     let mut score: std::collections::HashMap<Id, (i32, i32)> = Default::default();
     let mut far = vec![];
     for (i, a) in all.iter().enumerate() {
         for z in &all[i + 1..] {
             let mut row = vec![];
-            for (k, l) in [("молодші", [8, 8, 6, 6, 3, 0, 0, 0, 0, 0]), ("старші", [0, 0, 0, 0, 5, 5, 3, 2, 1, 0]), ("вища п'ятірка", [0, 0, 0, 0, 0, 6, 3, 3, 1, 1])] {
-                let team = |r: Id| -> Vec<(Id, i32)> { folk(r).into_iter().zip(l).filter(|q| q.1 > 0).collect() };
+            for (k, l) in [("молодші", vec![[1, 1, 2, 2, 3], [1, 2, 2, 3, 3]]), ("середні", vec![[2, 2, 3, 3, 4], [2, 3, 3, 4, 4], [1, 2, 3, 4, 4]]), ("старші", vec![[3, 3, 4, 4, 5], [3, 4, 4, 5, 5], [1, 2, 3, 4, 5]])] {
+                // обидва війська мають ті самі ранги й стільки ж воїнів, а хто саме стане, вирішує жереб
+                let team = |r: Id, tiers: &[i32; 5]| -> Vec<(Id, i32)> {
+                    let l = folk(r);
+                    let mut out: Vec<(Id, i32)> = vec![];
+                    for t in tiers {
+                        let pair: Vec<Id> = l.iter().copied().filter(|i| db::unit(i).tier == *t && out.iter().all(|q| q.0 != *i)).collect();
+                        out.push((pick(&pair), [0, 9, 7, 5, 3, 1][*t as usize]));
+                    }
+                    out
+                };
                 let mut won = 0;
                 for q in 0..runs {
                     let (x, y) = if q % 2 == 0 { (a, z) } else { (z, a) };
-                    clash(&team(*x), &team(*y), 20.0);
+                    let tiers = pick(&l);
+                    clash(&team(*x, &tiers), &team(*y, &tiers), 20.0);
                     let o = battle::outcome().await;
                     battle::close();
                     won += (o.win == (q % 2 == 0)) as i32;

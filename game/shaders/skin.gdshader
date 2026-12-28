@@ -5,10 +5,14 @@ uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D nrm : hint_normal, filter_linear_mipmap_anisotropic;
 uniform sampler2D orm : filter_linear_mipmap;
 // волосся на шкірі й брови: сірі в карті, колір свій у кожного
+// інші народи: своя барва шкіри, а сила в прозорості
+uniform vec4 dye : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 uniform vec4 hair : source_color = vec4(0.3, 0.2, 0.12, 1.0);
 void fragment() {
 	vec3 o = texture(orm, UV).rgb;
 	vec3 c = texture(tex, UV).rgb;
+	float lum = dot(c, vec3(0.36, 0.5, 0.14));
+	c = mix(c, dye.rgb * clamp(lum * 2.6, 0.0, 1.7), dye.a);
 	ALBEDO = mix(c, hair.rgb * dot(c, vec3(1.6)), o.b);
 	NORMAL_MAP = texture(nrm, UV).rgb;
 	NORMAL_MAP_DEPTH = 0.75;
