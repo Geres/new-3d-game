@@ -113,6 +113,14 @@ pub async fn run() {
     if has("walk") {
         walk().await;
     }
+    if has("kinds") {
+        // розміри всіх видів: щоб розставляти їх у dev/lands.py
+        for k in crate::monument::KINDS {
+            let m = crate::monument::build(k, 1);
+            let b = crate::monument::mesh(k, 1).get_aabb();
+            godot_print!("KIND {k} x {:.1}..{:.1} z {:.1}..{:.1} y {:.1}..{:.1} solid {:.1} posts {} lights {}", b.position.x, b.position.x + b.size.x, b.position.z, b.position.z + b.size.z, b.position.y, b.position.y + b.size.y, m.solid, m.posts.len(), m.lights.len());
+        }
+    }
     if has("walk") || has("roads") {
         roads().await;
     }
@@ -299,6 +307,8 @@ pub async fn run() {
             let mut s = gm();
             (s.dawn, s.stage, s.city, s.snow, s.bog, s.sand) = (k, 4, 6, 6, 6, 6);
             s.won.push("c_lady".into());
+            drop(s);
+            game::load_land(false).await;
         }
         // Q=0..2: якість графіки
         if let Some(q) = std::env::var("Q").ok().and_then(|q| q.parse().ok()) {
@@ -334,7 +344,10 @@ pub async fn run() {
             pm().lamp(d);
             // «…_w7» вмикає погоду силою 7 з 9, «…_up» підводить погляд до неба
             crate::sky::force(n.split("_w").nth(1).and_then(|q| q[..1].parse::<f32>().ok()).map(|q| q / 9.0));
-            pm().pitch = if n.contains("_up") { 0.16 } else { -0.22 };
+            // землі з даних знімаємо без рамки й рівніше: видно саму землю
+            let bare = w().def.wild.is_some();
+            game::show_hud(!bare);
+            pm().pitch = if n.contains("_up") { 0.16 } else if bare { -0.07 } else { -0.22 };
             crate::sky::frame(0.0);
             rt::frames(10).await;
             godot_print!("{n}: світлячки, метелики, листя, дерева, квіти {:?}, горобців і ворон {:?}", w().critters.count(), w().critters.birds());
@@ -2098,6 +2111,11 @@ async fn walk() {
 /// Усі землі: від входу досяжне все, що має бути досяжне, і героїня справді проходить головну дорогу пішки.
 /// L=salt,deep лише ці землі; RUN=0 без прогулянки.
 async fn roads() {
+    {
+        // вступні репліки чекали б на натиск
+        let mut s = gm();
+        (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
+    }
     let only = std::env::var("L").unwrap_or_default();
     let mut bad = 0;
     for l in crate::wild::ORDER.into_iter().filter(|l| only.is_empty() || only.split(',').any(|q| q == *l)) {
@@ -2198,13 +2216,17 @@ async fn stroll(l: &str, way: &[[f32; 2]]) -> i32 {
         let t = way[(i + 3).min(way.len() - 1)];
         pm().yaw = (-(t[0] - pos.x)).atan2(-(t[1] - pos.z));
         idle = if i > was { 0 } else { idle + 1 };
+        // уперлася в кут: як людина, бере то лівіше, то правіше
+        if idle > 20 {
+            pm().yaw += ((idle - 20) as f32 * 0.12).sin() * 1.3;
+        }
         n += 1;
         if n % 6 == 0 {
             wm().follow(pos, false);
         }
         let floor = crate::terrain::footing(pos + v3(0.0, 0.6, 0.0));
         let fell = pos.y < floor - 1.5 || pos.y < crate::terrain::WATER - 1.2;
-        if fell || idle > 90 {
+        if fell || idle > 150 {
             bad += 1;
             godot_print!("ROAD {l}: {} біля {:.1},{:.1} висота {:.1}, земля {:.1}; ціль {:.1},{:.1}", if fell { "випала" } else { "застрягла" }, pos.x, pos.z, pos.y, floor, t[0], t[1]);
             i = (i + 12).min(way.len() - 1);

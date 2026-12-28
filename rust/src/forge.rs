@@ -33,6 +33,7 @@ pub fn stuff(k: &'static str) -> Gd<Material> {
     }
     let mut m = StandardMaterial3D::new_gd();
     m.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
+    m.set_albedo(rgb(2.0, 2.0, 2.0));
     m.set_roughness(0.92);
     m.set_specular(0.2);
     let mut skin = |tex: Gd<Texture2D>, bump: Option<&str>, scale: f32| {
@@ -73,7 +74,7 @@ pub fn stuff(k: &'static str) -> Gd<Material> {
         }
         "glow" => {
             m.set_shading_mode(ShadingMode::UNSHADED);
-            m.set_albedo(rgb(1.9, 1.9, 1.9));
+            m.set_albedo(rgb(2.9, 2.9, 2.9));
         }
         _ => {}
     }
@@ -99,6 +100,11 @@ impl Rand {
     pub fn pick<T: Copy>(&self, l: &[T]) -> T {
         l[(self.next() * l.len() as f32) as usize % l.len()]
     }
+}
+
+/// Барва вершини не буває ясніша за одиницю: матеріали вдвічі світліші, а барви вдвічі темніші.
+fn half(c: Color) -> Color {
+    rgba(c.r * 0.5, c.g * 0.5, c.b * 0.5, c.a)
 }
 
 pub struct Forge {
@@ -130,7 +136,7 @@ impl Forge {
         let n = (q[2] - q[0]).cross(q[1] - q[0]).normalized_or_zero();
         let s = self.tool(k);
         for i in [0, 1, 2, 0, 2, 3] {
-            s.set_color(c);
+            s.set_color(half(c));
             s.set_normal(n);
             s.add_vertex(q[i]);
         }
@@ -139,7 +145,7 @@ impl Forge {
         let n = (q[2] - q[0]).cross(q[1] - q[0]).normalized_or_zero();
         let s = self.tool(k);
         for v in q {
-            s.set_color(c);
+            s.set_color(half(c));
             s.set_normal(n);
             s.add_vertex(v);
         }
@@ -196,7 +202,7 @@ impl Forge {
             for j in 0..seg {
                 for (u, v) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] {
                     let (a, n) = q[u][j + v];
-                    s.set_color(c);
+                    s.set_color(half(c));
                     s.set_normal(n);
                     s.add_vertex(a);
                 }

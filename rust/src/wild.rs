@@ -764,6 +764,16 @@ fn thing(kind: &str, seed: u64) -> Thing {
         m.free();
         return Thing { mesh, lights: vec![], solid: 0.6, posts: vec![] };
     }
+    // чого раса не має, замінює найближче: людські землі обходяться без стягів і других хат
+    let has = |k: &str| monument::KINDS.contains(&k);
+    let near = if has(kind) {
+        kind.to_string()
+    } else {
+        let (kin, what) = kind.split_once('_').unwrap_or((kind, ""));
+        let k = format!("{kin}_{}", if what.starts_with("house") { "house" } else if what == "banner" || what == "fence" { "lamp" } else { "prop1" });
+        if has(&k) { k } else { "salt_prop1".into() }
+    };
+    let kind = near.as_str();
     let m = monument::build(kind, seed);
     Thing { mesh: monument::mesh(kind, seed), lights: m.lights, solid: m.solid, posts: m.posts }
 }
@@ -796,6 +806,9 @@ impl World {
         ld.step(0.42, "Зводжу мости").await;
         self.lay_decks();
         self.seal_up(q);
+        if q.walls == "ruin" && q.liquid == "water" {
+            self.roofs(q);
+        }
         ld.step(0.5, "Ставлю пам'ятники").await;
         self.adorn(q);
         ld.step(0.65, "Саджу все, що росте").await;
@@ -947,7 +960,7 @@ impl World {
             }
             // тіло мосту: короткі плити вздовж дуги й поручні, щоб не впасти
             let len = d.len();
-            let cut = if d.arc.abs() > 0.1 || (d.a.y - d.b.y).abs() > 0.15 { (len / 2.5).ceil() } else { (len / 12.0).ceil() } as i32;
+            let cut = (len / 2.0).ceil() as i32;
             let dir = v3(d.b.x - d.a.x, 0.0, d.b.z - d.a.z) / len;
             let side = v3(-dir.z, 0.0, dir.x);
             let at = |t: f32| d.a + dir * (len * t) + v3(0.0, d.at(t) - d.a.y, 0.0);
@@ -965,6 +978,11 @@ impl World {
                 };
                 let l = (b - a).length() + 0.08;
                 put(v3(0.0, -0.25, 0.0), v3(d.w, 0.5, l));
+                // там, де настил лежить на землі, на нього заходять і збоку
+                let m = (a + b) * 0.5;
+                if m.y - t.height(m.x, m.z) < 0.16 {
+                    continue;
+                }
                 for s in [-1.0, 1.0] {
                     put(side * (s * (d.w * 0.5 + 0.05)) + v3(0.0, 0.6, 0.0), v3(0.2, 1.5, l));
                 }
@@ -979,7 +997,7 @@ impl World {
     fn seal_up(&mut self, q: &'static WildDef) {
         for (i, s) in q.seals.iter().enumerate() {
             let side = turn(s.yaw) * v3(1.0, 0.0, 0.0);
-            let n = (s.w / 2.2).ceil() as i32;
+            let n = (s.w / 2.2).ceil() as i32 + 1;
             let mut nodes = vec![];
             for k in -n..=n {
                 let p = v3(s.x, 0.0, s.z) + side * (k as f32 * 2.1);
@@ -990,7 +1008,7 @@ impl World {
                 nodes.push(m.upcast());
             }
             let mut b = BoxShape3D::new_gd();
-            b.set_size(v3(s.w * 2.0 + 5.0, 9.0, 3.4));
+            b.set_size(v3(s.w * 2.0 + 13.0, 9.0, 3.4));
             let c = self.shape(&b.upcast(), on(s.x, s.z) + v3(0.0, 3.0, 0.0), s.yaw);
             self.wild.as_mut().unwrap().locks.push(Lock { need: s.need, nodes, cols: vec![c], deck: None, done: false });
         }
@@ -1015,6 +1033,47 @@ impl World {
             if on && !first {
                 g::toast("Відкрився коротший шлях");
             }
+        }
+    }
+
+    /// Доми, чиї дахи стали вулицями: мури з вікнами йдуть у воду, по краю парапет із проходами до мостів.
+    fn roofs(&mut self, q: &'static WildDef) {
+        let t = self.t.clone();
+        for (i, h) in q.halls.iter().enumerate().filter(|q| q.1[6] > 0.5) {
+            let mut f = forge::Forge::new(i as u64 + 70);
+            let (x0, z0, rx, rz, y0) = (h[0], h[1], h[2], h[3], h[5]);
+            let mid = v3(x0, 0.0, z0);
+            let tone = [rgb(0.80, 0.86, 0.84), rgb(0.95, 0.88, 0.78), rgb(0.72, 0.74, 0.80), rgb(0.86, 0.80, 0.80)][i % 4];
+            let skin = ["stone", "plaster", "cobble"][i % 3];
+            for side in 0..4 {
+                let r = turn(90.0 * side as f32);
+                let (half, off) = if side % 2 == 0 { (rx, rz) } else { (rz, rx) };
+                let n = (half * 2.0 / 3.0).round() as i32;
+                for k in 0..n {
+                    let a = (k as f32 + 0.5) / n as f32 * half * 2.0 - half;
+                    let w = half * 2.0 / n as f32;
+                    let p = r * v3(a, 0.0, off + 0.75);
+                    f.block(skin, xform(r, p + v3(0.0, y0 * 0.5 - 2.4, 0.0)), v3(w + 0.02, y0 + 4.2, 0.7), tone);
+                    // карниз і пілястри
+                    f.block("stone", xform(r, r * v3(a, 0.0, off + 0.95) + v3(0.0, y0 - 0.42, 0.0)), v3(w + 0.02, 0.35, 0.8), tone * 1.1);
+                    if k % 2 == 0 {
+                        f.block("stone", xform(r, r * v3(a - w * 0.5, 0.0, off + 1.15) + v3(0.0, y0 * 0.5 - 2.0, 0.0)), v3(0.55, y0 + 3.6, 0.4), tone * 0.85);
+                    } else if y0 > 2.4 {
+                        let h = (y0 - 1.6).min(2.2);
+                        f.block("plain", xform(r, r * v3(a, 0.0, off + 1.08) + v3(0.0, y0 - 0.9 - h * 0.5, 0.0)), v3(1.1, h, 0.12), rgb(0.05, 0.09, 0.11));
+                        f.block("wood", xform(r, r * v3(a, 0.0, off + 1.16) + v3(0.0, y0 - 0.9 - h * 0.5, 0.0)), v3(0.1, h, 0.08), rgb(0.5, 0.45, 0.4));
+                    }
+                    // парапет: пропускаємо кінці мостів, подекуди він обвалився
+                    let g = mid + r * v3(a, 0.0, off - 0.1);
+                    let door = t.decks.iter().any(|d| d.over(g.x, g.z, 2.6).is_some());
+                    if !door && f.d.next() > 0.14 {
+                        f.block("stone", xform(r, r * v3(a, 0.0, off + 0.35) + v3(0.0, y0 + 0.35, 0.0)), v3(w + 0.02, 0.9, 0.5), tone);
+                        f.block("stone", xform(r, r * v3(a, 0.0, off + 0.35) + v3(0.0, y0 + 0.86, 0.0)), v3(w + 0.02, 0.16, 0.72), tone * 0.8);
+                    }
+                }
+            }
+            let m = mi_at(&f.mesh(), mid);
+            self.add(&m);
         }
     }
 
@@ -1109,7 +1168,9 @@ impl World {
         let nature = kind.starts_with("nature/");
         let grown = kind.strip_prefix("own/");
         let own = !nature && !kind.contains('/');
-        let many = if own { if s.n < 12 { 2 } else { 3 } } else { 1 };
+        // у старих землях середина вже дорога, тож різновидів там менше, а клаптики більші
+        let old = self.def.wild.as_ref().is_some_and(|q| q.heart.is_some());
+        let many = if own { if s.n < 12 || old { 2 } else { 3 } } else { 1 };
         let leaf = turned.and_then(|t| t.leaf).filter(|_| nature && !kind.contains("Rock"));
         let tint = leaf.map_or(s.tint.map_or(Color::WHITE, col), col);
         let shapes: Vec<(crate::world::MeshPart, Thing)> = (0..many)
@@ -1211,7 +1272,7 @@ impl World {
         for (k, l) in sets.into_iter().enumerate() {
             if !l.is_empty() {
                 let small = s.far > 0.0 && s.far < 60.0;
-                self.scatter(&shapes[k].0, &l, if small { 24.0 } else { 96.0 }, far, !small && !s.hang, false);
+                self.scatter(&shapes[k].0, &l, if small { 24.0 } else if old { 128.0 } else { 96.0 }, far, !small && !s.hang, false);
             }
         }
     }
@@ -1327,7 +1388,7 @@ impl Walk {
         let h = t.h;
         let m = h * 2 + 1;
         let layers = 1 + t.decks.len();
-        let steep = if w.def.wild.as_ref().is_some_and(|q| q.heart.is_some()) { 0.76 } else { 0.70 };
+        let steep = if w.def.wild.as_ref().is_some_and(|q| q.heart.is_some()) { 0.76 } else { 0.74 };
         let mut free = vec![vec![false; (m * m) as usize]; layers];
         let mut alt = vec![vec![0.0f32; (m * m) as usize]; layers];
         for j in 1..m - 1 {
@@ -1339,7 +1400,7 @@ impl Walk {
                 let k = (j * m + i) as usize;
                 let g = t.height(x, z);
                 alt[0][k] = g;
-                let mut ok = t.normal(x, z).y > steep && g > WATER - 0.5;
+                let mut ok = t.normal(x, z).y > steep && g > WATER + 0.1;
                 // міст Вільшанки складено руками
                 if t.land == Land::Home && (x - 18.0).abs() < 3.5 && (-33.0..=-8.0).contains(&z) {
                     (ok, alt[0][k]) = ((x - 18.0).abs() < 1.2, 1.5_f32.max(g));
@@ -1358,10 +1419,10 @@ impl Walk {
             }
         }
         for s in &w.def.wild.as_ref().unwrap().seals {
-            for j in -9i32..=9 {
-                for i in -9i32..=9 {
+            for j in -14i32..=14 {
+                for i in -14i32..=14 {
                     let k = ((s.z.round() as i32 + j + h) * m + s.x.round() as i32 + i + h) as usize;
-                    if ((i * i + j * j) as f32) < (s.w + 2.0).powi(2) && !past(&s.need) {
+                    if ((i * i + j * j) as f32) < (s.w + 5.5).powi(2) && !past(&s.need) {
                         free[0][k] = false;
                     }
                 }
@@ -1369,7 +1430,7 @@ impl Walk {
         }
         for q in &w.blockers {
             // колони й стіни однаково займають землю, а поміст лише коли стоять поруч за висотою
-            let r = q[2].min(14.0) + 0.45;
+            let r = q[2].min(14.0) + 0.5;
             for j in (q[1] - r).ceil() as i32..=(q[1] + r).floor() as i32 {
                 for i in (q[0] - r).ceil() as i32..=(q[0] + r).floor() as i32 {
                     if dist2(i as f32, j as f32, q[0], q[1]) < r && i.abs() < h && j.abs() < h {
@@ -1401,7 +1462,8 @@ impl Walk {
             let d = &t.decks[l - 1];
             let (u, _) = d.local((k % m - h) as f32, (k / m - h) as f32);
             let e = 1.8 / d.len();
-            u < e || u > 1.0 - e
+            let (x, z) = ((k % m - h) as f32, (k / m - h) as f32);
+            u < e || u > 1.0 - e || d.at(u.clamp(0.0, 1.0)) - t.height(x, z) < 0.14
         };
         while let Some((l, k)) = q.pop_front() {
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {

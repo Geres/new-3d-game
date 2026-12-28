@@ -27,6 +27,6 @@
 "zones":["spring"],"far":230,"flat":0.45,"tint":[0.9,1.1,0.7]},{"kind":"@shard:ice","n":110,"s":[1.0,3.2],"band":[-1.5,9],"gap":4,
 "zones":["ice","stones"],"lean":8,"sink":0.2},{"kind":"@spire:snow","n":34,"s":[1.0,2.2],"band":[6,40],"gap":9,
 "zones":["ice","stones"],"sink":1},{"kind":"@crag:snow","n":150,"s":[0.6,1.5],"band":[-1.4,2.6],"gap":3.6,"sink":0.4},{"kind":"gn_rock","n":60,"s":[0.9,1.7],"band":[1.5,9],"gap":6,"sink":0.5,"face":true},{"kind":"@crag:snow","n":60,"s":[1.2,2.6],"band":[6,34],"gap":7,"sink":0.3},{"kind":"@shard:blue","n":22,"s":[0.8,1.5],"band":[-3,3],"gap":7,
-"zones":["ice"]},{"kind":"nature/Rock_Medium_1","n":130,"s":[0.5,1.6],"band":[-3,8],"sink":0.25,"gap":2},{"kind":"nature/Rock_Medium_3","n":110,"s":[0.5,1.4],"band":[-5,4],"sink":0.25,"gap":2},{"kind":"nature/Pine_1","n":90,"s":[0.9,1.6],"band":[-6,-2],"gap":5,
+"zones":["ice"]},{"kind":"nature/Rock_Medium_1","n":130,"s":[0.5,1.6],"band":[-3,8],"far":150,"sink":0.25,"gap":2},{"kind":"nature/Rock_Medium_3","n":110,"s":[0.5,1.4],"band":[-5,4],"far":150,"sink":0.25,"gap":2},{"kind":"nature/Pine_1","n":90,"s":[0.9,1.6],"band":[-6,-2],"gap":5,
 "zones":["taiga","stones"],"tint":[0.75,0.9,0.95],"far":230}],
 "lamps":[],"heart":[-108.0,-120.0,108.0,112.0],"gate_in":[332.0,334.0],"gate_out":[-332.0,-336.0],"npc_spots":{}}}

@@ -26,5 +26,5 @@
 "zones":["stones","burnt","glass"],"sink":0.4,"far":240},{"kind":"@crag:red","n":130,"s":[0.6,1.5],"band":[-1.4,2.4],"gap":3.6,"sink":0.4},{"kind":"@crag:red","n":50,"s":[1.2,2.6],"band":[6,30],"gap":7,"sink":0.35},{"kind":"@arch:red","n":9,"s":[1.2,2.0],"band":[10,40],"gap":26,
 "zones":["stones","dunes"],"sink":0.8},{"kind":"@shard:gold","n":16,"s":[0.8,1.5],"band":[-3,5],"gap":8,
 "zones":["glass","burnt"]},{"kind":"@ribs","n":9,"s":[0.9,1.5],"band":[3,26],"gap":22,
-"zones":["dunes","salt"],"sink":0.6},{"kind":"nature/Rock_Medium_1","n":160,"s":[0.5,1.7],"band":[-3,8],"sink":0.25,"gap":2},{"kind":"nature/Rock_Medium_3","n":120,"s":[0.4,1.3],"band":[-5,5],"sink":0.25,"gap":2},{"kind":"@bones","n":40,"s":[0.8,1.2],"band":[-7,-1],"gap":5,"far":70},{"kind":"nature/DeadTree_5","n":40,"s":[0.4,0.7],"band":[-5,3],"gap":5}],
+"zones":["dunes","salt"],"sink":0.6},{"kind":"nature/Rock_Medium_1","n":160,"s":[0.5,1.7],"band":[-3,8],"far":150,"sink":0.25,"gap":2},{"kind":"nature/Rock_Medium_3","n":120,"s":[0.4,1.3],"band":[-5,5],"far":150,"sink":0.25,"gap":2},{"kind":"@bones","n":40,"s":[0.8,1.2],"band":[-7,-1],"gap":5,"far":70},{"kind":"nature/DeadTree_5","n":40,"s":[0.4,0.7],"band":[-5,3],"gap":5}],
 "lamps":[],"heart":[-108.0,-120.0,108.0,112.0],"gate_in":[-332.0,334.0],"gate_out":[-342.0,-336.0],"npc_spots":{}}}
