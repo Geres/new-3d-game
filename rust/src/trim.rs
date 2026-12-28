@@ -312,6 +312,9 @@ fn runes(sk: &mut Gd<Skeleton3D>, c: Color) {
     n.set_name("Orbit");
     let me = n.clone();
     on(&n, "ready", move || {
+        if !me.is_instance_valid() {
+            return;
+        }
         let mut t = me.clone().create_tween();
         t.set_loops();
         t.tween_property(&me, "rotation:y", &TAU.to_variant(), 14.0).from(&0.0f32.to_variant());

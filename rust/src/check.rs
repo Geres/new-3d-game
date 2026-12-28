@@ -83,6 +83,10 @@ pub async fn run() {
         tree().quit();
         return;
     }
+    if has("troupe") {
+        troupe().await;
+        return;
+    }
     if has("snaps") {
         snaps().await;
         tree().quit();
@@ -239,6 +243,9 @@ pub async fn run() {
     }
     if has("grow") {
         grow().await;
+    }
+    if has("races") {
+        races().await;
     }
     if has("troops") {
         troops().await;
@@ -2964,8 +2971,8 @@ async fn deeds() {
 
 /// 1.8: кожне вміння нових загонів спрацьовує.
 async fn troops() {
-    let l: Vec<Id> = db().u.units.keys().copied().skip_while(|k| *k != "brigands").collect();
-    assert!(l.len() >= 46);
+    let l: Vec<Id> = db().u.units.keys().copied().skip_while(|k| *k != "brigands").filter(|k| db::unit(k).race.is_none() && !db::unit(k).retired).collect();
+    assert!(l.len() >= 20);
     gm().lead = 9000;
     gs::sync();
     for part in l.chunks(6) {
@@ -4511,4 +4518,236 @@ async fn tale_look() {
     window(screens::new_unit("archers".into()), "tale_unit").await;
     window(screens::recruit("Табір: військо", crate::tale::market("salt")), "tale_hire").await;
     window(screens::dark("Дев'яносто третій удар. Перший, що дзвонить по живих."), "tale_dark").await;
+}
+
+/// Бій двох військ без героя; з боку 0 і з боку 1 ті самі картки.
+fn clash(a: &[(Id, i32)], z: &[(Id, i32)], fast: f32) {
+    let map = ["  .......", "  ........", " .........", " ..........", "....r......", ".......t...", "...r.......", "...........", "..........", "..........", "........."];
+    let v = serde_json::json!({"name": "Проба рас", "intro": "", "enemies": z, "army": a, "gold": 0, "xp": 0, "drill": true, "map": map});
+    let d: db::BattleDef = serde_json::from_value(v).unwrap();
+    battle::start_as("fort".into(), Box::leak(Box::new(d)), None, fast, true);
+    let mut x = bm();
+    x.alone();
+    x.unite();
+}
+/// Раси: кожен новий загін ходить, б'є й уживає силу; народи рівної сили перемагають один одного однаково часто.
+/// RACE=el,un — лише ці раси; FIGHTS=10 — боїв на пару.
+async fn races() {
+    FAST.set(20.0);
+    gs::start_as("zlata", "general");
+    let only = std::env::var("RACE").unwrap_or_default();
+    let keep = |r: &str| only.is_empty() || only.split(',').any(|q| q == r);
+    let all: Vec<Id> = db().u.races.keys().copied().filter(|r| keep(r)).collect();
+    let folk = |r: Id| -> Vec<Id> { db().u.units.iter().filter(|(_, u)| u.race == Some(r) && !u.ways.is_empty()).map(|q| *q.0).collect() };
+    let mut n = 0;
+    for r in &all {
+        let l = folk(*r);
+        assert!(l.len() == 10, "{r}: загонів {}", l.len());
+        for t in 1..=5 {
+            assert!(l.iter().filter(|i| db::unit(i).tier == t).count() == 2, "{r}: ранг {t}");
+        }
+        for id in l {
+            let u = db::unit(&id);
+            assert!(u.ways.len() == 2 && db::about(&id).is_some() && db::abil(&id).is_some(), "{id}: бракує опису");
+            force(id).await;
+            n += 1;
+        }
+    }
+    godot_print!("RACES загонів перевірено {n}");
+    let runs: i32 = std::env::var("FIGHTS").ok().and_then(|v| v.parse().ok()).unwrap_or(6);
+    let mut score: std::collections::HashMap<Id, (i32, i32)> = Default::default();
+    let mut far = vec![];
+    for (i, a) in all.iter().enumerate() {
+        for z in &all[i + 1..] {
+            let mut row = vec![];
+            for (k, l) in [("молодші", [8, 8, 6, 6, 3, 0, 0, 0, 0, 0]), ("старші", [0, 0, 0, 0, 5, 5, 3, 2, 1, 0]), ("вища п'ятірка", [0, 0, 0, 0, 0, 6, 3, 3, 1, 1])] {
+                let team = |r: Id| -> Vec<(Id, i32)> { folk(r).into_iter().zip(l).filter(|q| q.1 > 0).collect() };
+                let mut won = 0;
+                for q in 0..runs {
+                    let (x, y) = if q % 2 == 0 { (a, z) } else { (z, a) };
+                    clash(&team(*x), &team(*y), 20.0);
+                    let o = battle::outcome().await;
+                    battle::close();
+                    won += (o.win == (q % 2 == 0)) as i32;
+                }
+                for (r, w) in [(a, won), (z, runs - won)] {
+                    let e = score.entry(*r).or_default();
+                    (e.0, e.1) = (e.0 + w, e.1 + runs);
+                }
+                row.push(format!("{k} {won}/{runs}"));
+                rt::frames(2).await;
+            }
+            godot_print!("RACES {a} проти {z}: {}", row.join(", "));
+        }
+    }
+    for r in &all {
+        let (w, t) = score.get(r).copied().unwrap_or((0, 0));
+        if t > 0 {
+            let k = w * 100 / t;
+            godot_print!("RACES {r}: перемог {k}%");
+            if !(35..=65).contains(&k) {
+                far.push(format!("{r} {k}%"));
+            }
+        }
+    }
+    assert!(far.is_empty(), "раси нерівні: {far:?}");
+}
+/// Один загін: крок, удар, постріл, особлива сила й бій до кінця.
+async fn force(id: Id) {
+    let u = db::unit(&id);
+    let most = db::most(&id);
+    let kin: Vec<(Id, i32)> = db().u.units.iter().filter(|(k, v)| v.race == u.race && !v.ways.is_empty() && **k != id && v.tier <= 2).map(|q| (*q.0, 5)).take(2).collect();
+    let mut mine = vec![(id, most)];
+    mine.extend(kin);
+    clash(&mine, &[("knights".into(), 9), ("archers".into(), 9), ("swords".into(), 10)], 20.0);
+    {
+        let mut x = bm();
+        x.auto = false;
+    }
+    my_turn().await;
+    let a = db::abil(&id).unwrap();
+    if a.kind != db::Kind::Passive {
+        let (s, t, was) = {
+            let mut x = bm();
+            let s = x.stacks.iter().position(|s| s.id == id && s.side == 0).unwrap();
+            let foe = x.stacks.iter().position(|s| s.id == "swords").unwrap();
+            let pal = x.stacks.iter().rposition(|s| s.side == 0).unwrap();
+            if a.id == "renew" || a.id == "root" {
+                x.stacks[s].top = 1;
+            }
+            if a.kind == db::Kind::Ally {
+                let q = &mut x.stacks[pal];
+                (q.n, q.top, q.poison) = (2, 1, (3, 2));
+            }
+            if a.id == "raise" {
+                x.fell_now(pal);
+            }
+            if a.id == "embezzle" {
+                x.stacks[foe].fury = (30, 3);
+            }
+            if a.id == "beckon" {
+                (x.stacks[pal].slow, x.stacks[pal].curse) = (true, (20, 3));
+            }
+            // стати поруч, щоб сила дістала
+            let who = if a.id == "steam" { foe } else { pal };
+            if ["steam", "beckon"].contains(&a.id.s()) && who != s {
+                let c = x.stacks[who].cell;
+                let near = x.near(x.stacks[s].cell).find(|c| x.vacant(*c)).unwrap_or(c);
+                x.stacks[who].cell = near;
+            }
+            let t = match a.kind {
+                db::Kind::Enemy => foe,
+                db::Kind::Ally => pal,
+                _ => s,
+            };
+            (s, t, (x.stacks[t].total(), x.stacks[s].total(), x.stacks.len(), x.stacks[foe].total()))
+        };
+        if a.id == "carry" {
+            let c = { let x = b(); (0..x.cells.len() as i32).filter(|c| x.vacant(*c) && battle::dist(*c, x.stacks[t].cell) <= 4).max_by_key(|c| battle::dist(*c, x.stacks[t].cell)).unwrap() };
+            battle::carry_test(s, t, c).await;
+            assert!(b().stacks[t].cell == c, "{id}: не перенесли");
+        } else {
+            battle::abil_test(s, t).await;
+        }
+        let x = b();
+        let (q, me) = (&x.stacks[t], &x.stacks[s]);
+        let foe = x.stacks.iter().find(|s| s.id == "swords").unwrap();
+        let ok = match a.id.s() {
+            "mend" | "lift" | "mug" => q.total() > was.0,
+            "owl" => me.u.is("fly") && me.plus.form,
+            "root" => me.plus.root > 0 && me.total() > was.1,
+            "renew" => me.total() > was.1,
+            "steam" => foe.total() < was.3,
+            "duel" => q.n == 0 || q.plus.duel.is_some(),
+            "cocoon" => q.plus.cocoon > 0,
+            "sleep" => q.plus.asleep > 0,
+            "clock" => q.plus.clock > 0,
+            "hunt" => me.plus.prey == Some(t),
+            "net" => q.n == 0 || q.plus.net > 0,
+            "maze" => q.n == 0 || q.frozen,
+            "rune" | "contract" => q.fury.0 > 0,
+            "aegis" => q.plus.aegis,
+            "embezzle" => foe.fury.0 == 0 && me.fury.0 >= 30,
+            "murk" | "dazzle" => x.stacks.iter().any(|s| s.id == "archers" && s.plus.blind > 0),
+            "ancestor" | "rift" => x.stacks.len() > was.2,
+            "raise" => x.stacks.iter().rfind(|s| s.side == 0).is_some_and(|s| s.n > 0),
+            "wail" | "carry" => true,
+            "beckon" => me.wind.0 > 0 && x.stacks.iter().filter(|s| s.side == 0 && s.n > 0).all(|s| s.curse.0 == 0),
+            _ => q.total() < was.0,
+        };
+        assert!(ok, "{id}: вміння {} не подіяло", a.id);
+    }
+    if b().player_turn {
+        battle::toggle_auto();
+    } else {
+        bm().auto = true;
+    }
+    let o = battle::outcome().await;
+    godot_print!("RACES {id}: сила діє, бій {} за {} р.", if o.win { "виграно" } else { "програно" }, o.rounds);
+    battle::close();
+    rt::frames(1).await;
+}
+/// Аркуш постатей за один кадр: /tmp/troupe.json = {"cols":6,"cell":300,"out":"x.png","list":[["id","Idle",0.3,30],…]}.
+async fn troupe() {
+    #[derive(serde::Deserialize)]
+    struct Plan {
+        cols: i32,
+        cell: i32,
+        out: String,
+        list: Vec<(String, String, f32, f32)>,
+        #[serde(default)]
+        same: f32,
+    }
+    let raw = std::env::var("TROUPE").unwrap_or("/tmp/troupe.json".into());
+    let p: Plan = serde_json::from_str(&std::fs::read_to_string(raw).unwrap()).unwrap();
+    let rows = (p.list.len() as i32 + p.cols - 1) / p.cols;
+    let mut vp = SubViewport::new_alloc();
+    vp.set_size(Vector2i::new(p.cols * p.cell, rows * p.cell));
+    vp.set_use_own_world_3d(true);
+    vp.set_msaa_3d(viewport::Msaa::MSAA_4X);
+    vp.set_update_mode(sub_viewport::UpdateMode::DISABLED);
+    root().set_disable_3d(true);
+    crate::game::host().add_child(&vp);
+    let mut e = crate::faces::studio(&mut vp, rgb(0.16, 0.18, 0.16), true);
+    e.set_ambient_light_energy(0.85);
+    let mut c = Camera3D::new_alloc();
+    vp.add_child(&c);
+    for (i, (id, anim, t, yaw)) in p.list.iter().enumerate() {
+        let (id, form) = id.split_once('#').map_or((id.as_str(), 0), |q| (q.0, q.1.parse().unwrap()));
+        let mut n = crate::art::figure(id, form);
+        let u = db::unit(id);
+        let mut o = node3();
+        let mut turn = node3();
+        turn.add_child(&n);
+        o.add_child(&turn);
+        vp.add_child(&o);
+        let nm = match anim.as_str() { "idle" => u.idle.s(), "walk" => u.walk.s(), "hit" => u.hit.s(), "shoot" => u.shoot.unwrap_or(u.hit).s(), a => a };
+        crate::art::play(&n, nm, 0.0, 1.0);
+        if let Some(mut p) = crate::art::player_of(&n) {
+            let len = p.get_current_animation_length();
+            p.seek_ex(len * *t as f64).update(true).done();
+            p.pause();
+        }
+        let b = crate::art::bounds(&n);
+        let k = n.get_scale().y;
+        let tall = u.tall.unwrap_or(2.0 * u.looks[0].size());
+        // `same` — спільний масштаб у метрах на клітинку, інакше кожен на всю свою
+        let s = if p.same > 0.0 { 1.0 / p.same } else { 1.0 / (tall * 1.16).max(b.size.x * k * 0.72).max(b.size.z * k * 0.6) };
+        n.set_position(v3(0.0, 0.0, 0.0));
+        turn.set_rotation_degrees(v3(0.0, *yaw, 0.0));
+        o.set_scale(Vector3::ONE * s);
+        let (cx, cy) = ((i as i32 % p.cols) as f32, (i as i32 / p.cols) as f32);
+        o.set_position(v3(cx + 0.5 - p.cols as f32 * 0.5, rows as f32 * 0.5 - cy - 0.94, 0.0));
+        godot_print!("TROUPE {id} {tall:.2} {:.2}x{:.2}x{:.2}", b.size.x * k, b.size.y * k, b.size.z * k);
+    }
+    c.set_orthogonal(rows as f32, 0.05, 40.0);
+    c.look_at_from_position(v3(0.0, 1.4, 12.0), Vector3::ZERO);
+    vp.set_update_mode(sub_viewport::UpdateMode::ALWAYS);
+    rt::frames(4).await;
+    vp.set_update_mode(sub_viewport::UpdateMode::DISABLED);
+    if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
+        i.save_png(&p.out);
+    }
+    vp.queue_free();
+    tree().quit();
 }

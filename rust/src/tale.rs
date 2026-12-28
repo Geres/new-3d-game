@@ -1039,6 +1039,12 @@ pub fn market(land: &str) -> &'static [Id] {
     });
     Vec::leak(out)
 }
+/// Список найму землі разом із тими, кого вже відкрила історія.
+pub fn with(l: &[Id]) -> &'static [Id] {
+    let mut v = l.to_vec();
+    v.extend(market(&g().land).iter().filter(|u| !l.contains(u)));
+    Vec::leak(v)
+}
 /// Показує вікно для кожного щойно відкритого загону.
 pub async fn news() {
     let l = keys();

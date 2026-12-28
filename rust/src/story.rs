@@ -755,14 +755,14 @@ async fn camp() {
         match talk("Маркітант", &t, &["Найняти військо", "Подивитися крам", &heal, if night { "Відпочити до ранку" } else { "Відпочити до ночі" }, "Супутники", "Бувай"]).await {
             0 => {
                 let land = w().land;
-                let far = crate::tale::market(&g().land);
-                let l = if !far.is_empty() && crate::tale::base_done(&g().land) { far } else { match land {
+                let l = match land {
                     Land::Wild(_) => w().hands(),
                     Land::Snow => &db().u.recruits_snow,
                     Land::Bog => &db().u.recruits_bog,
                     Land::Sand => &db().u.recruits_sand,
                     _ => &db().u.recruits_camp,
-                }};
+                };
+                let l = crate::tale::with(l);
                 recruit("Табір: військо", l).await;
             }
             1 => shop("Маркітант", "camp").await,
