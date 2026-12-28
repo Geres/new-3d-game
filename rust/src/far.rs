@@ -86,7 +86,7 @@ impl World {
     }
     /// Підлісок перших земель; решту розсипає `wild.rs` за списками з даних.
     pub fn far_wood(&mut self) {
-        if self.land != Land::Crypt && !self.land.wild() {
+        if self.land != Land::Crypt && !self.land.wild() && !crate::wild::turn_of(self.land).is_some_and(|t| t.burnt) {
             self.sprouts();
         }
     }

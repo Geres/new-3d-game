@@ -12,7 +12,7 @@ def strew(kind, n, s, band, **k): return dict(kind=kind, n=n, s=list(s), band=li
 def deck(a, b, w=4.6, kind='wood', arc=0.): return dict(a=[float(v) for v in a], b=[float(v) for v in b], w=w, kind=kind, arc=arc)
 # літо після кінця: високе небо, ясний обрій
 def bright(top=(.12, .36, .70), hor=(.60, .78, .90), haze=(.68, .80, .86), **k): return sky(top, hor, haze, (.24, .26, .16), (1, .95, .82), cover=.34, veil=.5, glow=1.2, murk=13, **k)
-FLOWERS = [strew('nature/Bush_Common_Flowers', 150, (.6, 1.1), (-6, 5), far=95, flat=.6), strew('nature/Flower_3_Group', 170, (.7, 1.2), (-8, -.5), far=60), strew('nature/Flower_4_Group', 150, (.7, 1.2), (-8, -.5), far=60)]
+FLOWERS = [strew('nature/Bush_Common_Flowers', 150, (.6, 1.1), (-6, 5), far=95, flat=.6), strew('nature/Flower_3_Group', 170, (.28, .5), (-8, -.5), far=60), strew('nature/Flower_4_Group', 150, (.28, .5), (-8, -.5), far=60)]
 PETALS = dict(round=1, size=[.05, .04], go=[.7, -.35, .4], share=.16, col=[1, .92, .95, .8], sway=.7)
 F = {}
 # ─── Вільшанка: згарище, прозорі люди, попіл у повітрі
@@ -34,13 +34,13 @@ F['city'] = [
 # ─── Блідий Край: брама поховань відчинена, нежить уже не ворог
 F['pale'] = [
     dict(sky=sky((.30, .30, .42), (.96, .78, .58), (.78, .69, .62), (.3, .28, .28), (1, .82, .58), (1, .86, .74), (.46, .43, .52), .6, .8, .9, 7, warm=.6), fog=.0062, sun=[1, .86, .68, .98], amb=1.0, sat=.82, paint=dict(low=[.29, .28, .24], high=[.56, .53, .44], tip=[1.0, .9, .72, .8]),
-        decor=[put('un_arch', -30, 12, 90, 1.5), put('@brazier', -26, 22, 0, 1.1), put('@brazier', -26, 2, 0, 1.1)], scatter=[strew('@lantern', 60, (1.0, 1.5), (-7, -2), gap=9, far=180), strew('un_statue', 26, (.9, 1.1), (-3.2, -1.6), gap=9, far=160, face=True), strew('nature/Flower_3_Group', 120, (.7, 1.1), (-7, -1), far=60)]),
+        decor=[put('un_arch', -30, 12, 90, 1.5), put('@brazier', -26, 22, 0, 1.1), put('@brazier', -26, 2, 0, 1.1)], scatter=[strew('@lantern', 60, (1.0, 1.5), (-7, -2), gap=9, far=180), strew('un_statue', 26, (.9, 1.1), (-3.2, -1.6), gap=9, far=160, face=True), strew('nature/Flower_3_Group', 120, (.28, .5), (-7, -1), far=60)]),
     dict(sky=bright(), fog=.0036, sun=[1, .95, .84, 1.1], amb=1.05, sat=.98, leaf=[.75, 1.05, .5], swap=LIVE, still=True, paint=dict(low=[.12, .22, .06], high=[.29, .38, .13], cap=[.16, .28, .08, .85], tip=[.5, .62, .3, .35]), scatter=FLOWERS)]
 # ─── Білий Кряж: час відтанув
 F['snow'] = [
     dict(sky=sky((.24, .42, .62), (.80, .82, .80), (.74, .78, .78), (.34, .36, .3), (1, .92, .76), (1, .97, .92), (.55, .62, .7), .48, .6, 1.0, 9), fog=.0052, sun=[1, .94, .82, 1.15], amb=1.05, sat=.92, still=True, hide=['@shard:ice', '@shard:blue'],
         melt=[[-60, -4, 60], [-28, 62, 52], [0, 28, 40], [-130, 40, 62], [-160, 96, 55], [-110, 140, 45], [58, -4, 34], [150, 112, 55], [180, 30, 45], [62, 178, 50], [186, 272, 45], [-204, -104, 48], [-240, 24, 55], [-300, 160, 55], [-318, 290, 45], [-134, 254, 50], [8, 292, 45], [112, -156, 45], [206, -240, 45], [322, -188, 45], [-140, -262, 45], [-262, -300, 45], [6, -244, 40]],
-        decor=[put('gn_house', -80, -14, 60, 1.0), put('gn_house2', -78, 6, 110, 1.0), put('gn_house', -46, -20, -30, .95)], scatter=[strew('nature/Bush_Common', 160, (.5, 1.0), (-6, 4), far=95, tint=[.7, .95, .5]), strew('nature/Flower_3_Group', 170, (.7, 1.2), (-8, -1), far=60), strew('@crag:pale', 60, (.7, 1.6), (-1, 5), gap=5, sink=.4)]),
+        decor=[put('gn_house', -80, -14, 60, 1.0), put('gn_house2', -78, 6, 110, 1.0), put('gn_house', -46, -20, -30, .95)], scatter=[strew('nature/Bush_Common', 160, (.5, 1.0), (-6, 4), far=95, tint=[.7, .95, .5]), strew('nature/Flower_3_Group', 170, (.28, .5), (-8, -1), far=60), strew('@crag:pale', 60, (.7, 1.6), (-1, 5), gap=5, sink=.4)]),
     dict(sky=bright(), fog=.0036, sun=[1, .96, .86, 1.12], amb=1.05, sat=1.0, still=True, hide=['@shard:ice', '@shard:blue'], melt=[[0, 0, 640]], leaf=[.78, 1.05, .55], swap={k: v for k, v in LIVE.items()}, scatter=FLOWERS)]
 # ─── Горно Глибин: на Стіні вже всі, вона світиться
 F['deep'] = [

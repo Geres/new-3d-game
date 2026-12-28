@@ -451,7 +451,7 @@ impl Terrain {
                 let lo = to / tk.max(0.0001) + rough * fine * ss(2.0, 10.0, g) + big * rough * ss(4.0, 30.0, g);
                 let kd = tk / s;
                 // між «угору» й «униз» різкий перелом, щоб не було пласкої середини, куди можна вийти
-                let kd = ss(0.42, 0.58, kd);
+                let kd = if q.heart.is_some() { ss(0.49, 0.51, kd) } else { ss(0.42, 0.58, kd) };
                 let up_h = lerp(flat, hi, ss(0.0, 0.8, g));
                 let dn_h = lerp(flat, lo, ss(0.0, soft, g));
                 self.hm[k] = lerp(up_h, dn_h, kd);
@@ -1388,7 +1388,7 @@ impl Walk {
         let h = t.h;
         let m = h * 2 + 1;
         let layers = 1 + t.decks.len();
-        let steep = if w.def.wild.as_ref().is_some_and(|q| q.heart.is_some()) { 0.76 } else { 0.74 };
+        let steep = if w.def.wild.as_ref().is_some_and(|q| q.heart.is_some()) { 0.8 } else { 0.74 };
         let mut free = vec![vec![false; (m * m) as usize]; layers];
         let mut alt = vec![vec![0.0f32; (m * m) as usize]; layers];
         for j in 1..m - 1 {
@@ -1430,7 +1430,7 @@ impl Walk {
         }
         for q in &w.blockers {
             // колони й стіни однаково займають землю, а поміст лише коли стоять поруч за висотою
-            let r = q[2].min(14.0) + 0.5;
+            let r = q[2].min(14.0) + 0.55;
             for j in (q[1] - r).ceil() as i32..=(q[1] + r).floor() as i32 {
                 for i in (q[0] - r).ceil() as i32..=(q[0] + r).floor() as i32 {
                     if dist2(i as f32, j as f32, q[0], q[1]) < r && i.abs() < h && j.abs() < h {
