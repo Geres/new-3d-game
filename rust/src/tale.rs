@@ -585,7 +585,11 @@ pub async fn play(key: &str, lines: &'static [(String, String)]) {
             _ => {
                 let npc = chapter(&g().land).and_then(|c| c.1.npcs.iter().find(|n| n.id == *who.as_str()));
                 let name = mate.map(|m| m.name.clone()).or(npc.map(|n| n.name.clone())).unwrap_or(who.clone());
-                (name, w().tale.node(who).or_else(|| keep::beside(who)))
+                {
+                    let n = w().tale.node(&name);
+                    let n = n.or_else(|| w().tale.node(who)).or_else(|| keep::beside(who));
+                    (name, n)
+                }
             }
         };
         let at = node.filter(|n| n.is_instance_valid()).map(|n| n.get_position() + v3(0.0, 1.55, 0.0)).filter(|q| q.distance_to(me()) < 30.0);

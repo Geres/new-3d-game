@@ -195,6 +195,8 @@ pub struct Battle {
     casts: i32,
     /// Чи вже спрацювала «Незламна» і чи осердя вже врятувало загін.
     risen: bool,
+    /// Ватажок уже показав другу силу.
+    turned: bool,
     kept: bool,
     pub mode: Mode,
     pub cursor: i32,
@@ -429,6 +431,7 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
         mana: m,
         casts: 0,
         risen: false,
+        turned: false,
         kept: false,
         mode: Mode::Plain,
         cursor: -1,
@@ -1374,6 +1377,15 @@ impl Battle {
             snd::play("horn", 0.7);
             return;
         }
+        // ватажок не падає, доки не показав другої сили
+        if !self.turned
+            && let Some(f) = &self.def.phase2
+            && self.chief() == Some(d)
+            && x >= self.stacks[d].total()
+        {
+            let low = (self.stacks[d].full() * f.at / 200).max(1);
+            x = (self.stacks[d].total() - low).max(0);
+        }
         let k = self.kills(d, x);
         let fast = self.fast > 5.0;
         let s = &mut self.stacks[d];
@@ -1575,6 +1587,28 @@ impl Battle {
         let i = self.stacks.len() - 1;
         self.queue.push_back(i);
         self.settle_ground();
+    }
+    /// Підмога ворогові.
+    fn reinforce(&mut self, id: Id, n: i32, cell: i32) {
+        let mut node = node3();
+        self.root.add_child(&node);
+        node.set_position(self.c(cell).pos);
+        let face = self.yaw;
+        node.set_rotation(v3(0.0, face, 0.0));
+        node.set_scale(Vector3::ONE * grow(db::unit(&id)));
+        let mut s = stack(id, db::foe(id, g::g().diff, self.def.hard), 1, n, -1, cell, node, face);
+        s.guest = true;
+        fill_figs(&mut s);
+        art::spot(&mut s.node, 0.55);
+        let at = s.pos() + v3(0.0, 0.8, 0.0);
+        self.stacks.push(s);
+        self.burst(at, rgb(0.6, 0.5, 0.45), 40, 0.18, 3.4, 1.0);
+        self.settle_ground();
+    }
+    /// Ватажок бою з двома фазами: перший загін у списку ворогів.
+    fn chief(&self) -> Option<usize> {
+        self.def.phase2.as_ref()?;
+        self.stacks.iter().position(|s| s.side == 1 && !s.guest)
     }
     fn restore(&mut self, t: usize, p: i32) {
         let s = &mut self.stacks[t];
@@ -2331,6 +2365,7 @@ async fn run() {
             if b().stacks[c].guard {
                 b().idle(c);
             }
+            second_wind().await;
             bm().check_end();
         }
         let mut x = bm();
@@ -2349,6 +2384,58 @@ async fn run() {
     let left = x.alive(0).into_iter().map(|i| (x.stacks[i].slot, x.stacks[i].n)).filter(|q| q.0 >= 0).collect();
     let o = Outcome { win: x.alive(1).is_empty(), left, rounds: x.round, mana: x.mana };
     x.done = Some(o);
+}
+/// Друга фаза ватажка: коли здоров'я впало до межі, він кличе своїх і стає лютіший.
+async fn second_wind() {
+    let Some(f) = b().def.phase2.as_ref() else { return };
+    {
+        let x = b();
+        if x.turned || x.over {
+            return;
+        }
+        let Some(c) = x.chief() else { return };
+        let s = &x.stacks[c];
+        if s.n <= 0 || s.total() * 100 > s.full() * f.at {
+            return;
+        }
+    }
+    let c = {
+        let mut x = bm();
+        x.turned = true;
+        let c = x.chief().unwrap();
+        x.busy = true;
+        x.cur = Some(c);
+        x.pop(c, "Друга сила!", rgb(1.0, 0.45, 0.25));
+        let at = x.stacks[c].pos() + v3(0.0, 1.2, 0.0);
+        x.burst(at, rgb(1.0, 0.5, 0.2), 70, 0.2, 5.0, 1.4);
+        c
+    };
+    snd::pitched("horn", 1.0, 0.55);
+    if f.say.is_empty() || crate::check::fast() > 1.0 || b().fast > 5.0 {
+        wait(0.4).await;
+    } else {
+        crate::screens::say(&b().stacks[c].u.name.clone(), &f.say).await;
+    }
+    let mut x = bm();
+    let from = x.stacks[c].cell;
+    for (id, n) in &f.summon {
+        let spot = (0..x.cells.len() as i32).filter(|k| x.vacant(*k)).min_by_key(|k| dist(*k, from));
+        if let Some(k) = spot {
+            x.reinforce(*id, *n, k);
+        }
+    }
+    let buff = |k: &str| f.buff.get(k).copied().unwrap_or(0);
+    if buff("heal") > 0 {
+        let p = x.stacks[c].full() * buff("heal") / 100;
+        x.restore(c, p);
+    }
+    let mut u = x.stacks[c].u.clone();
+    u.def += buff("def");
+    u.spd += buff("spd");
+    u.dmg = u.dmg.map(|d| d * (100 + buff("rage")) / 100);
+    x.stacks[c].u = Box::leak(Box::new(u));
+    x.busy = false;
+    x.refresh();
 }
 fn new_round() {
     if FEEBLE.get() {
@@ -2432,6 +2519,34 @@ fn new_round() {
         if toll > 0 {
             snd::play("horn", 0.6);
         }
+    }
+    // дари великої історії
+    let (light, call, keep, count) = (g::sk("p_light"), g::sk("p_call"), g::sk("p_keep"), g::sk("p_count"));
+    let now = x.round;
+    for i in &q {
+        let s = &mut x.stacks[*i];
+        if s.side == 1 && now <= light {
+            s.hush = s.hush.max(1);
+        }
+        if s.side == 0 && count > 0 {
+            s.rage = s.rage.max(count * (now - 1).min(5));
+        }
+    }
+    if call > 0 && now == 3 {
+        snd::pitched("horn", 0.7, 0.8);
+        for i in x.alive(0) {
+            let (full, have) = (x.stacks[i].full(), x.stacks[i].total());
+            if have < full {
+                x.restore(i, full * call / 100);
+            }
+        }
+    }
+    if keep > 0
+        && let Some(i) = x.alive(0).into_iter().min_by_key(|i| x.stacks[*i].total())
+    {
+        let s = &mut x.stacks[i];
+        (s.stone, s.stone_t) = (s.stone.max(keep), s.stone_t.max(1));
+        x.pop(i, &format!("Бережу: шкода -{keep}%"), rgb(1.0, 0.8, 0.45));
     }
     let hs = x.hs;
     if let Some(a) = x.stacks[hs].act {

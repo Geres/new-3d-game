@@ -129,6 +129,10 @@ def spot(land,t):
     if t in FIX.get(land,{}): return FIX[land][t]
     m=re.match(r'^(-?[\d.]+),(-?[\d.]+)$',t)
     if m: return [float(m[1]),float(m[2])]
+    if t.startswith('@'):
+        for q in (LANDS.get(land) or {}).get('sites',[]):
+            if q['id']==t[1:]: return [q['x'],q['z']]
+        warn.append(f'{land}: немає місця бою {t}'); return None
     m=re.match(r'^([a-z]+)(\d*)(?:([+-][\d.]+),([+-]?[\d.]+))?$',t)
     if not m: raise SystemExit(f'{land}: не розумію місця «{t}»')
     d=LANDS.get(land)
@@ -161,6 +165,45 @@ def opts(t):
     return o
 # ---------- читання
 ITEMS=json.load(open(D+'items.json'))['items']
+# ---------- артефакти історії
+WHO=dict(all='Усі загони',melee='Ближній бій',ranged='Стрільці',magic='Чарівні загони',beast='Звірі й вершники',heal='Цілителі',hero='{Героїня~Герой}')
+HOW=dict(dmg='шкода +%%',hp="здоров'я +%%",res='отримують на %% менше шкоди',crit='шанс сильного удару +%%',block='шанс блоку +%%',drain="%% шкоди вертається здоров'ям",mend="щораунду відновлюють %% здоров'я",init='черга +%',spd='хід +%',range='дальність +%',shots='пострілів +%',retal='ще % відповідь за раунд',regen='загоєння +% за раунд',heal='лікують на %% краще',save='займають на %% менше лідерства')
+SK=dict(d_aid='Після перемоги повертається ще %% полеглих',d_learn='Досвіду за бої на %% більше',m_pow='Закляття сильніші на %%',m_flow='Щораунду повертає % мани',s_vet='Загони отримують на %% більше досвіду',d_line='У першому раунді військо отримує на %% менше шкоди',s_run='Кожен гекс розгону додає ще %% шкоди',s_close='Загін, поруч із яким стоїть свій, отримує на %% менше шкоди',d_trade='Найм і крам дешевші на %%',d_heal='Усе лікування сильніше на %%',d_find='Золота в скринях і торбах на %% більше',m_two='Ще % закляття за раунд',p_claw="По велетнях і ватажках військо б'є на %% сильніше",p_toll='Перший раунд кожного бою починається з удару дзвона: вороги завдають на %% менше шкоди',p_core='Раз за бій загін, який мав би загинути весь, лишає в строю одного воїна',p_forge="Хто б'є твоє військо зблизька, обпікається: %% завданої шкоди вертається йому",
+ p_light='Перші % раунди вороги не вживають умінь: світло б\'є їм в очі',p_call='На початку третього раунду все військо чує поклик і загоює %% здоров\'я',p_keep='Щораунду найслабший твій загін під захистом: отримує на %% менше шкоди',p_count="З кожним раундом військо б'є на %% сильніше, щонайбільше вп'ятеро")
+def perk(ef):
+    out=[]; last=None
+    for k,v in ef.items():
+        r,q=k.split('.',1)
+        if r=='sk': out.append(SK[q].replace('%%',f'{v}%').replace('%',str(v),1) if '%%' not in SK[q] else SK[q].replace('%%',f'{v}%')); last=None
+        else:
+            x=HOW[q]; x=x.replace('%%',f'{v}%') if '%%' in x else x.replace('%',str(v))
+            if last==r: out[-1]+=', '+x
+            else: out.append(f'{WHO[r]}: {x}')
+            last=r
+    return '. '.join(out)
+if os.path.exists(R+'/dev/tale/items.txt'):
+    raw=open(D+'items.json',encoding='utf8').read(); whole=json.loads(raw); names=set(whole['stat_names'] if 'stat_names' in whole else [])
+    nums=lambda s:{x.split(':')[0].strip():int(x.split(':')[1]) for x in s.split(',')}
+    mine={}
+    for l in open(R+'/dev/tale/items.txt',encoding='utf8'):
+        if not l.strip() or l.startswith('//'): continue
+        q=[x.strip() for x in l.split('|')]; slot,_,like=q[2].partition('=')
+        st,ef=nums(q[4]),nums(q[5])
+        v=dict(name=q[1],slot=slot,rar=int(q[3]),price={2:600,3:1100,4:3000}[int(q[3])],icon=q[6],stats=st,eff=ef,perk=perk(ef),text=q[7])
+        for k in('weapon','wear'):
+            if like and whole['items'][like].get(k): v[k]=whole['items'][like][k]
+        for k in st:
+            if k not in names: raise SystemExit(f'{q[0]}: немає показника {k}')
+        mine[q[0]]=v
+    if any(whole['items'].get(k)!=v for k,v in mine.items()):
+        whole['items'].update(mine)
+        # лише дописуємо свої рядки, чужих не чіпаємо
+        for k in mine: raw=re.sub(r',\n\s*"'+k+r'": \{.*\}(?=,?\n)','',raw)
+        m=re.search(r'\n\s*\},?\n\s*"sets"',raw)
+        raw=raw[:m.start()]+''.join(f',\n  "{k}": {j(v)}' for k,v in mine.items())+raw[m.start():]
+        assert json.loads(raw)['items'].keys()>=mine.keys()
+        open(D+'items.json','w',encoding='utf8').write(raw)
+    ITEMS=whole['items']
 out=dict(side=[],notes={},sites={},finale={},last={},titles=[],scenes={}); script=[]; battles={}
 def new(): return dict(name='',arrive=[],npcs=[],steps=[],grants=[],road=[],end=[],opens=None)
 def load(path):

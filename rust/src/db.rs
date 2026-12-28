@@ -550,10 +550,24 @@ pub struct BattleDef {
     /// Скільки рунних кристалів дає перша перемога.
     #[serde(default)]
     pub gems: i32,
+    /// Ватажок (перший у списку ворогів) має другу фазу.
+    #[serde(default)]
+    pub phase2: Option<Phase>,
     /// Поле рядками, перший — бік ворога: пробіл — поза полем, крапка — вільно, літера — перешкода з `battle::BLOCKS`.
     pub map: Vec<String>,
 }
 
+/// Друга фаза: на якій частці здоров'я (%), що каже, кого кличе, чим сильнішає (rage, heal, def, spd).
+#[derive(Deserialize, Debug)]
+pub struct Phase {
+    pub at: i32,
+    #[serde(default)]
+    pub say: String,
+    #[serde(default)]
+    pub summon: Vec<(Id, i32)>,
+    #[serde(default)]
+    pub buff: Map<i32>,
+}
 #[derive(Deserialize, Debug)]
 pub struct Weapon {
     pub model: Id,
@@ -1039,7 +1053,7 @@ impl Db {
     fn check(&self) -> Option<String> {
         let unit = |i: &Id| self.u.units.contains_key(i);
         for (k, b) in &self.battles {
-            if let Some(q) = b.enemies.iter().chain(&b.army).find(|q| !unit(&q.0)) {
+            if let Some(q) = b.enemies.iter().chain(&b.army).chain(b.phase2.iter().flat_map(|f| &f.summon)).find(|q| !unit(&q.0)) {
                 return Some(format!("у бою {k} загін {}, якого немає в units.json", q.0));
             }
             if let Some(l) = b.loot.filter(|l| !self.i.items.contains_key(l)) {

@@ -34,7 +34,7 @@ impl World {
             w.solid(-22.0, -80.5, 0.5, 0.8);
         });
         self.keep.insert("base".into(), (1, base.0, base.1));
-        self.spot(Act::Keeper, -18.0, -87.5, 3.2, "Сьома застава: управитель Северин");
+        self.spot(Act::Keeper, -18.0, -87.5, 3.2, "Сьома застава: писар Овсій");
         for id in db().c.keep.keys() {
             self.raise(*id);
         }
