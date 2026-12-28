@@ -39,8 +39,9 @@ impl Fig {
         let neck = v(0.0, 1.53, 0.0);
         let sh = v(0.185 * w, 1.42, 0.0);
         let bust = if f.girl { 0.05 } else { 0.0 };
-        let body = |p: V| -> Clay {
+        let body = |p: V, face: bool| -> Clay {
             let mut c = Clay::new(f.cloth);
+            if !face {
             let a = p.z.atan2(p.x);
             if f.robe {
                 let t = (p.y / 1.0).clamp(0.0, 1.0);
@@ -83,10 +84,16 @@ impl Fig {
                 let t = ((1.45 - p.y) / 1.45).clamp(0.0, 1.0);
                 let r = lerp(0.19, 0.46, t) * (0.6 + 0.4 * w) + ((a * 11.0).sin() * 0.03) * t;
                 let l = v(p.x, 0.0, p.z * 1.1).len();
-                let d = ((l - r).abs() - 0.022).max(p.z - 0.02 + p.x.abs() * 0.18).max(p.y - 1.47).max(0.02 - p.y);
+                let d = (l - r).max(p.z + 0.03 + p.x.abs() * 0.12).max(p.y - 1.47).max(0.02 - p.y);
                 c = c.add(d * 0.8, 0.03, f.trim);
             }
-            // голова у власній системі
+            }
+            if !face {
+                // під головою лишається тільки шия
+                c = c.add(cap(p, v(0.0, 1.42, -0.01), neck + v(0.0, 0.05 * hs, 0.0), 0.06 * hs, 0.05 * hs), 0.05, f.skin);
+                return more(p, c);
+            }
+            // голова у власній системі, ліпиться вдвічі дрібніше
             let q = p - neck;
             let q = v(q.x * ct + q.y * st, -q.x * st + q.y * ct, q.z);
             let q = v(q.x, q.y * cn + q.z * sn, -q.y * sn + q.z * cn) / hs;
@@ -135,10 +142,12 @@ impl Fig {
                 }
                 _ => {}
             }
-            c = c.add(h.d * hs, 0.03, h.m);
+            c = c.add(h.d * hs, 0.0, h.m);
             more(p, c)
         };
-        k.sculpt(v(-0.75, -0.05, -0.65), v(0.75, 2.25, 0.8), f.cell, &body);
+        k.sculpt(v(-0.75, -0.05, -0.65), v(0.75, 2.1, 0.8), f.cell, &|p| body(p, false));
+        let (lo, hi) = (if f.hood != 1 && (f.girl || f.ears > 0.0) { 0.36 } else { 0.16 + 0.12 * f.beard }, 0.42);
+        k.sculpt(neck + v(-0.27, -lo, -0.32) * hs, neck + v(0.27, hi, 0.24) * hs, f.cell * 0.58, &|p| body(p, true));
     }
 }
 pub fn plain(_: V, c: Clay) -> Clay {

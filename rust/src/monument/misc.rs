@@ -600,7 +600,13 @@ fn s_heap(k: &mut Kit) {
 /// Водорості, що звисають.
 fn weeds(k: &mut Kit, a: V, b: V, l: f32, n: usize) {
     for i in 0..n {
-        let p = a.mix(b, (i as f32 + k.d.f()) / n as f32);
+        let mut p = a.mix(b, (i as f32 + k.d.f()) / n as f32);
+        // чіпляються лише за камінь, а не за порожнечу
+        match k.front(p.x, p.y) {
+            Some(z) if (z - p.z).abs() < 0.9 => p.z = z + 0.04,
+            _ if n > 3 => continue,
+            _ => {}
+        }
         let q = l * k.d.r(0.4, 1.0);
         let m = k.hue(WEED);
         let w = 0.06 + 0.05 * k.d.f();
@@ -913,7 +919,7 @@ fn d_ruin(k: &mut Kit) {
 }
 /// Стіна коридору: осілий міський мур із баштовим виступом.
 fn d_rock(k: &mut Kit) {
-    k.bx(v(0.0, 1.6, -0.6), v(9.6, 6.2, 2.0), 0.0, WETD.tone(0.7));
+    k.bx(v(0.0, 1.6, -0.6), v(9.6, 6.2, 2.0), 0.08, WET.kind(BRICK));
     k.on(at(-4.9, -0.8, 0.5), |k| k.wall(9.8, 6.4, 0.7, 0.86, WET, &|_, _| false, &|x| 5.6 + 1.1 * noise(v(x * 0.7, 3.0, 0.0))));
     k.lathe2(v(2.6, -0.8, 0.6), &[(1.9, 0.0), (1.7, 0.6), (1.6, 6.0), (1.95, 6.6), (1.95, 7.3)], 10, false, &|_, _| 1.0, WET.kind(BRICK));
     for i in 0..7 {
@@ -1135,6 +1141,7 @@ fn a_prop2(k: &mut Kit) {
         k.strip(&e(0.52), &e(0.42), -0.05, 0.05, true, s(METAL, 0.66, 0.5, 0.28).old(ASH, 0.4));
         let p: Vec<V> = e(0.42).iter().map(|q| v(q.0, q.1, 0.0)).collect();
         k.poly(&p, s(WATER, 0.5, 0.52, 0.55).glow(0.03));
+        k.on(at(0.0, 0.0, -0.03).ry(180.0), |k| k.poly(&p, CHAR.tone(1.6)));
     });
     k.on(at(0.05, 0.36, 0.45).rx(-70.0).rz(20.0), |k| {
         k.lathe(v(0.0, 0.2, 0.0), &[(0.0, -0.08), (0.08, 0.0), (0.0, 0.09)], 8, s(CLOTH, 0.74, 0.62, 0.5));

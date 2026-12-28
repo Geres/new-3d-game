@@ -332,6 +332,9 @@ impl Kit {
     }
     pub fn raw(&mut self, p: [V; 3], n: [V; 3], uv: [[f32; 2]; 3], m: [S; 3]) {
         let t = self.t;
+        // нормаль, що не порахувалась (полюс, складка), замінює нормаль самої грані
+        let face = (p[1] - p[0]).cross(p[2] - p[0]).unit();
+        let n = n.map(|q| if q.dot(q).is_finite() && q.dot(q) > 1e-6 { q } else { face });
         let mk = |i: usize| Vert { p: t.p(p[i]), n: t.n(n[i]), uv: uv[i], c: [m[i].c[0].min(1.0), m[i].c[1].min(1.0), m[i].c[2].min(1.0), m[i].g], k: m[0].k as f32, a: m[0].old as f32 + m[i].a.clamp(0.0, 0.98) };
         let q = [mk(0), mk(1), mk(2)];
         let area = (q[1].p - q[0].p).cross(q[2].p - q[0].p).len();
@@ -465,9 +468,12 @@ impl Kit {
         let n = (h / course).ceil() as usize;
         let ch = h / n as f32;
         let bev = (course * 0.12).min(0.07);
+        // спершу розкладка всіх рядів, щоб кожен камінь знав, які його боки видно
+        let mut rows: Vec<Vec<(f32, f32, bool)>> = vec![];
         for r in 0..n {
             let mut x = 0.0;
             let mut first = r % 2 == 1;
+            let mut row = vec![];
             while x < w - 0.01 {
                 let mut l = course * self.d.r(1.3, 2.4);
                 if first {
@@ -478,16 +484,21 @@ impl Kit {
                     l = w - x;
                 }
                 let (cx, cy) = (x + l * 0.5, (r as f32 + 0.5) * ch);
-                if !hole(cx, cy) && cy < top(cx) {
-                    let q = self.d.r(-0.02, 0.05) * course.min(0.6);
-                    let g = 0.012;
-                    let t2 = th * 0.5 + q;
-                    // бічні грані теж закрито: видно край стіни й отвори
-                    let e = |a: f32, b: f32| hole(a, b) || b >= top(a) || !(0.0..=w).contains(&a);
-                    let open = [e(x - 0.15, cy), e(x + l + 0.15, cy), e(cx, cy - ch) || r == 0, e(cx, cy + ch) || r + 1 == n];
-                    self.brick(v(cx, cy, 0.0), v(l - g, ch - g, t2 * 2.0), bev, open, m);
-                }
+                row.push((x, x + l, !hole(cx, cy) && cy < top(cx)));
                 x += l;
+            }
+            rows.push(row);
+        }
+        let covered = |r: usize, a: f32, b: f32| rows.get(r).is_some_and(|q| q.iter().filter(|e| e.2).map(|e| (e.1.min(b) - e.0.max(a)).max(0.0)).sum::<f32>() > b - a - 0.03);
+        for (r, row) in rows.iter().enumerate() {
+            for (i, (a, b, on)) in row.iter().copied().enumerate() {
+                if !on {
+                    continue;
+                }
+                let q = self.d.r(-0.02, 0.05) * course.min(0.6);
+                let g = 0.012;
+                let open = [i == 0 || !row[i - 1].2, i + 1 == row.len() || !row[i + 1].2, r == 0 || !covered(r - 1, a, b), !covered(r + 1, a, b)];
+                self.brick(v((a + b) * 0.5, (r as f32 + 0.5) * ch, 0.0), v(b - a - g, ch - g, th + q * 2.0), bev, open, m);
             }
         }
     }
@@ -1221,7 +1232,7 @@ impl Kit {
         for t in &mut self.tris {
             for q in t.iter_mut() {
                 let o = shade(q.p, q.n);
-                let k = lerp(0.34, 1.08, o.powf(0.85)) * lerp(0.84, 1.0, step(0.0, 0.9, q.p.y));
+                let k = lerp(0.42, 1.08, o.powf(0.85)) * lerp(0.88, 1.0, step(0.0, 0.9, q.p.y));
                 let k = lerp(k, 1.0, (q.c[3] * 1.4).min(1.0));
                 (0..3).for_each(|i| q.c[i] = (q.c[i] * k).min(1.0));
                 // у кутках більше моху й пилу

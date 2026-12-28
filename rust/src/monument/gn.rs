@@ -5,7 +5,7 @@ use super::parts::*;
 pub const KINDS: &[&str] = &["gn_arch", "gn_house", "gn_house2", "gn_statue", "gn_big", "gn_lamp", "gn_fence", "gn_banner", "gn_well", "gn_ruin", "gn_prop1", "gn_prop2", "gn_prop3", "gn_rock", "gn_bridge", "gn_rail", "gn_m1", "gn_m2", "gn_m3", "gn_m4"];
 
 const BLOCK: S = s(STONE, 0.52, 0.52, 0.55).old(SNOW, 0.18).var(0.08);
-const DARK: S = s(STONE, 0.34, 0.34, 0.38).old(SNOW, 0.12).var(0.08);
+const DARK: S = s(STONE, 0.4, 0.4, 0.45).old(SNOW, 0.12).var(0.08);
 const WARMST: S = s(STONE, 0.62, 0.56, 0.48).var(0.08);
 const CLIFF: S = s(ROCK, 0.48, 0.48, 0.52).old(SNOW, 0.55).var(0.08);
 const COPPER: S = s(METAL, 0.78, 0.44, 0.24).old(PATINA, 0.3).var(0.06);
@@ -122,7 +122,7 @@ fn house(k: &mut Kit) {
     k.stand(0.0, -0.4, 0.0, 6.4, 0.75, 5.4, 0.08, DARK);
     k.bx(v(0.0, 1.6, 0.0), v(5.2, 2.6, 4.2), 0.0, DARK.tone(0.8));
     for (z, sd) in [(2.2f32, 0.0f32), (-2.2, 180.0)] {
-        k.on(at(0.0, 0.32, z * 0.98), |k| k.on(ID.ry(sd).go(-2.75, 0.0, 0.0), |k| k.wall(5.5, 2.7, 0.55, 0.68, BLOCK, &|x, y| sd == 0.0 && (x - 2.75).abs() < 1.1 && y < 2.1, &|_| 9.0)));
+        k.on(at(0.0, 0.32, z * 0.98), |k| k.on(ID.ry(sd).go(-2.75, 0.0, 0.0), |k| k.wall(5.5, 2.7, 0.55, 0.68, BLOCK, &|x, y| sd == 0.0 && (x - 2.75).powi(2) + (y - 1.03).powi(2) < 0.75, &|_| 9.0)));
     }
     for (x, sd) in [(2.72f32, 90.0f32), (-2.72, -90.0)] {
         k.on(at(x, 0.32, 0.0).ry(sd).go(-2.0, 0.0, 0.0), |k| k.wall(4.0, 2.7, 0.55, 0.68, BLOCK, &|_, _| false, &|_| 9.0));
@@ -210,7 +210,7 @@ fn hammer(k: &mut Kit, l: f32, head: f32, m: S) {
 }
 fn dwarf(st: S) -> Fig {
     let mut f = Fig::new(st, st.tone(0.9), st.tone(0.76));
-    (f.robe, f.wide, f.hood, f.beard, f.head) = (false, 1.7, 2, 1.25, 1.65);
+    (f.robe, f.wide, f.hood, f.beard, f.head, f.cell) = (false, 1.7, 2, 1.25, 1.65, 0.064);
     f
 }
 fn statue(k: &mut Kit) {
@@ -222,7 +222,7 @@ fn statue(k: &mut Kit) {
         f.ra = Some((v(-0.42, 1.15, 0.16), v(-0.09, 1.02, 0.36)));
         f.make(k, &plain);
     });
-    k.on(at(0.0, 2.75, 0.62).rx(180.0), |k| hammer(k, 1.2, 0.72, COPPER));
+    k.on(at(0.0, 2.75, 0.56).rx(180.0), |k| hammer(k, 1.2, 0.72, COPPER));
     k.solid = Some(1.2);
 }
 /// Суворе обличчя предка: ширина ~2, висота ~3 (з бородою), виступає з площини XY.
@@ -342,7 +342,7 @@ fn big(k: &mut Kit) {
         });
         k.on(at(3.35, 9.6, 0.5), |k| lantern(k, 2.2));
     });
-    k.on(at(0.0, 14.2, -1.6).s(2.7), |k| face(k, 0.13, 1, s(ROCK, 0.56, 0.55, 0.57).old(SNOW, 0.4).var(0.0)));
+    k.on(at(0.0, 14.2, -1.6).s(2.7), |k| face(k, 0.16, 1, s(ROCK, 0.56, 0.55, 0.57).old(SNOW, 0.4).var(0.0)));
     for (x, y, w, h) in [(-4.6f32, 18.0f32, 5.0f32, 11.0f32), (4.7, 18.6, 5.2, 12.0), (0.0, 22.0, 7.0, 7.0)] {
         k.rock2(v(x, y, -4.0), v(w, h, 5.0), 2, 18, 0.5, CLIFF);
     }
@@ -629,7 +629,7 @@ fn m2(k: &mut Kit) {
 fn m3(k: &mut Kit) {
     k.stand(0.0, -0.4, 0.3, 22.5, 0.7, 5.0, 0.08, DARK);
     k.stand(0.0, 0.2, -0.1, 21.0, 0.4, 3.4, 0.06, BLOCK);
-    k.bx(v(0.0, 4.4, -1.25), v(20.2, 8.4, 0.9), 0.0, DARK.tone(0.7));
+    k.bx(v(0.0, 4.4, -1.25), v(20.2, 8.4, 0.9), 0.0, DARK.kind(BRICK));
     for (px, h) in [(-7.0f32, 7.0f32), (0.0, 9.2), (7.0, 7.0)] {
         k.on(at(px, 0.6, -0.72), |k| {
             for r in 0..(h / 1.0) as usize {

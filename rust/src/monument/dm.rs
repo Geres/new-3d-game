@@ -4,9 +4,9 @@ use super::parts::*;
 
 pub const KINDS: &[&str] = &["dm_arch", "dm_house", "dm_house2", "dm_statue", "dm_big", "dm_lamp", "dm_fence", "dm_banner", "dm_well", "dm_ruin", "dm_prop1", "dm_prop2", "dm_prop3", "dm_rock", "dm_bridge", "dm_shard", "dm_stall", "dm_m1", "dm_m2", "dm_m3", "dm_m4"];
 
-const OBS: S = s(GLASS, 0.13, 0.1, 0.12).var(0.12);
-const BASALT: S = s(ROCK, 0.24, 0.2, 0.2).old(ASH, 0.25).var(0.1);
-const DARK: S = s(STONE, 0.26, 0.21, 0.21).old(ASH, 0.2).var(0.08);
+const OBS: S = s(GLASS, 0.18, 0.14, 0.16).var(0.12);
+const BASALT: S = s(ROCK, 0.32, 0.27, 0.27).old(ASH, 0.25).var(0.1);
+const DARK: S = s(STONE, 0.34, 0.28, 0.28).old(ASH, 0.2).var(0.08);
 const LAVAC: S = s(LAVA, 1.0, 0.36, 0.08).glow(0.75);
 const EMBER: S = s(GLOW, 1.0, 0.42, 0.12).glow(0.62);
 const IRON: S = s(METAL, 0.3, 0.27, 0.27).old(RUST, 0.35).var(0.06);

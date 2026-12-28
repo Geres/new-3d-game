@@ -12,9 +12,9 @@ void fragment(){
 	vec2 px = max(abs(dFdx(UV)), abs(dFdy(UV))) * 1024.0;
 	ALPHA = clamp(t.a * (1.0 + max(log2(max(px.x, px.y)), 0.0) * 0.22), 0.0, 1.0);
 	ALPHA_SCISSOR_THRESHOLD = 0.45;
-	vec3 c = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2)) * clamp(dot(t.rgb, vec3(0.3, 0.6, 0.1)) / 0.146, 0.25, 2.4);
+	vec3 c = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2)) * clamp(dot(t.rgb, vec3(0.3, 0.6, 0.1)) / 0.125, 0.35, 2.4);
 	ALBEDO = c;
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	ROUGHNESS = 0.75; SPECULAR = 0.15;
-	BACKLIGHT = c * 0.5;
+	BACKLIGHT = c * 0.7;
 }

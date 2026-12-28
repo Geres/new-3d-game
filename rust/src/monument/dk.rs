@@ -4,9 +4,9 @@ use super::parts::*;
 
 pub const KINDS: &[&str] = &["dk_arch", "dk_house", "dk_house2", "dk_statue", "dk_big", "dk_lamp", "dk_fence", "dk_banner", "dk_well", "dk_ruin", "dk_prop1", "dk_prop2", "dk_prop3", "dk_rock", "dk_tree", "dk_bridge", "dk_stal", "dk_m1", "dk_m2", "dk_m3", "dk_m4"];
 
-const BLACK: S = s(STONE, 0.2, 0.18, 0.25).old(WEB, 0.12).var(0.07);
-const SLATE: S = s(STONE, 0.33, 0.29, 0.4).old(WEB, 0.18).var(0.08);
-const EDGE: S = s(GLASS, 0.17, 0.12, 0.25).var(0.06);
+const BLACK: S = s(STONE, 0.27, 0.24, 0.33).old(WEB, 0.12).var(0.07);
+const SLATE: S = s(STONE, 0.4, 0.35, 0.48).old(WEB, 0.18).var(0.08);
+const EDGE: S = s(GLASS, 0.23, 0.17, 0.33).var(0.06);
 const IRON: S = s(METAL, 0.42, 0.38, 0.5).var(0.05);
 const SILVER: S = s(METAL, 0.72, 0.7, 0.82).var(0.04);
 const WEBS: S = s(CLOTH, 0.82, 0.8, 0.9).var(0.02).glow(0.03);
@@ -486,7 +486,7 @@ fn m1(k: &mut Kit) {
             }
         });
         // жінка
-        k.on(at(0.0, 0.9, 1.35).s(3.5), |k| {
+        k.on(at(0.0, -0.35, 1.35).s(4.6), |k| {
             let mut f = Fig::new(st.tone(1.35), st.tone(1.05), st.tone(0.8));
             (f.robe, f.girl, f.hood, f.nod, f.cell, f.ears) = (true, true, 0, 26.0, 0.062, 1.0);
             f.la = Some((v(0.2, 1.22, 0.3), v(0.048, 1.6, 0.24)));
@@ -494,7 +494,7 @@ fn m1(k: &mut Kit) {
             f.make(k, &|p, c| c.cut(p.y - 1.02, 0.02));
             // сльози між пальцями
             for x in [-0.05f32, 0.05] {
-                k.tube(&[(v(x, 1.56, 0.3), 0.013), (v(x * 1.3, 1.3, 0.35), 0.008), (v(x * 1.6, 0.9, 0.42), 0.012), (v(x * 2.4, 0.08, 0.52), 0.02)], 5, LILAC);
+                k.tube(&[(v(x, 1.56, 0.3), 0.013), (v(x * 1.3, 1.3, 0.38), 0.008), (v(x * 1.6, 0.9, 0.52), 0.012), (v(x * 2.4, 0.32, 0.72), 0.02)], 5, LILAC);
             }
             // корона з кігтів
             k.both(|k, _| for (a, h) in [(8.0f32, 0.36f32), (30.0, 0.3), (55.0, 0.2)] {

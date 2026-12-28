@@ -10,7 +10,7 @@ const BARK: S = s(WOOD, 0.83, 0.82, 0.77).old(MOSS, 0.12).var(0.03);
 const PLANK: S = s(WOOD, 0.62, 0.53, 0.42).var(0.1);
 const SILVER: S = s(METAL, 0.8, 0.84, 0.88).var(0.03);
 const GOLD: S = s(METAL, 0.86, 0.68, 0.34).var(0.03);
-const LEAF: S = s(CLOTH, 0.6, 0.74, 0.62).var(0.16);
+const LEAF: S = s(CLOTH, 0.72, 0.84, 0.74).var(0.16);
 const GREEN: S = s(CLOTH, 0.42, 0.58, 0.28).var(0.18);
 const ROOF: S = s(TILE, 0.4, 0.56, 0.52).old(MOSS, 0.25).var(0.1);
 const LIGHT: S = s(GLOW, 0.8, 1.0, 0.9).glow(0.75);
@@ -223,7 +223,7 @@ fn statue(k: &mut Kit) {
 /// Прадерево: велетенський білий стовбур, домівки на гілках, висячі містки, ліхтарі.
 fn big(k: &mut Kit) {
     let h = 19.0;
-    let tips = trunk(k, h, 1.75, 1.0, 6, BARK);
+    let tips = trunk(k, h, 1.75, 1.0, 7, BARK);
     // брама між коренями
     k.on(at(0.0, 0.0, 2.35), |k| {
         k.arch(1.9, 1.5, 0.35, 1.3, 9, 0.5, 0.04, WHITE);
@@ -267,9 +267,10 @@ fn big(k: &mut Kit) {
         }
     }
     for (i, (p, _)) in tips.iter().enumerate() {
-        let r = k.d.r(2.3, 3.4);
-        let n = if i == tips.len() - 1 { 90 } else { 62 };
-        k.crown(*p + UP * 0.3, v(r, r * 0.62, r), n, 2.0, if i % 3 == 1 { LEAF.tone(1.12) } else { LEAF });
+        let r = k.d.r(2.5, 3.7);
+        let n = if i == tips.len() - 1 { 90 } else { 54 };
+        let out = v(p.x, 0.0, p.z).unit() * if i == tips.len() - 1 { 0.0 } else { 0.8 };
+        k.crown(*p + out + UP * 0.6, v(r, r * 0.62, r), n, 2.25, if i % 3 == 1 { LEAF.tone(1.12) } else { LEAF });
         // ліхтарі на ниточках
         let l = k.d.r(1.4, 3.2);
         let q = *p - UP * (l + 0.6);
@@ -585,15 +586,15 @@ fn m3(k: &mut Kit) {
     let st = WHITE.old(MOSS, 0.5).tone(0.96);
     for i in 0..6 {
         let a = 60.0 * i as f32 + k.d.j(6.0);
-        let q = k.d.r(1.75, 2.15);
+        let q = k.d.r(2.1, 2.5);
         let flip = if i % 2 == 0 { 1.0 } else { -1.0 };
-        k.on(ID.ry(a).go(0.0, 0.0, 6.2).ry(90.0 + k.d.j(12.0)).s3(q * flip, q, q), |k| deer(k, st));
+        k.on(ID.ry(a).go(0.0, 0.0, 6.9).ry(90.0 + k.d.j(12.0)).s3(q * flip, q, q), |k| deer(k, st));
     }
     k.lathe(O, &[(2.6, -0.3), (2.6, 0.12), (2.35, 0.2), (2.35, 0.42), (2.15, 0.46)], 20, WHITE);
     k.lathe(O, &[(1.0, 0.4), (0.8, 0.7), (1.35, 1.3), (1.45, 1.42), (1.2, 1.4), (0.9, 1.25)], 16, WHITE);
     k.gems(v(0.0, 1.25, 0.0), 0.8, 2.6, 6, s(GLASS, 0.62, 0.95, 0.85).glow(0.42));
     k.light(v(0.0, 2.6, 0.0), GLOWC, 13.0);
-    k.round(16, 8.9, 11.0, |k, i| {
+    k.round(16, 10.2, 11.0, |k, i| {
         let h = [1.1, 0.7, 1.5, 0.9][i % 4];
         k.rock2(v(0.0, h * 0.35, 0.0), v(0.8, h * 1.3, 0.7), 1, 9, 0.4, PALE.kind(ROCK).old(MOSS, 0.7));
     });
