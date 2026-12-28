@@ -162,6 +162,15 @@ class Old(Land):
     def move(s, i, x, z, yaw=None, r=None, **k):
         """Місце зі старого списку: номер зберігається, бо за ним пам'ятають дарунки."""
         p = dict(s.src['pois'][i], **k); kind = p['kind']
+        near = min((q for l in s.curves for q in l), key=lambda q: math.dist(q[:2], (x, z)))
+        side = dict(hamlet=15, altar=12, shrine=11, mark=13, well=8, school=12).get(kind, 0)
+        if math.dist(near[:2], (x, z)) < side - 3:
+            # дорога не має йти крізь хату чи вежу: місце відсувається вбік, туди, де вільніше
+            best = None
+            for k in range(24):
+                a = k * math.pi / 12; u, v = near[0] + math.cos(a) * side, near[1] + math.sin(a) * side; w = min(s.road(u, v), side) * 2 + min(s.gap(u, v), 12) * .5 - math.dist((u, v), (x, z)) * .15 - 30 * (not s.free(u, v, 8)) - 30 * s.hole(u, v, 12) - 30 * (max(abs(u), abs(v)) > 338)
+                if best is None or w > best[0]: best = (w, u, v)
+            x, z = best[1:]; yaw = None if yaw is None or kind != 'mark' else yaw
         r = r or dict(hamlet=20, altar=12, shrine=11, mark=12.5, well=7, view=9, school=11)[kind]
         if s.gap(x, z) > -r * .8: s.room(x, z, r, r, s.level(x, z))
         if yaw is None: c = min((q for l in s.curves for q in l), key=lambda q: math.dist(q[:2], (x, z)) + (9 if math.dist(q[:2], (x, z)) < 4 else 0)); yaw = math.degrees(math.atan2(c[0] - x, c[1] - z))
@@ -169,7 +178,7 @@ class Old(Land):
         s.take(x, z, q); s.flat(x, z, dict(hamlet=18, altar=8, shrine=6, mark=8, school=7).get(kind, 3))
     def rock(s, i, x, z):
         p = dict(s.src['stones'][i]);
-        if s.gap(x, z) > -3: s.room(x, z, 6.5, 6.5, s.level(x, z))
+        if s.gap(x, z) > -3 or not s.free(x, z, 2.4) or s.road(x, z) < 4: x, z = s.pick(x, z, 3.2, 4.6); s.busy.pop()
         p.update(x=round(x, 1), z=round(z, 1)); s.stones[i] = p; s.take(x, z, 3.2); s.flat(x, z, 2.5, 2)
     def tent(s, i, x, z, yaw=None):
         if yaw is None: c = min((q for l in s.curves for q in l), key=lambda q: math.dist(q[:2], (x, z)) + (9 if math.dist(q[:2], (x, z)) < 4 else 0)); yaw = math.degrees(math.atan2(c[0] - x, c[1] - z))
@@ -266,7 +275,7 @@ class Old(Land):
     # --- стіни
     def zone(s, kind, x, z, r, up=9, look=None, **k):
         """Край довкола доріг. Барва ґрунту береться та сама, що й у terrain.rs."""
-        s.out(kind, x, z, r, **dict(dict(up=up, soft=4.5, rough=2.5, peak=14, step=0, floor=.5, tint=look or LOOK.get(kind, [0, 0, 0, 0])), **k))
+        s.out(kind, x, z, r, **dict(dict(up=up, soft=6.5, rough=3.5, peak=14, step=0, floor=.5, tint=look or LOOK.get(kind, [0, 0, 0, 0])), **k))
     def wood(s, kind, names, size, tint, n, far=230, **k):
         """Ліс краю: густо по стінах, зрідка в самому коридорі."""
         for i, m in enumerate(names):
@@ -313,8 +322,8 @@ def write_sides(all_):
     p = R + '/rust/data/world.json'; l = open(p).read().split('\n')
     f = lambda v: json.dumps(round(float(v), 1))
     for i, t in enumerate(l):
-        m = re.match(r'\s*\{"id": "(\w+)", "land"', t)
-        if not m or m[1] not in all_: continue
+        m = re.match(r'\s*\{"id": "(\w+)", ', t)
+        if not m or m[1] not in all_ or '"spots"' not in t: continue
         q = all_[m[1]]; d = json.loads(t.rstrip().rstrip(','))
         if d.get('land') != q['land']: raise SystemExit(m[1])
         a, b = t.split('"spots": [', 1) if '"spots": [' in t else (t, None)

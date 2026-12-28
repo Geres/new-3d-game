@@ -1423,6 +1423,7 @@ async fn look_keep() {
 }
 /// До кожного місця, скрині, знахідки й ворога можна дійти пішки.
 async fn reach() {
+    let mut all = 0;
     for l in ["home", "city", "snow", "bog", "sand"] {
         {
             let mut s = gm();
@@ -1435,64 +1436,31 @@ async fn reach() {
         if g().land != l {
             go_land(l).await;
         }
-        const M: i32 = 1024;
         let x = w();
-        let mut free = vec![true; (M * M) as usize];
-        let wet = matches!(x.land, crate::terrain::Land::Home | crate::terrain::Land::Bog | crate::terrain::Land::Sand);
-        for j in 1..M - 1 {
-            for i in 1..M - 1 {
-                let (px, pz) = ((i - 512) as f32, (j - 512) as f32);
-                free[(j * M + i) as usize] = !(wet && x.t.height(px, pz) < crate::terrain::WATER - 0.55) && x.t.normal(px, pz).y > 0.72;
-            }
-        }
-        for q in &x.blockers {
-            let r = q[2].min(12.0);
-            for j in (q[1] - r).ceil() as i32..=(q[1] + r).floor() as i32 {
-                for i in (q[0] - r).ceil() as i32..=(q[0] + r).floor() as i32 {
-                    if dist2(i as f32, j as f32, q[0], q[1]) < r && (1..M - 1).contains(&(i + 512)) && (1..M - 1).contains(&(j + 512)) {
-                        free[((j + 512) * M + i + 512) as usize] = false;
-                    }
-                }
-            }
-        }
-        let cell = |p: Vector3| ((p.z.round() as i32 + 512).clamp(1, M - 2) * M + (p.x.round() as i32 + 512).clamp(1, M - 2)) as usize;
-        let mut seen = vec![false; (M * M) as usize];
-        let start = p().pos();
-        let mut q = vec![];
-        for (dx, dz) in (-3..=3).flat_map(|a| (-3..=3).map(move |b| (a, b))) {
-            let c = cell(start + v3(dx as f32, 0.0, dz as f32));
-            if free[c] && !seen[c] {
-                seen[c] = true;
-                q.push(c as i32);
-            }
-        }
-        while let Some(c) = q.pop() {
-            for n in [c - 1, c + 1, c - M, c + M] {
-                if (M..M * (M - 1)).contains(&n) && free[n as usize] && !seen[n as usize] {
-                    seen[n as usize] = true;
-                    q.push(n);
-                }
-            }
-        }
-        let near = |p: Vector3, r: f32| {
-            let k = r.ceil() as i32;
-            (-k..=k).any(|a| (-k..=k).any(|b| ((a * a + b * b) as f32) <= r * r && seen[cell(p + v3(a as f32, 0.0, b as f32))]))
-        };
+        let start = if l == "home" { [0.0, 86.0] } else { x.def.wild.as_ref().unwrap().gate_in };
+        let walk = crate::wild::Walk::new(&x, start);
         let mut bad = 0;
         for u in x.uses.iter() {
-            if !near(u.pos, u.r.max(1.5)) {
+            if !walk.hits(u.pos.x, u.pos.z, u.r.max(1.5)) {
                 bad += 1;
                 godot_print!("REACH {l}: «{}» {:.0},{:.0} y {:.1}", u.label, u.pos.x, u.pos.z, u.pos.y);
             }
         }
         for (id, s) in x.sites.iter() {
-            if !near(s.pos, 4.0) {
+            if !walk.hits(s.pos.x, s.pos.z, 4.0) {
                 bad += 1;
                 godot_print!("REACH {l}: ворог {id} {:.0},{:.0} y {:.1}", s.pos.x, s.pos.z, s.pos.y);
             }
         }
-        godot_print!("reach {l}: {} місць, недосяжних {bad}, відкрито {} тис. м²", x.uses.len() + x.sites.len(), seen.iter().filter(|q| **q).count() / 1000);
+        // рукотворне має стояти на своїй землі, а не в стіні
+        let h = x.def.wild.as_ref().unwrap().heart.unwrap();
+        for q in x.blockers.iter().filter(|q| q[2] > 0.65 && q[0] > h[0] && q[0] < h[2] && q[1] > h[1] && q[1] < h[3] && x.t.open(q[0], q[1]) > 0.8 && x.t.open(q[0], q[1]) < 4.0).step_by(3) {
+            godot_print!("REACH {l}: у стіні {:.0},{:.0} радіус {:.1}, край {:.1}", q[0], q[1], q[2], x.t.open(q[0], q[1]));
+        }
+        godot_print!("reach {l}: {} місць, недосяжних {bad}, відкрито {} тис. м²", x.uses.len() + x.sites.len(), walk.area() / 1000);
+        all += bad;
     }
+    assert!(all == 0, "недосяжних місць {all}");
 }
 async fn boxes() {
     for l in ["home", "city", "crypt", "snow", "bog", "sand"] {

@@ -32,6 +32,12 @@ void fragment(){
 	float r1 = texture(noise, vec2(p.x + p.y, wp.y * 2.2) * 0.06).r;
 	float r2 = texture(noise, vec2(p.x - p.y, wp.y * 3.0) * 0.17).r;
 	vec3 rock = mix(vec3(0.12, 0.12, 0.13), vec3(0.34, 0.325, 0.31), r1 * 0.6 + r2 * 0.4);
+	// пласти порід, мох і мул: кручі кожної землі мають своє обличчя
+	float bed = sin(wp.y * 1.15 + (a - 0.5) * 7.0 + (b - 0.5) * 1.6) * 0.5 + 0.5;
+	rock *= mix(1.0, 0.6 + 0.66 * smoothstep(0.25, 0.75, bed), clamp(0.34 + snow * 0.2 + sand * 0.5 - paved, 0.0, 1.0)) * (0.8 + 0.4 * a);
+	if (bog > 0.5) rock = mix(mix(vec3(0.055, 0.05, 0.032), vec3(0.17, 0.15, 0.09), r1 * 0.7 + r2 * 0.4), vec3(0.075, 0.12, 0.035), smoothstep(0.42, 0.62, b * 0.6 + r2 * 0.4));
+	else if (snow + sand + paved < 0.5) rock = mix(rock, vec3(0.12, 0.17, 0.055), 0.7 * smoothstep(0.5, 0.66, b * 0.55 + a * 0.45));
+	if (paved > 0.5) rock = mix(vec3(0.13, 0.135, 0.155), vec3(0.31, 0.315, 0.34), r1 * 0.6 + r2 * 0.4) * (0.78 + 0.44 * a);
 	vec3 ashc = mix(vec3(0.085, 0.08, 0.085), vec3(0.25, 0.235, 0.23), b * 0.5 + c * 0.5);
 	float edge = (b - 0.5) * 0.9 + (c - 0.5) * 0.6;
 	vec3 col = grass;
@@ -48,7 +54,7 @@ void fragment(){
 		vec3 sn = mix(vec3(0.38, 0.235, 0.095), vec3(0.54, 0.37, 0.175), smoothstep(0.25, 0.75, a * 0.55 + b * 0.45));
 		col = sn * (0.9 + 0.12 * rip) * (0.93 + 0.14 * c);
 		dirt = mix(vec3(0.36, 0.25, 0.14), vec3(0.5, 0.38, 0.23), b * 0.7 + c * 0.3);
-		rock = mix(vec3(0.25, 0.14, 0.085), vec3(0.5, 0.32, 0.19), r1 * 0.6 + r2 * 0.4);
+		rock = mix(vec3(0.24, 0.115, 0.062), vec3(0.53, 0.32, 0.18), r1 * 0.6 + r2 * 0.4) * (0.6 + 0.62 * smoothstep(0.25, 0.75, bed)) * (0.8 + 0.4 * a);
 	}
 	vec3 tint = vec3(UV, UV2.x);
 	col = mix(col, tint * (0.72 + 0.56 * (b * 0.6 + c * 0.4)), UV2.y * smoothstep(0.25, 0.6, a * 0.5 + b * 0.5 + 0.12));
@@ -78,11 +84,17 @@ void fragment(){
 		sn = mix(sn, tint * (0.65 + 0.6 * c), warm * smoothstep(0.24, 0.36, b * 0.7 + c * 0.3 + warm * 0.05));
 		sn = mix(sn, pathc, smoothstep(0.35, 0.65, COLOR.r + edge * 0.5));
 		sn = mix(sn, icec, ice);
-		w_r = smoothstep(0.24, 0.42, slope + edge * 0.12);
+		w_r = smoothstep(0.26, 0.40, slope + edge * 0.2);
 		w_ice = ice;
 		w_warm = warm;
-		col = mix(sn, rock * vec3(0.95, 1.0, 1.1), w_r);
-		ro = mix(0.85, 0.12, ice);
+		// сніг тримається на пластах, а в крижаних краях по скелі застигли водоспади
+		float ledge = smoothstep(0.52, 0.7, bed * 0.55 + c * 0.35 + b * 0.25) * smoothstep(0.75, 0.45, slope);
+		float frozen = smoothstep(0.12, 0.2, tint.b - tint.r) * smoothstep(0.25, 0.5, UV2.y);
+		float fall = frozen * smoothstep(0.42, 0.6, texture(noise, vec2((p.x + p.y) * 0.09, wp.y * 0.012)).r + b * 0.12);
+		vec3 cliff = mix(rock * vec3(0.9, 0.98, 1.12), sn, ledge * 0.85);
+		cliff = mix(cliff, mix(vec3(0.17, 0.36, 0.5), vec3(0.6, 0.8, 0.9), r2), fall * 0.9);
+		col = mix(sn, cliff, w_r);
+		ro = mix(mix(0.85, 0.12, ice), 0.16, fall * w_r);
 	}
 	if (bog > 0.5) ro = mix(0.92, 0.35, smoothstep(0.45, 0.8, COLOR.b + edge * 0.35));
 	if (wet > 0.5){
@@ -118,8 +130,9 @@ void fragment(){
 			float k = clamp((abs(nn.x) - abs(nn.z)) * 4.0 + 0.5, 0.0, 1.0);
 			vec2 u1 = vec2(wp.x, -wp.y) * 0.2;
 			vec2 u2 = vec2(wp.z, -wp.y) * 0.2;
-			lay(2.0, w_r * (1.0 - k), u1, dFdx(u1), dFdy(u1), tone, rel);
-			lay(2.0, w_r * k, u2, dFdx(u2), dFdy(u2), tone, rel);
+			float face = paved > 0.5 ? 6.0 : 2.0;
+			lay(face, w_r * (1.0 - k), u1, dFdx(u1), dFdy(u1), tone, rel);
+			lay(face, w_r * k, u2, dFdx(u2), dFdy(u2), tone, rel);
 		}
 		col *= mix(vec3(1.0), pow(tone / 0.42, vec3(1.25)), near);
 		vec3 t = normalize(vec3(1.0, 0.0, 0.0) - nn * nn.x);

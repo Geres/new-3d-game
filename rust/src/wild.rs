@@ -1118,6 +1118,12 @@ impl World {
             } else if solid > 0.0 {
                 taken.add(x, z, solid);
             }
+            let turn_ = if s.face {
+                let o = |a: f32, b: f32| self.t.open(x + a, z + b);
+                (o(-3.0, 0.0) - o(3.0, 0.0)).atan2(o(0.0, -3.0) - o(0.0, 3.0)) + (turn_ - PI) * 0.05
+            } else {
+                turn_
+            };
             let ax = v3(a.cos(), 0.0, a.sin());
             let b = Basis::from_axis_angle(ax, rad(lean * s.lean)) * Basis::from_axis_angle(Vector3::UP, turn_);
             let t = xform(b.scaled(Vector3::ONE * size), v3(x, y0 + dy - s.sink * size * (0.6 + 0.4 * sink), z));
@@ -1266,8 +1272,8 @@ impl Walk {
                 alt[0][k] = g;
                 let mut ok = t.normal(x, z).y > 0.70 && g > WATER - 0.5;
                 // міст Вільшанки складено руками
-                if t.land == Land::Home && (x - 18.0).abs() < 1.8 && (-32.0..=-9.0).contains(&z) {
-                    (ok, alt[0][k]) = (true, 1.5_f32.max(g));
+                if t.land == Land::Home && (x - 18.0).abs() < 3.5 && (-32.0..=-10.0).contains(&z) {
+                    (ok, alt[0][k]) = ((x - 18.0).abs() < 1.5, 1.5_f32.max(g));
                 }
                 for (e, d) in t.decks.iter().enumerate().filter(|q| q.1.open.get()) {
                     if let Some(y) = d.over(x, z, -0.3) {
@@ -1294,7 +1300,7 @@ impl Walk {
         }
         for q in &w.blockers {
             // колони й стіни однаково займають землю, а поміст лише коли стоять поруч за висотою
-            let r = q[2].min(14.0) + 0.3;
+            let r = q[2].min(14.0) + 0.45;
             for j in (q[1] - r).ceil() as i32..=(q[1] + r).floor() as i32 {
                 for i in (q[0] - r).ceil() as i32..=(q[0] + r).floor() as i32 {
                     if dist2(i as f32, j as f32, q[0], q[1]) < r && i.abs() < h && j.abs() < h {

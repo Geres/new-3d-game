@@ -863,6 +863,9 @@ pub struct Scatter {
     /// Висить під склепінням.
     #[serde(default)]
     pub hang: bool,
+    /// Обличчям до коридору.
+    #[serde(default)]
+    pub face: bool,
     /// Плаває на поверхні рідини.
     #[serde(default)]
     pub float: bool,
