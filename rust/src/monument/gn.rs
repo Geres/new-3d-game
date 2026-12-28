@@ -227,7 +227,7 @@ fn statue(k: &mut Kit) {
 }
 /// Суворе обличчя предка: ширина ~2, висота ~3 (з бородою), виступає з площини XY.
 fn face(k: &mut Kit, cell: f32, var: usize, m: S) {
-    let glow = RUNE.glow(0.5);
+    let glow = S { c: [0.5, 0.88, 1.0], g: 0.75, a: 0.0, ..m };
     let f = |p: V| {
         let q = v(p.x.abs(), p.y, p.z);
         let mut c = Clay::new(m);
