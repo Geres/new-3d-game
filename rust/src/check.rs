@@ -2136,6 +2136,13 @@ async fn walk() {
 }
 /// Нові землі: від входу досяжне все, що має бути досяжне, і героїня справді проходить головну дорогу пішки.
 /// L=salt,deep лише ці землі; RUN=0 без прогулянки.
+/// Що стоїть поруч: перешкоди й мости біля точки.
+fn around(x: f32, z: f32, r: f32) -> String {
+    let w = w();
+    let b: Vec<String> = w.blockers.iter().map(|q| (dist2(q[0], q[1], x, z) - q[2], q)).filter(|q| q.0 < r).map(|(d, q)| format!("{:.0},{:.0} r{:.1} за {d:.1}", q[0], q[1], q[2])).take(6).collect();
+    let d: Vec<String> = w.t.decks.iter().filter(|d| d.open.get()).filter_map(|d| d.over(x, z, 3.0).map(|y| { let q = d.local(x, z); format!("{} {:.2}/{:.1} вис. {y:.1}", d.kind, q.0, q.1) })).collect();
+    format!("нахил {:.2}, перешкоди {b:?}, мости {d:?}", w.t.normal(x, z).y)
+}
 async fn roads() {
     let only = std::env::var("L").unwrap_or_default();
     let mut bad = 0;
@@ -2170,13 +2177,18 @@ async fn roads() {
                 if miss > 5 {
                     continue;
                 }
-                godot_print!("ROAD {l}: не дійти: {n} {x:.0},{z:.0} висота {:.1}, край {:.1}", w().t.height(x, z), w().t.open(x, z));
+                godot_print!("ROAD {l}: не дійти: {n} {x:.0},{z:.0} висота {:.1}, край {:.1}; {}", w().t.height(x, z), w().t.open(x, z), around(x, z, 6.0));
             }
         }
         // міст, до якого дійшли лише з одного боку, і є місцем розриву
         for (k, d) in w().t.decks.iter().enumerate().filter(|q| q.1.open.get()) {
             let e = [d.a, d.b].map(|p| walk.hits(p.x, p.z, 2.0));
-            if e[0] != e[1] || (!e[0] && miss == 0) {
+            // зійти з мосту: на землю за обома кінцями теж має бути дорога
+            let f = v2(d.b.x - d.a.x, d.b.z - d.a.z).normalized() * 3.0;
+            let e = [e[0] && walk.hits(d.a.x - f.x, d.a.z - f.y, 1.6), e[1] && walk.hits(d.b.x + f.x, d.b.z + f.y, 1.6)];
+            // причал кінчається над водою, і це не розрив
+            let sea = |p: Vector3, k: f32| w().t.height(p.x + f.x * k, p.z + f.y * k) < crate::terrain::WATER;
+            if !sea(d.a, -1.0) && !sea(d.b, 1.0) && (e[0] != e[1] || (!e[0] && miss == 0)) {
                 let f = v2(d.b.x - d.a.x, d.b.z - d.a.z).normalized();
                 let h = |p: Vector3, s: f32| [1.0, 0.0, -1.0, -2.0].map(|k| w().t.height(p.x + f.x * k * s, p.z + f.y * k * s));
                 godot_print!("ROAD {l}: розрив на мосту {} {:?} → {:?} дійшли {e:?}; земля біля кінців {:.1?} {:.1?}", d.kind, d.a, d.b, h(d.a, 1.0), h(d.b, -1.0));
@@ -2234,7 +2246,7 @@ async fn stroll(l: &str, way: &[[f32; 2]]) -> i32 {
                 i = k;
             }
         }
-        let t = way[(i + 3).min(way.len() - 1)];
+        let t = way[(i + if w().t.deck(pos).is_some() { 3 } else { 2 }).min(way.len() - 1)];
         pm().yaw = (-(t[0] - pos.x)).atan2(-(t[1] - pos.z));
         idle = if i > was { 0 } else { idle + 1 };
         // уперлася в кут: як людина, бере то лівіше, то правіше
@@ -2249,7 +2261,7 @@ async fn stroll(l: &str, way: &[[f32; 2]]) -> i32 {
         let fell = pos.y < floor - 1.5 || pos.y < crate::terrain::WATER - 1.2;
         if fell || idle > 150 {
             bad += 1;
-            godot_print!("ROAD {l}: {} біля {:.1},{:.1} висота {:.1}, земля {:.1}; ціль {:.1},{:.1}", if fell { "випала" } else { "застрягла" }, pos.x, pos.z, pos.y, floor, t[0], t[1]);
+            godot_print!("ROAD {l}: {} біля {:.1},{:.1} висота {:.1}, земля {:.1}; ціль {:.1},{:.1}; {}", if fell { "випала" } else { "застрягла" }, pos.x, pos.z, pos.y, floor, t[0], t[1], around(pos.x, pos.z, 1.5));
             i = (i + 12).min(way.len() - 1);
             idle = 0;
             let q = way[i];

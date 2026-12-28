@@ -32,7 +32,7 @@ class Land:
         s.d = dict(title=title, town=None, riding=True, music=music, cycle=cycle, stone_base=600 + 100 * n, pref='z_' + id + '_',
                    sites=[], stones=[], finds=[], boxes=[], flats=[], roads=[], lakes=[], zones=[], pois=[], camps=[])
         s.w = dict(base=base, kin=kin, walls=walls, size=384, liquid=liquid, water=-0.15 if liquid else None, path=[], lanes=[], halls=[], outs=[], cuts=[], mounds=[], decks=[], spots={}, decor=[], scatter=[], lamps=[])
-        s.town = town; s.names = {}; s.curves = []; s.busy = []; s.main = []; s.mids = []; s.shut = []
+        s.town = town; s.names = {}; s.curves = []; s.busy = []; s.main = []; s.mids = []; s.shut = []; s.doors = []
     # --- рельєф
     def lane(s, pts, hw=10.0, main=False, road=True):
         """Дорога: точки (x, z, висота[, півширина])."""
@@ -43,6 +43,20 @@ class Land:
             s.main = c; s.w['path'] = [[p[0], p[1]] for p in l]
         if road: s.d['roads'].append([[round(p[0], 1), round(p[1], 1)] for p in l])
         return c
+    def paths(s, names, ring=(), k=.5):
+        """Стежки там, де земля з островів: від мосту до мосту через кожну залу; у залах `ring` ще й коло."""
+        for n in names:
+            x, z, y, rx, rz = s.names[n]; ends = []
+            for d in s.w['decks']:
+                for p in (d['a'], d['b']):
+                    if math.hypot((p[0] - x) / (rx + 7), (p[2] - z) / (rz + 7)) < 1.05 and s.gap(p[0], p[2]) < 6: ends.append((p[0], p[2]))
+            if n in ring: s.d['roads'].append([[round(x + math.cos(a * math.pi / 8) * rx * k, 1), round(z + math.sin(a * math.pi / 8) * rz * k, 1)] for a in range(17)])
+            for p in ends:
+                e = (x, z)
+                if n in ring:
+                    a = math.atan2((p[1] - z) / rz, (p[0] - x) / rx); e = (x + math.cos(a) * rx * k, z + math.sin(a) * rz * k)
+                m = ((p[0] + e[0]) / 2 + (p[1] - e[1]) * .08, (p[1] + e[1]) / 2 - (p[0] - e[0]) * .08)
+                s.d['roads'].append([[round(v, 1) for v in q] for q in (p, m, e)])
     def walk(s, pts):
         """Головна дорога там, де земля з островів: сама лінія, без насипу."""
         s.main = bend([[p[0], p[1], p[2] if len(p) > 2 else 0., 5.] for p in pts]); s.w['path'] = [[float(p[0]), float(p[1])] for p in pts]
@@ -111,7 +125,7 @@ class Land:
     def gates(s, a, b):
         s.w['gate_in'], s.w['gate_out'] = list(map(float, a)), list(map(float, b))
         for p in (a, b):
-            if s.gap(*p) > -7: s.w['halls'].append([float(p[0]), float(p[1]), 9.5, 9.5, 0., s.near(*p)[2] if s.gap(*p) > 4 else s.floor(*p), 0.])
+            if s.gap(*p) > -7: s.doors.append(len(s.w['halls'])); s.w['halls'].append([float(p[0]), float(p[1]), 9.5, 9.5, 0., s.near(*p)[2] if s.gap(*p) > 4 else s.floor(*p), 0.])
             s.take(*p, 7); s.flat(*p, 5)
     def site(s, id, x, z, yaw=None):
         if yaw is None:
@@ -257,6 +271,10 @@ class Land:
         for i, (x, z) in enumerate(l): s.spot(f'npc{i+1}', x, z)
     # --- запис
     def done(s):
+        # майданчик брами лежить на висоті дороги, що до неї веде (її могли додати й після брами)
+        for i in s.doors:
+            h = s.w['halls'][i]; q = min((q for c in s.curves for q in c), key=lambda q: math.dist(q[:2], h[:2]), default=None)
+            if q and math.dist(q[:2], h[:2]) < 14: h[5] = round(q[2], 2)
         s.spot('in', *s.near(*s.w['gate_in'])[:2], 0); i = min(4, len(s.main) - 1); s.w['spots']['in'] = [round(s.main[i][0], 1), round(s.main[i][1], 1)]
         s.spot('out', *s.main[-4][:2], 0)
         for i, (x, z) in enumerate(s.mids[:6]): s.w['spots'][f'mid{i+1}'] = [round(x, 1), round(z, 1)]
