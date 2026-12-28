@@ -332,6 +332,9 @@ impl Kit {
     }
     pub fn raw(&mut self, p: [V; 3], n: [V; 3], uv: [[f32; 2]; 3], m: [S; 3]) {
         let t = self.t;
+        // нормаль, що не порахувалась (полюс, складка), замінює нормаль самої грані
+        let face = (p[1] - p[0]).cross(p[2] - p[0]).unit();
+        let n = n.map(|q| if q.dot(q).is_finite() && q.dot(q) > 1e-6 { q } else { face });
         let mk = |i: usize| Vert { p: t.p(p[i]), n: t.n(n[i]), uv: uv[i], c: [m[i].c[0].min(1.0), m[i].c[1].min(1.0), m[i].c[2].min(1.0), m[i].g], k: m[0].k as f32, a: m[0].old as f32 + m[i].a.clamp(0.0, 0.98) };
         let q = [mk(0), mk(1), mk(2)];
         let area = (q[1].p - q[0].p).cross(q[2].p - q[0].p).len();
@@ -1221,7 +1224,7 @@ impl Kit {
         for t in &mut self.tris {
             for q in t.iter_mut() {
                 let o = shade(q.p, q.n);
-                let k = lerp(0.34, 1.08, o.powf(0.85)) * lerp(0.84, 1.0, step(0.0, 0.9, q.p.y));
+                let k = lerp(0.42, 1.08, o.powf(0.85)) * lerp(0.88, 1.0, step(0.0, 0.9, q.p.y));
                 let k = lerp(k, 1.0, (q.c[3] * 1.4).min(1.0));
                 (0..3).for_each(|i| q.c[i] = (q.c[i] * k).min(1.0));
                 // у кутках більше моху й пилу

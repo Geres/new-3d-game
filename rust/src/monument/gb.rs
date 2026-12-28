@@ -597,8 +597,8 @@ fn rock(k: &mut Kit) {
             for i in 0..8 {
                 let a = i as f32 * 2.4 + x;
                 let y = h * (0.06 + 0.86 * (i as f32 / 8.0));
-                let rr = r * (1.05 - 0.75 * (y / h).powf(1.8)) * 0.94;
-                let q = k.d.r(0.8, 1.5);
+                let rr = r * (1.05 - 0.75 * (y / h).powf(1.8)) * 1.04;
+                let q = k.d.r(1.0, 1.7);
                 let m = any(k);
                 k.on(at(a.sin() * rr, y, a.cos() * rr).ry(a.to_degrees() + k.d.j(25.0)).rx(k.d.j(24.0)).rz(k.d.j(30.0)), |k| match i % 6 {
                     0 => k.bx(O, v(q * 1.4, q, q * 0.9), 0.07, m),

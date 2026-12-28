@@ -4,7 +4,7 @@ use super::parts::*;
 
 pub const KINDS: &[&str] = &["an_arch", "an_house", "an_house2", "an_statue", "an_big", "an_lamp", "an_fence", "an_banner", "an_well", "an_ruin", "an_prop1", "an_prop2", "an_prop3", "an_rock", "an_tree", "an_bridge", "an_stairs", "an_m1", "an_m2", "an_m3", "an_m4"];
 
-const WHITE: S = s(STONE, 0.93, 0.91, 0.86).var(0.025);
+const WHITE: S = s(STONE, 0.89, 0.87, 0.82).var(0.025);
 const CREAM: S = s(STONE, 0.84, 0.79, 0.69).var(0.04);
 const GOLD: S = s(METAL, 0.98, 0.76, 0.32).var(0.03);
 const ROSE: S = s(METAL, 0.9, 0.62, 0.42).var(0.03);
@@ -195,7 +195,7 @@ fn statue(k: &mut Kit) {
     plinth(k, 0.85, 1.3);
     k.on(at(0.0, 1.28, 0.0).s(1.75), |k| {
         let mut f = Fig::new(WHITE, WHITE.tone(0.97), GOLD);
-        (f.robe, f.hood) = (true, 0);
+        (f.robe, f.hood, f.cell) = (true, 0, 0.062);
         f.la = Some((v(0.27, 1.16, 0.14), v(0.03, 1.06, 0.3)));
         f.ra = Some((v(-0.27, 1.16, 0.14), v(-0.03, 1.0, 0.3)));
         f.make(k, &plain);
