@@ -283,14 +283,14 @@ def wing_feather(span=1.05, c1=(.72, .68, .60), c2=(.62, .42, .16), n=15, up=.32
         for i in range(m):
             t = (i + .5) / m; b = P[int(t * 59)]; a = -1.52 + t * 1.42; l = l0 * (.62 + .50 * np.sin(np.pi * min(t * 1.05, 1) * .72)) * span / 1.05; u = V(np.cos(a), np.sin(a), -.05); u /= np.linalg.norm(u); s = V(-u[1], u[0], 0); nn = np.cross(u, s); q = b + u * l * .5 + V(0, 0, z); R = np.stack([s, u, nn], 1)
             cc2 = c2 if row < 2 and tipc is None else tipc or cc; L.append(add(ell(q, (wd * span * (1.12 + .25 * t), l * .56, .0092 * span ** .5), R), cc, .001, (lambda b, u, l, cc, c2: lambda p: 1 + (ss(l * .55, l * .95, (p - b) @ u))[:, None] * (np.array(c2[:3]) / np.array(cc[:3]) - 1))(b, u, l, cc, cc2)))
-    return mesh(L, (-.01, -span * .72, -.33), (span * 1.25, up + span * .32, -.08), .0072 * span, 11000, .03)
+    return mesh(L, (-.01, -span * .72, -.33), (span * 1.72, up + span * .34, -.08), .0072 * span, 11000, .03)
 @gear
-def wings_white(): return twin(wing_feather())
+def wings_white(): return twin(wing_feather(.98, up=.56))
 @gear
-def wings_gold(): return twin(wing_feather(1.35, (.70, .52, .24), (.80, .42, .08, METAL), 17, .42))
+def wings_gold(): return twin(wing_feather(1.12, (.66, .47, .20), (.72, .36, .06, METAL), 17, .74))
 @gear
 def wings_fire():
-    a = twin(wing_feather(1.0, (1., .34, .06, .05), (1., .62, .16, .0), 13, .55)); b = move(twin(wing_feather(.85, (1., .24, .03, .05), (1., .55, .10, .0), 12, .1)), (0, -.06, -.03), rot(x=0)); c = move(twin(wing_feather(.62, (1., .20, .03, .05), (1., .5, .1, .0), 10, -.25)), (0, -.16, .0)); return join(a, b, c)
+    a = twin(wing_feather(.92, (.95, .20, .03, .05), (1., .50, .10, .0), 13, .82)); b = move(twin(wing_feather(.82, (.85, .13, .02, .05), (1., .40, .06, .0), 12, .22)), (0, -.06, -.03), rot(x=0)); c = move(twin(wing_feather(.62, (.75, .09, .015, .05), (1., .32, .04, .0), 10, -.25)), (0, -.16, .0)); return join(a, b, c)
 def wing_bat(span=1.1, c=(.18, .02, .02), bone=(.05, .02, .02, GLOSS), up=.45, tear=0., fingers=4):
     """Ліве перетинчасте крило."""
     A0 = V(.05, .05, -.12); E = V(span * .30, up * .55, -.22); W = V(span * .52, up, -.22); F = [V(span * x, y * span, -.25) for x, y in ((1.02, .22), (.92, -.16), (.68, -.42), (.38, -.55))][:fingers]
@@ -307,15 +307,15 @@ def wing_bat(span=1.1, c=(.18, .02, .02), bone=(.05, .02, .02, GLOSS), up=.45, t
         for a, m, f in ribs:
             for u, v in ((a, m), (m, f)): e = (v - u)[:2]; t = np.clip(((p[:, :2] - u[:2]) @ e) / (e @ e), 0, 1); q = np.minimum(q, np.hypot(*(p[:, :2] - u[:2] - t[:, None] * e).T))
         z = -.225 - .035 * np.clip(q / (.16 * span), 0, 1) - .10 * np.clip(.35 * span - p[:, 0], 0, 1) * -1.
-        for i, h in enumerate(hole): d = np.maximum(d, (.035 + .02 * (i % 3)) * span - np.hypot(*(p[:, :2] - h).T) - .012 * noise(p, 30))
+        for i, h in enumerate(hole): d = np.maximum(d, (.022 + .014 * (i % 3)) * span - np.hypot((p[:, 0] - h[0]) * 1.5 + (p[:, 1] - h[1]) * .5, (p[:, 1] - h[1]) * .55) - .05 * span * (noise(p, 9 / span ** .5) - .5))
         return np.maximum(d, np.abs(p[:, 2] - z) - .0085 * span ** .4)
     L.append(add(web, c, .004, lambda p: (.45 + .75 * noise(p * [1, 1, .1], 9)) * (.75 + .35 * noise(p, 45)))); return mesh(L, (-.01, -span * .66, -.36), (span * 1.08, up + span * .2, -.05), .0085 * span ** .6, 8500, .04)
 @gear
-def wings_bat(): return twin(wing_bat())
+def wings_bat(): return twin(wing_bat(1.0, up=.70))
 @gear
 def wings_imp(): return twin(wing_bat(.62, (.24, .035, .02), up=.26, fingers=3))
 @gear
-def wings_arch(): return twin(wing_bat(1.75, (.13, .010, .012), up=.80, tear=.35))
+def wings_arch(): return twin(wing_bat(1.42, (.13, .010, .012), up=1.22, tear=.3))
 @gear
 def wings_moth():
     """Крильця дивоцвіту для Матері Пущі: листя замість пір'я."""
@@ -374,10 +374,13 @@ def pads_fur():
     return twin(mesh(L, (.06, -.12, -.24), (.39, .16, .11), .0062, 4500, .03))
 @gear
 def pads_gold():
-    w = lambda p: .8 + .3 * noise(p, 30); L = []
-    for i in range(3): c = (.205 + i * .030, .015 - i * .048, -.065); L.append(add(cut(ell(c, (.105 - i * .006, .080, .112 - i * .006), rot(z=-24)), ell(c, (.095 - i * .006, .070, .102 - i * .006), rot(z=-24)), box((c[0], c[1] - .13, -.065), (.3, .115, .3), rot(z=-24))), (1, 1, 1, METAL), .001, w))
-    L += [add(both(shell(ell((.205, .015, -.065), (.106, .081, .113), rot(z=-24)), .006), box((.19, .003, -.065), (.3, .010, .3), rot(z=-24))), GOLD, .002), add(sph((.255, .075, -.065), .022), GOLD, .004)]
-    return twin(mesh(L, (.07, -.18, -.2), (.37, .13, .07), .0056, 4200, .03))
+    """Наплічники лусками: чотири сталеві пластини з золотим краєм і гребенем."""
+    C = (.62, .60, .56, METAL); w = lambda p: .8 + .3 * noise(p, 30); a = V(.200, .010, -.065); L = []
+    for i in range(4):
+        c = a + V(i * .036, .022 - i * .020, 0); r = lambda k, i=i: (.112 - i * .008 + k, .098 - i * .007 + k, .118 - i * .008 + k); y = -.020 - i * .022; R = rot(z=-20)
+        L += [add(cut(both(shell(ell(c, r(0), R), .006), half((0, -1, 0), -y)), box((c[0] - .16, 0, -.065), (.09, .3, .3))), C, 0, w), add(both(both(shell(ell(c, r(.002), R), .010), lambda p, y=y: np.abs(p[:, 1] - y - .006) - .008), lambda p, c=c: c[0] - .07 - p[:, 0]), GOLD, .002)]
+    L += [add(curve([a + V(-.05, .10, 0), a + V(.02, .150, 0), a + V(.10, .120, 0)], [.006, .012, .004]), GOLD, .006), add(ell(a + V(.03, .06, .098), (.030, .030, .014)), (.35, .03, .03, GLOSS), .002), add(tor(a + V(.03, .06, .100), .031, .006, (0, 0, 1)), GOLD, .002)]
+    return twin(mesh(L, (.04, -.18, -.22), (.42, .20, .09), .0056, 5200, .03))
 @gear
 def pads_leaf():
     L = []
@@ -386,11 +389,13 @@ def pads_leaf():
     L.append(add(ell((.195, .03, -.065), (.06, .035, .09), rot(z=-25)), (.38, .36, .28), .01)); return twin(mesh(L, (.08, -.11, -.22), (.36, .12, .09), .0052, 3400, .03))
 @gear
 def plate_gold():
-    """Нагрудник із сонцем; від spine_03 (y 1.311)."""
-    w = lambda p: .8 + .3 * noise(p, 30); b = lambda k: lambda p: np.minimum(ell((0, .055, -.012), (.165 + k, .175 + k, .135 + k))(p), mx(ell((.062, .085, .035), (.085 + k, .080 + k, .095 + k)))(p))
-    L = [add(cut(b(.012), b(.0), box((0, .30, 0), (.075, .10, .3)), mx(box((.24, .12, 0), (.07, .12, .3))), box((0, -.23, 0), (.3, .11, .3))), (1, 1, 1, METAL), 0, w), add(both(shell(b(.014), .004), box((0, -.112, 0), (.3, .012, .3))), GOLD, .003), add(cyl((0, .075, .10), (0, .075, .155), .036), SUN, .002)]
-    for i in range(12): a = i / 12 * 6.283; L.append(add(both(cone((np.cos(a) * .040, .075 + np.sin(a) * .040, .128), (np.cos(a) * .085, .075 + np.sin(a) * .085, .118), .008, .001), shell(b(.012), .02)), GOLD, .002))
-    return mesh(L, (-.21, -.14, -.18), (.21, .24, .19), .0058, 6500, .04)
+    """Нагрудник із ребром, комірцем і невеликим сонцем; від spine_03 (y 1.311)."""
+    C = (.62, .60, .56, METAL); w = lambda p: .8 + .3 * noise(p, 30); c = V(0, .030, -.020); b = lambda k: lambda p: np.minimum(ell(c, (.172 + k, .195 + k, .136 + k))(p), mx(ell((.070, .085, .045), (.082 + k, .078 + k, .066 + k)))(p))
+    keep = lambda p: np.maximum(np.maximum(p[:, 1] - .165 + .35 * np.clip(.10 - np.abs(p[:, 0]), 0, 1), -.125 - .22 * np.abs(p[:, 0]) - p[:, 1]), np.hypot((np.abs(p[:, 0]) - .235) * 1., (p[:, 1] - .11) * .9) * -1 + .088)
+    L = [add(both(shell(b(.010), .006), keep), C, 0, w), add(both(shell(b(.013), .008), lambda p: np.abs(keep(p) + .008) - .007), GOLD, .002), add(cap((0, -.12, .128), (0, .11, .128), .009, .005), GOLD, .010)]
+    L += [add(both(shell(b(.013), .006), lambda p, y=y: np.abs(p[:, 1] - y + .28 * np.abs(p[:, 0])) - .004), GOLD, .001) for y in (-.03, -.075)]
+    q = V(0, .075, .128); L += [add(ell(q, (.026, .026, .012)), SUN, .001), add(tor(q, .030, .006, (0, 0, 1)), GOLD, .002)] + [add(cone(q + V(np.cos(a) * .034, np.sin(a) * .034, 0), q + V(np.cos(a) * (.066 if i % 2 else .052), np.sin(a) * (.066 if i % 2 else .052), -.010), .0075, .001), GOLD, .001) for i, a in enumerate(np.arange(12) / 12 * 6.283)]
+    return mesh(L, (-.21, -.20, -.18), (.21, .20, .17), .0052, 8000, .04)
 @gear
 def plate_rib():
     """Чорні лати з ребрами для нежиті й орків."""
@@ -467,8 +472,8 @@ def drum():       # великий бубон спереду; від spine_02
     return mesh(L, (-.25, -.30, -.10), (.25, .38, .5), .0072, 7000, .05)
 @gear
 def tail_imp(): # від таза
-    L = [add(curve([(0, .02, -.10), (0, -.10, -.27), (.05, -.30, -.36), (.12, -.38, -.50), (.12, -.26, -.62), (.08, -.14, -.66)], [.030, .024, .018, .014, .011, .008]), (1, 1, 1), 0, lambda p: .7 + .4 * noise(p, 30)), add(ell((.075, -.09, -.67), (.012, .055, .038), rot(x=12)), (.35, .3, .3), .008)]
-    return mesh(L, (-.06, -.44, -.74), (.18, .07, -.04), .0062, 1700, .04)
+    L = [add(curve([(0, .02, -.09), (.03, -.06, -.27), (.16, -.24, -.42), (.36, -.27, -.48), (.50, -.08, -.46), (.49, .10, -.40)], [.034, .028, .021, .016, .012, .008]), (1, 1, 1), 0, lambda p: .7 + .4 * noise(p, 30)), add(cone((.49, .06, -.40), (.44, .24, -.36), .046, .002), (.10, .07, .07, GLOSS), .010), add(cone((.49, .09, -.40), (.57, .03, -.41), .018, .002), (.10, .07, .07, GLOSS), .008), add(cone((.49, .09, -.40), (.42, .03, -.40), .018, .002), (.10, .07, .07, GLOSS), .008)]
+    return mesh(L, (-.06, -.34, -.58), (.64, .28, -.04), .0066, 2200, .04)
 @gear
 def claws():      # лівий кулак: пазурі
     return mesh([add(curve([(.105, -.010, z), (.150, -.018, z * 1.2), (.180, -.045, z * 1.25)], [.010, .008, .001]), HORN) for z in (-.040, -.013, .013, .038)], (.08, -.07, -.07), (.21, .02, .07), .0036, 800, .02)
@@ -478,6 +483,31 @@ def hoof():       # ліва ратиця замість стопи (від foot
     r = np.random.default_rng(3)
     for i in range(26): a = r.uniform(0, 6.283); L.append(add(cap((np.sin(a) * .048, .03, np.cos(a) * .05), (np.sin(a) * .072, -.035, np.cos(a) * .080 + .01), .015, .003), (1, 1, 1), .008, w))
     return mesh(L, (-.11, -.10, -.12), (.11, .10, .15), .0050, 2400, .04)
+
+@gear
+def barrel():       # бочка замість лат; від spine_01 (y 1.072): дірки для рук і шиї, шпичаки по боках
+    r0 = lambda y: .235 + .045 * np.cos(np.clip(y / .33, -1, 1) * 1.45); w = lambda p: (.5 + .7 * noise(p * [5, .5, 5], 12)) * (1 - .5 * (np.abs((np.arctan2(p[:, 0], p[:, 2]) * 3.02 + 9) % .5 - .25) > .225))
+    q = lambda p: np.hypot(p[:, 0], p[:, 2] + .02); L = [add(lambda p: np.maximum(np.abs(q(p) - r0(p[:, 1] - .03)) - .014, np.abs(p[:, 1] - .03) - .33), (.26, .13, .055), 0, w), sub(mx(ell((.27, .27, -.06), (.10, .12, .11))), .01)]
+    for y in (-.24, -.06, .30): L.append(add(lambda p, y=y: np.maximum(np.abs(q(p) - r0(y - .03) - .012) - .010, np.abs(p[:, 1] - y) - .022), IRON, .002, lambda p: .6 + .8 * noise(p, 18)))
+    for y, n in ((-.15, 8), (.10, 8)):
+        for i in range(n): a = (i + (.5 if y > 0 else 0)) / n * 6.283; u = V(np.sin(a), 0, np.cos(a)); c = V(0, y, -.02) + u * .27; L += [add(cone(c, c + u * .115, .024, .002), STEEL, .006)] if not (y > 0 and abs(u[0]) > .8) else []
+    L += [add(mx(cap((.12, .34, .14), (.13, .47, -.02), .016)), LEATHER, .004), add(mx(cap((.12, .34, -.19), (.13, .47, -.06), .016)), LEATHER, .004), add(box((.07, -.02, .262), (.045, .035, .02), rot(y=14)), (.45, .36, .10), .003)]
+    return mesh(L, (-.42, -.33, -.44), (.42, .50, .40), .0075, 9000, .05)
+@gear
+def maw():          # паща в череві пожирача (від spine_01, широке тіло); всередині горить вкрадена магія
+    c = V(0, .04, .20); lip = (.20, .035, .05); L = [add(ell(c + (0, 0, -.05), (.175, .135, .085)), (.17, .05, .13), 0, lambda p: .7 + .5 * noise(p, 24))]
+    ring_ = [c + V(np.cos(a) * .142, np.sin(a) * .100, .012 - .05 * np.cos(a) ** 2) for a in np.linspace(0, 6.283, 25)]; L += [add(curve(ring_, [.026]), lip, .02, lambda p: .7 + .5 * noise(p, 40)), sub(ell(c + (0, 0, .035), (.128, .086, .085)), .012, (.05, .004, .02)), add(ell(c + (0, 0, -.045), (.10, .066, .02)), (.22, .55, 1., GLOW))]
+    for i in range(22): a = i / 22 * 6.283 + .1; b = c + V(np.cos(a) * .128, np.sin(a) * .088, .022 - .05 * np.cos(a) ** 2); k = .55 if i % 2 else .82; L.append(add(cone(b, c + V(np.cos(a) * .128 * (1 - k * .62), np.sin(a) * .088 * (1 - k * .80), .055 - .04 * np.cos(a) ** 2), .0135, .001), (.64, .55, .36, GLOSS), .003))
+    L += [add(curve([c + (0, -.05, .0), c + (.02, -.085, .075), c + (.05, -.17, .095), (.02, -.20, .33)], [.034, .032, .024, .006]), (.50, .06, .14, GLOSS), .01, lambda p: .7 + .5 * noise(p, 40))]
+    return mesh(L, (-.21, -.26, .02), (.21, .22, .38), .0050, 9000, .03)
+@gear
+def eyes():         # вогники в очницях черепа (від Head)
+    return mesh([add(mx(ell((.030, .076, .072), (.0125, .0115, .010))), (1, 1, 1, GLOW))], (-.06, .05, .05), (.06, .10, .10), .0022, 500, .01)
+@gear
+def flame_neck():   # холодне полум'я замість голови (від neck_01)
+    r = np.random.default_rng(4); L = [add(ell((0, .04, 0), (.055, .05, .055)), (1, 1, 1, .05))]
+    for i in range(13): a = r.uniform(0, 6.28); h = r.uniform(.16, .40); d = V(np.sin(a), 0, np.cos(a)); L.append(add(curve([d * .035 + V(0, .02, 0), d * .060 + V(0, h * .45, 0), d * .02 + V(r.normal(0, .02), h, -.04)], [.034, .026, .002]), (1, 1, 1, .05), .02, lambda p: 1.1 - 1.6 * np.clip(p[:, 1], 0, .5)))
+    return mesh(L, (-.14, -.03, -.16), (.14, .46, .14), .0060, 2600, .03)
 
 
 # =============== ЗБРОЯ (руків'я в нулі, вздовж y) ===============
@@ -680,7 +710,7 @@ def sh_orc():
 if __name__ == '__main__':
     who = sys.argv[1:] or list(G); t0 = time.time()
     import importlib
-    for mod in ('beasts',):
+    for mod in ('beasts', 'frames'):
         try: m = importlib.import_module(mod); G.update({k: v for k, v in m.G.items()})
         except ModuleNotFoundError: pass
     for k in (sys.argv[1:] or list(G)):

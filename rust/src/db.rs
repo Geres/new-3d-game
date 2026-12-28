@@ -189,6 +189,19 @@ pub struct Mount {
     pub seat: [f32; 2],
     #[serde(default)]
     pub paint: Vec<[f32; 4]>,
+    /// Оздоби звіра (див. `gear` в beast.rs) і решта залоги: хто ще сидить на спині.
+    #[serde(default)]
+    pub trim: Vec<String>,
+    #[serde(default)]
+    pub crew: Vec<Crew>,
+}
+/// Ще один вершник: вигляд, місце таза й поворот у градусах.
+#[derive(Deserialize, Clone, Debug)]
+pub struct Crew {
+    pub look: Look,
+    pub at: [f32; 3],
+    #[serde(default)]
+    pub yaw: f32,
 }
 impl Look {
     pub fn size(&self) -> f32 {

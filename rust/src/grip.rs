@@ -23,7 +23,7 @@ pub fn kind(d: &Look) -> Option<&'static str> {
         Some(m) if m.starts_with("+p_") => "pole",
         Some(m) if m.starts_with("+s_") => "staff",
         Some(m) if m.starts_with("+c_") => "cross",
-        Some(m) if m.starts_with("+l_") => "spear",
+        Some(m) if m.starts_with("+l_") => if shield { "guard" } else { "spear" },
         Some(m) if m.starts_with("+h_") => "heavy",
         Some("@spear") if shield => "guard",
         Some("@spear") => "spear",

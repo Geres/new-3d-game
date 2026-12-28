@@ -129,6 +129,7 @@ pub fn reshape(sk: &mut Gd<Skeleton3D>, kind: &str) {
                 if nm.is_empty() { skin.get_bind_bone(i).max(0) as usize } else { sk.find_bone(&nm).max(0) as usize }
             })
             .collect();
+        let bust = m.has_meta("bust") && f.wide > 1.05;
         let shape = F.with(|x| x.borrow().shapes.get(&key).cloned()).unwrap_or_else(|| {
             let bend = |v: Vector3, w: &[f32], b: &[i32], nrm: Vector3| -> (Vector3, Vector3) {
                 let (mut p, mut q) = (Vector3::ZERO, Vector3::ZERO);
@@ -142,6 +143,11 @@ pub fn reshape(sk: &mut Gd<Skeleton3D>, kind: &str) {
                     }
                 }
                 let mut p = if sum > 0.0 { p / sum } else { v };
+                // низ шиї ховається під одяг: інакше в широких народів він проступає крізь сорочку
+                if bust {
+                    let k = lerp(0.7, 1.0, ss(1.485, 1.545, v.y));
+                    p = v3(p.x * k, p.y - (1.0 - k) * 0.05, -0.02 + (p.z + 0.02) * k);
+                }
                 if f.belly > 0.0 && nrm.z > -0.3 {
                     let (x, y) = (v.x / 0.17, (v.y - 1.08) / 0.13);
                     if v.x.abs() < 0.3 && v.y > 0.85 && v.y < 1.4 {
@@ -194,7 +200,9 @@ fn warp(mesh: &Gd<Mesh>, bend: impl Fn(Vector3, &[f32], &[i32], Vector3) -> (Vec
         }
         a.set(ArrayType::VERTEX.ord() as usize, &PackedVector3Array::from(pv).to_variant());
         a.set(ArrayType::NORMAL.ord() as usize, &PackedVector3Array::from(pn).to_variant());
-        let flags = if per == 8 { ArrayFormat::FLAG_USE_8_BONE_WEIGHTS } else { ArrayFormat::from_ord(0) };
+        // додаткові набори розгорток лежать у CUSTOM, їхній вид записано в прапорцях
+        let own = mesh.clone().try_cast::<ArrayMesh>().map_or(0, |m| m.surface_get_format(i).ord()) & (0xfff << 13);
+        let flags = ArrayFormat::from_ord(own | if per == 8 { ArrayFormat::FLAG_USE_8_BONE_WEIGHTS.ord() } else { 0 });
         out.add_surface_from_arrays_ex(PrimitiveType::TRIANGLES, &a).flags(flags).done();
         let last = out.get_surface_count() - 1;
         if let Some(m) = mesh.surface_get_material(i) {
@@ -207,7 +215,11 @@ fn warp(mesh: &Gd<Mesh>, bend: impl Fn(Vector3, &[f32], &[i32], Vector3) -> (Vec
 // ---------- матеріали ----------
 /// Виліплене: колір у вершинах, прозорість кольору каже, чи це світло, метал, чи матове.
 pub fn clay(dye: Color, glow: f32, flap: f32, ghost: f32) -> Gd<Material> {
-    let key = format!("clay {dye:?} {glow} {flap} {ghost}");
+    clay_at(dye, glow, flap, ghost, 0.0)
+}
+/// `low` — звідки знизу привид починає танути.
+fn clay_at(dye: Color, glow: f32, flap: f32, ghost: f32, low: f32) -> Gd<Material> {
+    let key = format!("clay {dye:?} {glow} {flap} {ghost} {low}");
     if let Some(m) = F.with(|f| f.borrow().mats.get(&key).cloned()) {
         return m;
     }
@@ -217,6 +229,7 @@ pub fn clay(dye: Color, glow: f32, flap: f32, ghost: f32) -> Gd<Material> {
     m.set_shader_parameter("flap", &flap.to_variant());
     if ghost > 0.0 {
         m.set_shader_parameter("ghost", &ghost.to_variant());
+        m.set_shader_parameter("low", &low.to_variant());
     }
     let m: Gd<Material> = m.upcast();
     F.with(|f| f.borrow_mut().mats.insert(key, m.clone()));
@@ -281,6 +294,7 @@ pub fn head(sk: &mut Gd<Skeleton3D>, d: &Look, name: &str, k: &str, tone: &str) 
     let dye = d.skin.unwrap_or(rgba(1.0, 1.0, 1.0, 0.0));
     for mut m in meshes(&src) {
         crate::art::adopt(sk, &mut m);
+        m.set_meta("bust", &true.to_variant());
         for i in 0..m.get_mesh().unwrap().get_surface_count() {
             let n = m.get_active_material(i).map(|x| x.get_name().to_string()).unwrap_or_default();
             let q = match n.as_str() {
@@ -314,8 +328,9 @@ fn lit(c: Color) -> Gd<Material> {
 pub fn piece(name: &str, dye: Color, glow: f32, flap: f32, ghost: f32) -> Gd<Node3D> {
     let n = inst(&format!("res://assets/races/{name}.glb"));
     for mut m in meshes(&n) {
+        let low = if ghost > 0.0 { m.get_mesh().unwrap().get_aabb().position.y } else { 0.0 };
         for i in 0..m.get_mesh().unwrap().get_surface_count() {
-            m.set_surface_override_material(i, &clay(dye, glow, flap, ghost));
+            m.set_surface_override_material(i, &clay_at(dye, glow, flap, ghost, low));
         }
         if ghost > 0.0 {
             no_shadow(&mut m);
@@ -323,7 +338,7 @@ pub fn piece(name: &str, dye: Color, glow: f32, flap: f32, ghost: f32) -> Gd<Nod
     }
     n
 }
-/// Оздоба з виліпленої речі: `+назва|кістка|x,y,z|градуси|розмір|r,g,b,світло|мах`.
+/// Оздоба з виліпленої речі: `+назва|кістка|x,y,z|градуси|розмір|r,g,b,світло|мах|прозорість`.
 /// Місце й поворот задано в осях постаті (x ліворуч, y вгору, z уперед) від суглоба кістки.
 pub fn put(sk: &mut Gd<Skeleton3D>, s: &str) {
     let mut p = s.trim_start_matches('+').split('|');
@@ -332,13 +347,14 @@ pub fn put(sk: &mut Gd<Skeleton3D>, s: &str) {
     let size = parse(p.next());
     let c = parse(p.next());
     let flap = parse(p.next()).first().copied().unwrap_or(0.0);
+    let ghost = parse(p.next()).first().copied().unwrap_or(0.0);
     let size = match size.len() {
         3 => v3(size[0], size[1], size[2]),
         1 => Vector3::ONE * size[0],
         _ => Vector3::ONE,
     };
     let dye = if c.len() >= 3 { rgb(c[0], c[1], c[2]) } else { Color::WHITE };
-    let mut n = piece(name, dye, c.get(3).copied().unwrap_or(1.0), flap, 0.0);
+    let mut n = piece(name, dye, c.get(3).copied().unwrap_or(1.0), flap, ghost);
     let i = sk.find_bone(bone);
     assert!(i >= 0, "немає кістки {bone}");
     let inv = sk.get_bone_global_rest(i).basis.orthonormalized().inverse();
@@ -412,4 +428,62 @@ pub fn cloud(kind: &str, k: f32) -> Gd<Node3D> {
     p.set_amount(n);
     p.set_lifetime(life);
     p.upcast()
+}
+
+// ---------- політ ----------
+/// Крилаті люди: ноги вільно звисають, постать погойдується над землею. Працює після рухів, тож удари рук лишаються ті самі.
+#[derive(GodotClass)]
+#[class(base=SkeletonModifier3D, init)]
+pub struct Hover {
+    t: f32,
+    /// Кістка, поворот у спокої, розмах гойдання.
+    legs: Vec<(i32, Basis, Basis, f32, f32)>,
+    hip: i32,
+    base: Basis,
+    base_: Base<SkeletonModifier3D>,
+}
+#[godot_api]
+impl ISkeletonModifier3D for Hover {
+    fn process_modification_with_delta(&mut self, dt: f64) {
+        self.t += dt as f32;
+        let Some(mut sk) = self.base().get_skeleton() else { return };
+        if self.legs.is_empty() {
+            self.hip = sk.find_bone("pelvis");
+            self.base = sk.get_bone_global_rest(sk.get_bone_parent(self.hip).max(0)).basis.orthonormalized();
+            for (b, a, s) in [("thigh_l", -0.28f32, 0.07f32), ("thigh_r", 0.10, 0.09), ("calf_l", 0.62, 0.08), ("calf_r", 0.42, 0.1), ("foot_l", 0.75, 0.05), ("foot_r", 0.7, 0.05)] {
+                let i = sk.find_bone(b);
+                let g = sk.get_bone_global_rest(i).basis.orthonormalized();
+                let up = sk.get_bone_global_rest(sk.get_bone_parent(i)).basis.orthonormalized();
+                self.legs.push((i, up.inverse(), g, a, s));
+            }
+        }
+        for (k, (i, up, g, a, s)) in self.legs.iter().enumerate() {
+            let w = a + s * (self.t * 1.9 + k as f32 * 0.8).sin();
+            sk.set_bone_pose_rotation(*i, (*up * Basis::from_axis_angle(Vector3::RIGHT, w) * *g).orthonormalized().get_quaternion());
+        }
+        let p = sk.get_bone_pose_position(self.hip);
+        sk.set_bone_pose_position(self.hip, p + self.base.inverse() * v3(0.0, (self.t * 2.4).sin() * 0.035, 0.0));
+    }
+}
+/// Піднімає крилату людину над землею.
+pub fn hover(root: &mut Gd<Node3D>, sk: &mut Gd<Skeleton3D>, lift: f32) {
+    let mut h = Hover::new_alloc();
+    h.set_name("Hover");
+    sk.add_child(&h);
+    sk.set_position(v3(0.0, lift, 0.0));
+    root.set_meta("lift", &lift.to_variant());
+}
+/// Убитий крилатий падає на землю.
+pub fn fall(root: &Gd<Node3D>) {
+    if !root.has_meta("lift") {
+        return;
+    }
+    let sk = root.get_node_as::<Skeleton3D>("Skeleton3D");
+    root.clone().remove_meta("lift");
+    let mut t = root.clone().create_tween();
+    t.set_parallel();
+    let mut q = t.tween_property(&sk, "position:y", &0.0f32.to_variant(), 0.55);
+    q.set_trans(tween::TransitionType::QUAD);
+    q.set_ease(tween::EaseType::IN);
+    t.tween_property(&sk.get_node_as::<Hover>("Hover"), "influence", &0.0f32.to_variant(), 0.3);
 }
