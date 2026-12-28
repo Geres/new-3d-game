@@ -315,6 +315,7 @@ fn shut() {
     HUD.with(|h| *h.borrow_mut() = None);
     player::put(None);
     world::put(None);
+    crate::wild::drop_all();
     NEAR.with(|n| *n.borrow_mut() = None);
     SIEGE.set(None);
     LOCK.set(false);
@@ -745,6 +746,7 @@ pub async fn go_land(to: &'static str) {
     snd::play("magic", 0.9);
     let from = g().land;
     let (x, z, yaw) = match (to, from.s()) {
+        _ if crate::wild::NEW.contains(&to) => crate::wild::arrive(to, &from).unwrap(),
         ("city", "crypt") => (30.0, -28.0, PI),
         ("city", "snow") => (10.0, -69.0, PI),
         ("city", _) => (1.0, 73.0, 0.0),

@@ -414,8 +414,9 @@ open(D+'tale.json','w',encoding='utf8').write(rows(out)+'\n')
 t=open(D+'battles.json',encoding='utf8').read(); B=json.loads(t)['battles']
 ours=lambda k: k in battles or re.match(r'^(r_)?(salt|pale|deep|drown|silver|under|steppe|dump|ashsea|cloud|rift)(_|\d)|^fin_|^last$',k)
 keep={k:v for k,v in B.items() if not ours(k)}
-if all(u in U for b in battles.values() for u,_ in b['enemies']+b.get('phase2',{}).get('summon',[])) or '--force' in sys.argv: keep.update(battles)
-else: warn.append('бої не записано: у units.json ще немає всіх загонів')
+miss=[k for k,b in battles.items() if any(u not in U for u,_ in b['enemies']+b.get('phase2',{}).get('summon',[]))]
+keep.update({k:b for k,b in battles.items() if k not in miss or '--force' in sys.argv})
+if miss: warn.append(f'боїв не записано: {len(miss)}, у units.json ще немає їхніх загонів')
 open(D+'battles.json','w',encoding='utf8').write('{\n "battles": {\n'+',\n'.join(f'  "{k}": {j(v)}' for k,v in keep.items())+'\n }\n}\n')
 a=[x for x in sys.argv[1:] if not x.startswith('-')]
 if a: open(a[0],'w',encoding='utf8').write('# Сценарій «Попіл і Присяга»\n\nКлюч біля репліки: назва звукового файлу `game/assets/voice/<ключ>.ogg` (для чоловічого роду, де слова різняться, `<ключ>.m.ogg`). `{а~б}`: жіночий і чоловічий рід. ГЕРОЙ: обрана героїня чи герой.\n'+'\n'.join(script)+'\n')

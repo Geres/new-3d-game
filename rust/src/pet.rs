@@ -210,7 +210,7 @@ pub fn follow(dt: f32) {
         } else {
             q.face = angle_to(q.face, yaw, (dt * 2.5).min(1.0));
         }
-        let ground = y(pos.x, pos.z);
+        let ground = crate::terrain::footing(pos);
         let floor = if at.y - y(at.x, at.z) > 0.8 && (at - pos).length() < 5.0 { at.y } else { ground };
         // літун погойдується, а бігун тримається землі
         pos.y = floor + if d_.lift > 0.0 { d_.lift + (q.t * 2.2).sin() * 0.12 } else { 0.0 };

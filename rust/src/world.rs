@@ -154,6 +154,7 @@ pub struct World {
     pub sand: Option<crate::sand::Sand>,
     /// Люди й речі великої історії.
     pub tale: crate::tale::Cast,
+    pub wild: Option<crate::wild::Wild>,
     /// Будівлі застави: що вже стоїть і якого рівня.
     pub keep: HashMap<Id, (i32, Gd<Node3D>, Vec<Gd<CollisionShape3D>>)>,
     /// Мешканці з завданнями: супутники звідси йдуть.
@@ -323,6 +324,7 @@ impl World {
             Land::Snow => 53,
             Land::Bog => 88,
             Land::Sand => 64,
+            Land::Wild(k) => 200 + k as u64,
         };
         let mut w = World {
             land,
@@ -352,6 +354,7 @@ impl World {
             bog: None,
             sand: None,
             tale: Default::default(),
+            wild: None,
             keep: HashMap::new(),
             folk: HashMap::new(),
             sides: HashMap::new(),
@@ -373,6 +376,7 @@ impl World {
             Land::Snow => w.build_snow(ld).await,
             Land::Bog => w.build_bog(ld).await,
             Land::Sand => w.build_sand(ld).await,
+            Land::Wild(_) => w.build_wild(ld).await,
         }
         w.side_folk();
         ld.step(0.86, "Обживаю далекі терени").await;
@@ -380,7 +384,8 @@ impl World {
         ld.step(0.9, "Саджу далекі ліси").await;
         w.far_wood();
         w.boxes();
-        for s in &w.def.sites {
+        // бої нових земель дописує сюжет: чого ще немає в таблиці, те не стоїть
+        for s in w.def.sites.iter().filter(|s| db().battles.contains_key(&s.id)) {
             w.site(s.id, s.x, s.z, s.yaw);
         }
         w.board();
@@ -404,7 +409,7 @@ impl World {
             return;
         }
         self.tamed.1 = n;
-        let k = [0.7, 1.0, 1.25][g::cfg().look()] * if matches!(self.land, Land::Snow | Land::Bog) { 0.8 } else { 1.0 };
+        let k = [0.7, 1.0, 1.25][g::cfg().look()] * if matches!(self.land.base(), Land::Snow | Land::Bog) { 0.8 } else { 1.0 };
         for c in self.root.get_children().iter_shared() {
             if self.tamed.0.insert(c.instance_id()) {
                 tame(&c, k);
@@ -658,9 +663,9 @@ impl World {
     fn gap(&self, x0: f32, z0: f32) -> (f32, f32) {
         let ok = |x: f32, z: f32| {
             let p = on(x, z);
-            self.blockers.iter().all(|q| dist2(q[0], q[1], x, z) > q[2] + 1.7) && self.uses.iter().all(|u| dist2(u.pos.x, u.pos.z, x, z) > u.r + 2.6) && self.t.normal(x, z).y > 0.9 && p.y > 0.4 && (self.land == Land::City || self.t.river(x, z) > 9.0)
+            self.blockers.iter().all(|q| dist2(q[0], q[1], x, z) > q[2] + 1.7) && self.uses.iter().all(|u| dist2(u.pos.x, u.pos.z, x, z) > u.r + 2.6) && self.t.normal(x, z).y > 0.9 && p.y > 0.4 && (self.land == Land::City || self.t.river(x, z) > 9.0) && self.t.open(x, z) < -2.0
         };
-        (0..400).map(|k| (k as f32 * 2.4, 0.9 * (k as f32).sqrt())).map(|(a, r)| (x0 + r * a.cos(), z0 + r * a.sin())).find(|q| ok(q.0, q.1)).unwrap_or((x0, z0))
+        (0..900).map(|k| (k as f32 * 2.4, 0.9 * (k as f32).sqrt())).map(|(a, r)| (x0 + r * a.cos(), z0 + r * a.sin())).find(|q| ok(q.0, q.1)).unwrap_or((x0, z0))
     }
     /// Покинуте гніздо з чотирма малятами чекає, доки хтось обере собі помічника.
     fn nest(&mut self) {
@@ -747,6 +752,7 @@ impl World {
             self.age_in = 2.0;
             self.dangers();
             self.revive(p);
+            self.unlock(false);
         }
         if !self.def.cycle {
             // під туманом і під землею неба не видно, але час іде
@@ -793,7 +799,8 @@ impl World {
     }
     /// 0 удень, 1 уночі.
     pub fn dark(&self) -> f32 {
-        if self.def.cycle { 1.0 - ss(-0.14, 0.12, sun_height()) } else { 1.0 }
+        let cave = self.wild.as_ref().map_or(0.0, |w| w.cave);
+        if self.def.cycle { (1.0 - ss(-0.14, 0.12, sun_height())).max(cave * 0.8) } else { 1.0 }
     }
     /// Нічні вороги: стоять лише поночі й один раз за ніч.
     fn nights(&mut self, p: Vector3) {

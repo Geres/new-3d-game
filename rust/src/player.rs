@@ -97,6 +97,7 @@ impl Player {
         cam.set_far(match crate::world::ready().then(|| crate::world::w().land) {
             Some(Land::Snow) => 320.0,
             Some(Land::Bog) => 270.0,
+            Some(l @ Land::Wild(_)) => crate::wild::sight(l),
             _ => 420.0,
         });
         cam.set_near(0.15);
@@ -192,7 +193,7 @@ impl Player {
             let ry = self.vis.get_rotation().y;
             // на мосту кінь стоїть на дошках, а не в річці
             let deck = pos.y >= 1.4 && (pos.x - 18.0).abs() <= 2.4;
-            self.horse.set_position(if deck { pos } else { v3(pos.x, y(pos.x, pos.z), pos.z) });
+            self.horse.set_position(if deck { pos } else { v3(pos.x, crate::terrain::footing(pos), pos.z) });
             self.horse.set_rotation(v3(0.0, ry, 0.0));
             let side = Basis::from_axis_angle(Vector3::UP, ry) * v3(1.3, 0.0, 0.0);
             self.body.set_position(pos + side);
@@ -205,7 +206,7 @@ impl Player {
             if self.horse.get_position().distance_to(pos) > 3.0 {
                 snd::pitched("horn", 0.25, 1.8);
             }
-            self.body.set_position(v3(pos.x, pos.y.max(y(pos.x, pos.z)), pos.z));
+            self.body.set_position(v3(pos.x, pos.y.max(crate::terrain::footing(pos)), pos.z));
             self.face = self.vis.get_rotation().y;
             self.horse.reparent_ex(&self.vis).keep_global_transform(false).done();
             self.horse.set_transform(Transform3D::IDENTITY);
@@ -236,7 +237,7 @@ impl Player {
         let v = self.body.get_velocity();
         let mut hv = v3(v.x, 0.0, v.z).move_toward(dir * top, dt * if self.mounted { 14.0 } else { 26.0 });
         let nx = pos + hv.normalized_or_zero() * 0.9;
-        if (hv.length() > 0.1 && self.t.blocked(pos, nx)) || nx.x.abs().max(nx.z.abs()) > crate::terrain::EDGE {
+        if (hv.length() > 0.1 && self.t.blocked(pos, nx)) || nx.x.abs().max(nx.z.abs()) > crate::terrain::edge() {
             hv = Vector3::ZERO;
         }
         let vy = if self.body.is_on_floor() { -1.0 } else { v.y - 22.0 * dt };

@@ -1052,6 +1052,30 @@ pub async fn news() {
     }
 }
 
+/// Усі місця історії на землі: люди, цілі, знахідки, побічні завдання. Для перевірки.
+pub fn places(land: &str) -> Vec<(String, f32, f32)> {
+    let mut l = vec![];
+    let t = &db().tale;
+    for q in t.lands.get(land).into_iter().chain(t.finale.get(land)) {
+        l.extend(q.npcs.iter().map(|n| (format!("npc:{}", n.id), n.x, n.z)));
+        for s in &q.steps {
+            l.extend(s.at.at().map(|p| (format!("step:{}", s.id), p[0], p[1])));
+            l.extend(s.n.iter().enumerate().map(|(k, p)| (format!("step:{}:{k}", s.id), p[0], p[1])));
+        }
+    }
+    for d in db().side.iter().filter(|d| d.land == *land) {
+        l.push((format!("side:{}", d.id), d.x, d.z));
+        l.extend(d.spots.iter().enumerate().map(|(k, s)| (format!("side:{}:{k}", d.id), s.x, s.z)));
+    }
+    l
+}
+/// Номер людини, до якої веде крок.
+pub fn npc_of(s: &Step) -> Option<usize> {
+    chapter(&g().land)?.1.npcs.iter().position(|n| n.id == *s.at.name())
+}
+pub fn foe_of(s: &Step) -> Id {
+    Id::new(s.at.name())
+}
 /// Перевірка даних: люди, бої, порядок земель, місця. Повертає всі знайдені помилки.
 pub fn faults() -> Vec<String> {
     let mut e = vec![];

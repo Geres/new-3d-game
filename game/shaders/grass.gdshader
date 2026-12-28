@@ -7,6 +7,11 @@ uniform float paved = 0.0;
 uniform float snow = 0.0;
 uniform float bog = 0.0;
 uniform float sand = 0.0;
+// нові землі: барви ґрунту й кінчиків стебел
+uniform float wild = 0.0;
+uniform vec3 low = vec3(0.1);
+uniform vec3 high = vec3(0.3);
+uniform vec4 tip = vec4(0.0);
 uniform float reach = 46.0;
 uniform vec3 hero = vec3(9999.0);
 varying vec3 soil;
@@ -20,6 +25,7 @@ vec3 land(vec2 p, vec4 tint){
 	float c = textureLod(noise, p * 0.31 + 0.7, 1.0).r;
 	vec3 col = mix(vec3(0.115, 0.19, 0.045), vec3(0.27, 0.31, 0.085), smoothstep(0.3, 0.72, a * 0.6 + b * 0.4));
 	col *= 0.78 + 0.44 * c;
+	if (wild > 0.5) col = mix(low, high, smoothstep(0.3, 0.72, a * 0.6 + b * 0.4)) * (0.8 + 0.4 * c);
 	if (bog > 0.5) col = mix(col, mix(vec3(0.075, 0.115, 0.045), vec3(0.16, 0.2, 0.075), smoothstep(0.3, 0.7, b * 0.6 + c * 0.4)), 0.8);
 	if (sand > 0.5) col = mix(vec3(0.38, 0.235, 0.095), vec3(0.54, 0.37, 0.175), smoothstep(0.25, 0.75, a * 0.55 + b * 0.45));
 	col = mix(col, tint.rgb * (0.72 + 0.56 * (b * 0.6 + c * 0.4)), tint.a * smoothstep(0.25, 0.6, a * 0.5 + b * 0.5 + 0.12));
@@ -66,8 +72,9 @@ void fragment(){
 	ALPHA_SCISSOR_THRESHOLD = 0.42;
 	float lum = dot(t.rgb, vec3(0.3, 0.55, 0.15));
 	float leafy = smoothstep(0.1, 0.35, (t.g - max(t.r, t.b)) / max(t.g, 0.01));
-	vec3 blade = soil * mix(vec3(1.0), vec3(0.80, 1.0, 0.72), up * (1.0 - snow)) * clamp(0.45 + lum * 2.9, 0.4, 1.4) * mix(0.8, 1.12, up);
+	vec3 blade = soil * mix(vec3(1.0), vec3(0.80, 1.0, 0.72), up * (1.0 - snow) * (1.0 - wild)) * clamp(0.45 + lum * 2.9, 0.4, 1.4) * mix(0.8, 1.12, up);
 	blade = mix(blade, vec3(0.30, 0.235, 0.09) * (0.5 + lum * 2.6), dry * up * 0.6);
+	blade = mix(blade, tip.rgb * (0.45 + lum * 2.6), tip.a * smoothstep(0.05, 0.75, up));
 	vec3 own = mix(soil * 0.8, t.rgb * 0.85, smoothstep(0.0, 0.4, up));
 	vec3 col = mix(own, blade, leafy);
 	col *= 1.0 + (gust - 0.45) * 0.5 * up;

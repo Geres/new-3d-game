@@ -3,7 +3,7 @@ use crate::art;
 use crate::g::{cfg, won};
 use crate::night::hour;
 use crate::player;
-use crate::terrain::{EDGE, Land, on, y};
+use crate::terrain::{Land, edge, on, y};
 use crate::util::*;
 use crate::world::{World, particles, ramp, ready, wm};
 use godot::classes::base_material_3d::{BillboardMode, Flags};
@@ -249,7 +249,7 @@ impl World {
     }
     /// Чи відкрита суха земля: сюди сідають птахи й тут літають світлячки.
     fn lawn(&self, x: f32, z: f32) -> bool {
-        x.abs().max(z.abs()) < EDGE && y(x, z) > 0.35 && self.t.normal(x, z).y > 0.86 && (matches!(self.land, Land::City | Land::Bog | Land::Snow) || self.t.river(x, z) > 9.0)
+        x.abs().max(z.abs()) < edge() && y(x, z) > 0.35 && self.t.normal(x, z).y > 0.86 && (matches!(self.land, Land::City | Land::Bog | Land::Snow | Land::Wild(_)) || self.t.river(x, z) > 9.0) && self.t.open(x, z) < -1.0
     }
     fn hatch(&mut self) {
         let q = cfg().look();
@@ -258,7 +258,7 @@ impl World {
             m.set_shader_parameter("mode", &k.to_variant());
             m
         };
-        let green = matches!(self.land, Land::Home | Land::Bog);
+        let green = matches!(self.land.base(), Land::Home | Land::Bog);
         if green {
             let m = shader("firefly");
             let mesh = {
@@ -283,7 +283,7 @@ impl World {
             self.critters.flocks.push(Flock { mm, node, birds: vec![], at: None, air: false, rest: 0.0, crow: i % 2 == 1, call: rr(2.0, 9.0) });
         }
         // гайворони кружляють усюди, у пісках шуліки; журавлиний клин пролітає над рештою земель
-        let sand = self.land == Land::Sand;
+        let sand = self.land.base() == Land::Sand;
         let n = if sand { 4 } else { [7, 11, 16][q] };
         let (mm, node) = many(self, &mesh, n);
         self.critters.sky.push(Sky { mm, node, n, kind: rgba(0.0, 1.0, if sand { 2.0 } else { 0.0 }, if sand { 0.9 } else { 0.1 }), size: if sand { 1.0 } else { 0.62 }, c: Vector3::INF, t: 0.0, yaw: 0.0, wedge: false });
@@ -292,7 +292,13 @@ impl World {
             let (mm, node) = many(self, &mesh, n);
             self.critters.sky.push(Sky { mm, node, n, kind: rgba(0.0, 1.0, 2.0, 0.6), size: 1.25, c: Vector3::INF, t: 0.35, yaw: 0.0, wedge: true });
         }
-        let c = match self.land {
+        if self.land.wild() && !self.def.cycle {
+            // під землею й у Розломі небо порожнє
+            for q in self.critters.sky.drain(..) {
+                kill(Some(q.node));
+            }
+        }
+        let c = match self.land.base() {
             Land::Snow => rgb(0.9, 0.93, 1.0),
             Land::Sand => rgb(0.85, 0.66, 0.42),
             Land::City => rgb(0.42, 0.44, 0.5),
@@ -321,7 +327,7 @@ impl World {
         let h = hour();
         if let Some(s) = c.flies.as_mut() {
             let up = ss(0.24, 0.29, h) * ss(0.72, 0.62, h);
-            let bog = self.land == Land::Bog;
+            let bog = self.land.base() == Land::Bog;
             s.step(p, up, || {
                 for _ in 0..6 {
                     let (a, d) = (rnd() * TAU, rr(3.0, 25.0));
@@ -377,7 +383,7 @@ impl World {
                 d.set_position(v3(p.x - face.sin() * 0.9, g + 0.18, p.z - face.cos() * 0.9));
                 d.set_rotation(v3(0.0, face, 0.0));
                 // битим шляхом курить дужче, ніж травою
-                let road = self.t.road(p.x, p.z) < 2.6 || matches!(self.land, Land::Sand | Land::Snow);
+                let road = self.t.road(p.x, p.z) < 2.6 || matches!(self.land.base(), Land::Sand | Land::Snow);
                 d.set_amount_ratio(if road { 1.0 } else { 0.45 });
             }
             if on != d.is_emitting() {
