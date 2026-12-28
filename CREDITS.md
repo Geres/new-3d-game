@@ -16,6 +16,9 @@
 | Сокири, молоти, меч, ніж, лук: Medieval Weapons Pack | Quaternius | github.com/trebeljahr/quaternius-showcase |
 | Основа живих дерев («Forest Monster») | OpenGameArt.org, CC0 | github.com/oosawak/cc0-monsters |
 | Грифон, виверна, дракони, гідра, фенікс, мамут, шаблезуб, духовий олень, кам'яний ґолем, перевертень, сніголюд, страховисько | Grab3D (grab3d.com/models/creatures), CC0 | github.com/oosawak/cc0-monsters |
+| Єдиноріг, довгий змій (загони ельфів і орків) | Grab3D (grab3d.com/models/creatures), CC0; спрощено програмою | github.com/oosawak/cc0-monsters |
+| Чоловіче вбрання мисливця: Modular Character Outfits - Fantasy | Quaternius, CC0 | github.com/Mesh2Motion/mesh2motion-assets |
+| Тіла без одягу: Universal Base Characters | Quaternius, CC0 | github.com/kirbycope/godot-3d-player-controller-v2 |
 | Будинки: Medieval Village MegaKit | Quaternius | github.com/J-Ponzo/gltf-medieval-village-megakit |
 | Кінь: Horse Rigged All Gaits | fdoss001 (blendswap.com/blend/28627) | github.com/DeivityAndrade/ultimo-feudo |
 | Звуки: RPG Audio, Impact Sounds, Interface Sounds, UI Audio | Kenney (kenney.nl) | github.com/series-ai/jam-ready-assets |
@@ -32,6 +35,8 @@
 Голови, волосся, шкіру й вбрання чотирьох героїв та обличчя мешканців намальовано й змодельовано для цієї гри програмами `art/heads.py`, `art/hairs.py`, `art/cloth.py`; форма голів і крій одягу виросли з наборів Quaternius (CC0), їхні початкові карти лежать у `art/base`.
 
 Картинки вмінь, заклять, класів, гілок, будівель застави, дій загонів, супутників і помічників, кнопок бою, медалей, досягнень і рун намальовано програмою `art/skills.py` зі знімків самих моделей гри, перелічених вище; книга, пісочний годинник, рунні камені та ободи медалей намальовані нею з нуля, а карбовані знаки (`e:` у програмі) виліплено з піктограм гри, частина яких із набору Board Game Icons (Kenney, CC0).
+
+Народи (`game/assets/races`): голови ельфів, гномів, орків, гоблінів, огрів, тролів, демонів, мертвих і небожителів виліплено програмою `art/folk.py` на основі голів Quaternius (CC0); кістяки, роги, вінці, крила, зброю, щити й лати пораховано з нуля програмою `art/gear.py`, павуків, слона, вовка, барана, щура, лева, сову, коня-кістяка, кістяного дракона, кротохід, твердиню, хату, жука й трон програмою `art/beasts.py`, парового голема, Матір Пущі, бика й вежника програмою `art/frames.py` (спільна бібліотека форм `art/sdf.py`). Вибілені карти одягу `T_*_Pale.jpg` пораховано програмою `art/pale.py` з карт Quaternius (CC0). Усе це власна робота проєкту, CC0 1.0.
 
 Матеріали вікон, карток, кнопок, повідомлень і підказок (`game/assets/ui`) намальовано з нуля програмою `art/windows.py`.
 

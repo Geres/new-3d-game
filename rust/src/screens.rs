@@ -554,6 +554,11 @@ pub async fn army() {
                     }
                     row.add_child(&b);
                 }
+                if k == 0
+                    && let Some(r) = crate::views::kin_row()
+                {
+                    body.add_child(&r);
+                }
             }
             match focus_to {
                 Some(mut b) => b.grab_focus(),
