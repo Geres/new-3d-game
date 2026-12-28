@@ -77,17 +77,83 @@ def field(seed,look):
             if 2<=yy<=H-3 and free(yy,xx): rows[yy][xx]=m; n-=1
     return [''.join(q) for q in rows]
 # ---------- місця
+# Нові землі: коридор, на ньому бої 1..6 і ватажок. `npcN` і `midN` стають на шляху між боями N-1 і N,
+# `pocketN` у бічному куті, `camp`, `in`, `out` там, де їх дала земля. Зсув лише розводить сусідів.
+for f in ['/home/claude/par/lands/rust/data/lands']:
+    if os.path.isdir(f):
+        for q in os.listdir(f):
+            d=json.load(open(f+'/'+q))
+            if q[:-5] not in LANDS and d.get('wild'): LANDS[q[:-5]]=d
+TAKEN={}
+def busy(land):
+    if land in TAKEN: return TAKEN[land]
+    d=LANDS[land]; l=[]
+    for q in d['sites']: l.append((q['x'],q['z'],18.5))
+    for k,r in [('pois',7),('stones',4),('boxes',4),('finds',3),('camps',6)]:
+        for q in d.get(k,[]): l.append((q['x'],q['z'],r))
+    for k in('gate_in','gate_out'):
+        q=d['wild'].get(k)
+        if q: l.append((q[0],q[1],7))
+    TAKEN[land]=l; return l
+def walk(path):
+    s=[0]
+    for a,b in zip(path,path[1:]): s.append(s[-1]+math.dist(a,b))
+    return s
+def along(path,s,t):
+    t=max(0,min(s[-1],t))
+    for i in range(len(path)-1):
+        if t<=s[i+1]:
+            k=(t-s[i])/((s[i+1]-s[i]) or 1); a,b=path[i],path[i+1]
+            n=math.dist(a,b) or 1
+            return a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k,(b[1]-a[1])/n,-(b[0]-a[0])/n
+    return path[-1][0],path[-1][1],1,0
+def where(path,s,p): # як далеко шляхом лежить точка
+    best=None
+    for i in range(len(path)-1):
+        a,b=path[i],path[i+1]; L2=math.dist(a,b)**2 or 1
+        k=max(0,min(1,((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/L2))
+        q=(a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k); d=math.dist(q,p)
+        if best is None or d<best[0]: best=(d,s[i]+k*math.dist(a,b))
+    return best[1]
+def put(land,x,z,gap=4.5,keep=True):
+    """Найближче вільне місце довкола точки."""
+    l=busy(land)
+    for k in range(260):
+        r=1.1*math.sqrt(k); a=k*2.4; q=(x+r*math.cos(a),z+r*math.sin(a))
+        if all(math.dist(q,(u[0],u[1]))>max(u[2],gap if u[2]<7 else 0) for u in l):
+            if keep: l.append((q[0],q[1],gap))
+            return [round(q[0],1),round(q[1],1)]
+    warn.append(f'{land}: тісно біля {x:.0f},{z:.0f}'); return [round(x,1),round(z,1)]
 def spot(land,t):
     t=t.strip()
     if t in FIX.get(land,{}): return FIX[land][t]
     m=re.match(r'^(-?[\d.]+),(-?[\d.]+)$',t)
     if m: return [float(m[1]),float(m[2])]
-    m=re.match(r'^([a-z]+\d*)(?:([+-][\d.]+),([+-]?[\d.]+))?$',t)
+    m=re.match(r'^([a-z]+)(\d*)(?:([+-][\d.]+),([+-]?[\d.]+))?$',t)
     if not m: raise SystemExit(f'{land}: не розумію місця «{t}»')
-    s=(LANDS.get(land,{}).get('wild') or {}).get('spots',{}).get(m[1])
-    if not s:
-        warn.append(f'{land}: немає точки {m[1]}'); return None
-    return [round(s[0]+float(m[2] or 0),1),round(s[1]+float(m[3] or 0),1)]
+    d=LANDS.get(land)
+    if not d or not d.get('wild'):
+        warn.append(f'{land}: ще немає землі'); return None
+    w=d['wild']; S=w['spots']; k,n=m[1],int(m[2] or 0); dx,dz=float(m[3] or 0),float(m[4] or 0)
+    if k in('npc','mid'):
+        path=w['path']; s=walk(path); site={q['id']:q for q in d['sites']}
+        pos=lambda i: where(path,s,S['camp']) if i==0 else where(path,s,(site[f'{land}_{i}']['x'],site[f'{land}_{i}']['z'])) if i<7 else where(path,s,S['boss'])
+        a,b=pos(n-1),pos(n)
+        if b<a: a,b=b,a
+        r=random.Random(land+t).random()
+        # перехожі стоять ближче до початку відтинку, знахідки далі
+        lo,hi=(.12,.5) if k=='npc' else (.4,.88)
+        a+=20 if n>1 else 0; b-=20
+        x,z,nx,nz=along(path,s,a+max(0,b-a)*(lo+(hi-lo)*r)); side=(3.5+3*abs(dx)/10)*(1 if dx+dz>0 else -1)
+        if t==f'mid{n}': side=0
+        return put(land,x+nx*side,z+nz*side)
+    q=S.get(m[1]+m[2])
+    if not q: warn.append(f'{land}: немає точки {m[1]}{m[2]}'); return None
+    if k=='pocket':
+        path=w['path']; s=walk(path); near=along(path,s,where(path,s,q)); v=math.dist(near[:2],q) or 1
+        f=17.5 if any(math.dist(q,(u['x'],u['z']))<12 for u in d['sites']) else 3
+        return put(land,q[0]+(near[0]-q[0])/v*f+dx*.5,q[1]+(near[1]-q[1])/v*f+dz*.5)
+    return put(land,q[0]+dx,q[1]+dz)
 def opts(t):
     o={}
     for q in t.split():
