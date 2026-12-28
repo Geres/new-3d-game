@@ -341,8 +341,27 @@ impl World {
         self.npc(&Look { tint: Some(tone), ..folk(if she { "Female_Peasant" } else { "Male_Peasant" }, if she { "Hair_Long" } else { "Hair_Buzzed" }, rgb(0.35, 0.22, 0.12)) }, x, z, p.yaw + 200.0, ["Idle", "Fixing_Kneeling", "Idle_FoldArms"][i % 3]);
         self.crowd(on(p.x, p.z), 9.0, 2, tone);
     }
+    /// Зливає однотонні речі, додані після `from`, в одну сітку: кожна окремо коштувала б кілька викликів малювання.
+    pub(crate) fn fuse_since(&mut self, from: i32) {
+        let l: Vec<Gd<MeshInstance3D>> = (from..self.root.get_child_count()).filter_map(|i| self.root.get_child(i)?.try_cast::<MeshInstance3D>().ok()).filter(|m| m.get_visibility_range_end() == 0.0).collect();
+        let Some(c) = l.first().map(|m| m.get_position()) else { return };
+        if l.len() < 3 {
+            return;
+        }
+        let mut n = node3();
+        n.set_position(c);
+        self.add(&n);
+        for mut m in l {
+            let p = m.get_position();
+            self.root.remove_child(&m);
+            n.add_child(&m);
+            m.set_position(p - c);
+        }
+        art::fuse(&n, "");
+    }
     /// Святилище: коло каменів і світло, що чекає одного дотику.
     pub fn shrine(&mut self, i: usize, p: &'static Poi) {
+        let from = self.root.get_child_count();
         let c = on(p.x, p.z);
         let g_ = mat(rgb(0.42, 0.44, 0.48), 0.95, 0.0, 0.0);
         for k in 0..6 {
@@ -354,6 +373,7 @@ impl World {
             self.add(&m);
             self.solid(o.x, o.z, 0.5, 2.5);
         }
+        self.fuse_since(from);
         let mut m = art::monolith();
         m.set_position(c);
         m.set_scale(Vector3::ONE * 0.62);
@@ -416,6 +436,7 @@ impl World {
         n.add_child(&mi_at(&boxed(v3(1.6, 0.1, 0.06), &gem), v3(0.0, 0.8, 0.41)));
         cyl(&mut n, 0.5, 0.22, 0.3, 1.45, &dark);
         self.solid(c.x, c.z, 1.1, 1.4);
+        art::fuse(&n, "");
         let key = poi_key(self.land, i);
         if !g::found(&key) {
             let mut b = mi_at(&ball(0.26, &gem), v3(0.0, 2.05, 0.0));
@@ -485,6 +506,7 @@ impl World {
         let mut r = mi_at(&prism(v3(1.9, 0.7, 2.6), &w), v3(0.0, 2.65, 0.0));
         r.set_rotation(v3(0.0, PI / 2.0, 0.0));
         n.add_child(&r);
+        art::fuse(&n, "");
         self.solid(c.x, c.z, 1.0, 1.4);
         self.spot(Act::Well(i), p.x, p.z, 3.0, &format!("{}: набрати трав і води", p.name));
     }
@@ -595,6 +617,9 @@ impl World {
         }
         if self.land == Land::Snow && !matches!(p.key.as_str(), "shards" | "graves") {
             self.snow_since(from);
+        }
+        if matches!(p.key.as_str(), "circle" | "graves" | "shards") {
+            self.fuse_since(from);
         }
         if !p.text.is_empty() {
             self.spot(Act::Sign(p.name.as_str(), p.text.as_str()), p.x, p.z, 5.0, &format!("Оглянути: {}", p.name));

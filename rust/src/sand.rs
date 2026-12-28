@@ -237,6 +237,7 @@ impl World {
         let s = mat(rgb(0.62, 0.48, 0.33), 0.95, 0.0, 0.0);
         cyl(&mut n, 0.85, 0.8, 0.8, 0.4, &s);
         cyl(&mut n, 0.64, 0.64, 0.04, 0.8, &mat(rgb(0.08, 0.3, 0.36), 0.08, 0.0, 0.1));
+        art::fuse(&n, "");
         self.solid(x, z, 0.85, 1.3);
     }
 
@@ -244,6 +245,9 @@ impl World {
     fn fire_bowls(&mut self) {
         let stone = mat(rgb(0.45, 0.32, 0.24), 0.95, 0.0, 0.0);
         let iron = mat(rgb(0.16, 0.13, 0.12), 0.5, 0.7, 0.0);
+        let mut pebbles = node3();
+        pebbles.set_position(on(O.x, O.y));
+        self.add(&pebbles);
         for i in 0..BOWLS {
             let a = TAU * i as f32 / BOWLS as f32 - PI / 2.0;
             let p = on(O.x + a.cos() * 7.0, O.y + a.sin() * 7.0);
@@ -256,7 +260,7 @@ impl World {
             let b = TAU * (i as f32 + 0.5) / BOWLS as f32 - PI / 2.0;
             for k in -2..=2 {
                 let (r, t) = (5.8, b + k as f32 * 0.16);
-                self.add(&mi_at(&ball(0.13, &mat(rgb(1.0, 0.55, 0.2), 0.4, 0.0, 1.2)), on(O.x + t.cos() * r, O.y + t.sin() * r)));
+                pebbles.add_child(&mi_at(&ball(0.13, &mat(rgb(1.0, 0.55, 0.2), 0.4, 0.0, 1.2)), on(O.x + t.cos() * r, O.y + t.sin() * r) - on(O.x, O.y)));
             }
             let q = p + v3(0.0, 1.65, 0.0);
             let mut f = blaze(1.25, 26);
@@ -268,6 +272,7 @@ impl World {
             self.solid(p.x, p.z, 0.75, 2.2);
             self.spot(Act::Bowl(i), p.x, p.z, 2.6, "Торкнутися чаші");
         }
+        art::fuse(&pebbles, "");
         self.bowl_state();
         let p = on(O.x, O.y);
         let mut m = art::monolith();
