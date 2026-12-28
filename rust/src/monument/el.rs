@@ -544,7 +544,7 @@ fn m2(k: &mut Kit) {
     });
     k.on(at(0.0, 1.5, 0.0).ry(-38.0).s(6.6), |k| {
         let mut f = Fig::new(st, st.tone(0.94), st.tone(0.86));
-        (f.girl, f.ears, f.cape, f.cell, f.hood, f.tilt) = (true, 1.0, true, 0.03, 1, 0.0);
+        (f.girl, f.ears, f.cape, f.cell, f.hood) = (true, 0.0, true, 0.03, 1);
         // лівою тримає лук перед собою, правою тягне до щоки
         f.la = Some((v(0.24, 1.47, 0.28), v(0.2, 1.52, 0.6)));
         f.ra = Some((v(-0.42, 1.5, -0.05), v(-0.13, 1.56, 0.2)));
@@ -574,10 +574,19 @@ fn m2(k: &mut Kit) {
         let p: Vec<(V, f32)> = (0..=8).map(|j| {
             let t = j as f32 / 8.0;
             let q = a + t * 3.4;
-            let r = lerp(3.3, 1.55, t.powf(0.5)) - t * 0.35;
-            (v(q.cos() * r, t * 7.2, q.sin() * r * 0.92), 0.12 * (1.0 - t * 0.8))
+            let r = lerp(3.3, 1.75, t.powf(0.45)) - t * 0.45;
+            (v(q.cos() * r, t * 9.4, q.sin() * r * 0.92), 0.12 * (1.0 - t * 0.8))
         }).collect();
+        // стебло лежить на камені, листя росте вздовж нього
         k.tube(&p, 5, s(WOOD, 0.4, 0.36, 0.26).old(MOSS, 0.4));
+        for (c, _) in Kit::curve(&p, 7) {
+            let out = v(c.x, 0.15, c.z).unit();
+            for _ in 0..2 {
+                let off = v(k.d.j(0.28), k.d.j(0.28), k.d.j(0.28));
+                let (sz, cell) = (k.d.r(0.55, 0.95), k.d.n(4));
+                k.leaf(c + out * 0.12 + off, out, sz, cell, GREEN.tone(1.15));
+            }
+        }
     }
     k.solid = Some(3.0);
 }

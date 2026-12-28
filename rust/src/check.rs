@@ -4357,7 +4357,7 @@ async fn mons() {
         let c = (lo + hi) * 0.5;
         let r = ((hi - lo).length() * 0.5).max(1.3);
         let (s, q) = rad(side).sin_cos();
-        let mut p = c + v3(s, if hi.y > 9.0 { 0.04 } else { 0.24 }, q).normalized() * (r * 2.15);
+        let mut p = c + v3(s, if hi.y > 9.0 { 0.04 } else { 0.24 }, q).normalized() * (r * if hi.y > 16.0 { 2.45 } else { 2.15 });
         p.y = p.y.max(1.5);
         cam.look_at_from_position(p, c);
         rt::frames(2).await;

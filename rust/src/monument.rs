@@ -32,7 +32,8 @@ pub struct Made {
     pub lights: Vec<(Vector3, Color, f32)>,
     pub solid: f32,
     pub tall: f32,
-    /// опори арок і брам: x, z, радіус
+    /// опори арок і брам: x, z, радіус (коли `solid` нуль, зіткнення ставлять за ними)
+    #[allow(dead_code)]
     pub posts: Vec<(f32, f32, f32)>,
 }
 #[derive(Default)]
