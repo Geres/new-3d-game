@@ -681,6 +681,8 @@ pub struct Thing {
     pub mesh: Gd<ArrayMesh>,
     pub lights: Vec<(Vector3, Color, f32)>,
     pub solid: f32,
+    /// Опори прохідних речей: x, z, радіус.
+    pub posts: Vec<(f32, f32, f32)>,
 }
 /// Річ за назвою: `@…` росте тут, решта береться з пам'ятників рас.
 fn thing(kind: &str, seed: u64) -> Thing {
@@ -691,13 +693,10 @@ fn thing(kind: &str, seed: u64) -> Thing {
         let m = merged(&[art::part(kind, Transform3D::IDENTITY)], Color::WHITE);
         let mesh = m.get_mesh().unwrap().cast::<ArrayMesh>();
         m.free();
-        return Thing { mesh, lights: vec![], solid: 0.6 };
+        return Thing { mesh, lights: vec![], solid: 0.6, posts: vec![] };
     }
     let m = monument::build(kind, seed);
-    let n = merged(&m.parts, Color::WHITE);
-    let mesh = n.get_mesh().unwrap().cast::<ArrayMesh>();
-    n.free();
-    Thing { mesh, lights: m.lights, solid: m.solid }
+    Thing { mesh: monument::mesh(kind, seed), lights: m.lights, solid: m.solid, posts: m.posts }
 }
 /// Зайняті місця: x, z, радіус.
 struct Taken(HashMap<(i32, i32), Vec<[f32; 3]>>);
@@ -930,7 +929,16 @@ impl World {
                     self.blockers.push([d.x, d.z, r]);
                 }
             }
-            for (o, c, r) in o.lights.iter().take(3) {
+            if !d.hang && !d.float && o.solid < 0.05 {
+                for (x, z, r) in &o.posts {
+                    let q = t * v3(*x, 0.0, *z);
+                    if self.t.open(q.x, q.z) < 3.0 {
+                        self.solid(q.x, q.z, (r * d.s).max(0.2), 6.0);
+                    }
+                }
+            }
+            // великі речі світяться самі, справжніх ламп вистачить двох
+            for (o, c, r) in o.lights.iter().take(if d.kind.ends_with("_big") { 2 } else { 1 }) {
                 self.far_lamp(*c, 2.2, r * d.s.clamp(0.7, 1.6), t * *o, 62.0);
             }
         }
@@ -992,7 +1000,7 @@ impl World {
                     let tall = if path.contains("Tree") || path.contains("Pine") { 7.0 } else { 1.5 };
                     let m = self.mesh_of(path, tall, if tall > 2.0 { 0.08 } else { 0.1 }, tint, 0.35);
                     let w = if path.contains("Rock") { 1.3 } else if path.starts_with("Tw") { 0.7 } else if tall > 2.0 { 0.38 } else { 0.0 };
-                    (m.clone(), Thing { mesh: Default::default(), lights: vec![], solid: w })
+                    (m.clone(), Thing { mesh: Default::default(), lights: vec![], solid: w, posts: vec![] })
                 } else {
                     let t = thing(kind, k as u64 + 11 + i as u64 * 7);
                     let mut mesh = t.mesh.clone();

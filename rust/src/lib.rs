@@ -52,6 +52,7 @@ mod annals;
 mod rig;
 mod beast;
 mod tack;
+mod monument;
 
 struct Popil;
 #[gdextension]
