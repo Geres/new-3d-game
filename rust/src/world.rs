@@ -310,6 +310,7 @@ impl World {
     /// Створює землю й усе на ній. Поки йде завантаження, `ld` показує поступ.
     pub async fn build(id: Id, mut host: Gd<Node>, ld: &Loader) -> World {
         let land = Land::of(&id);
+        crate::wild::face(g().dawn);
         let mut root = node3();
         host.add_child(&root);
         let t = Terrain::build(land, &mut root);
@@ -378,11 +379,17 @@ impl World {
             Land::Sand => w.build_sand(ld).await,
             Land::Wild(_) => w.build_wild(ld).await,
         }
+        if !land.wild() && w.def.wild.is_some() {
+            w.outskirts();
+        }
         w.side_folk();
         ld.step(0.86, "Обживаю далекі терени").await;
         w.build_far().await;
         ld.step(0.9, "Саджу далекі ліси").await;
         w.far_wood();
+        if !land.wild() {
+            w.wake();
+        }
         w.boxes();
         // бої нових земель дописує сюжет: чого ще немає в таблиці, те не стоїть
         for s in w.def.sites.iter().filter(|s| db().battles.contains_key(&s.id)) {
@@ -454,8 +461,10 @@ impl World {
                 _ => vec![],
             };
         }
+        // пройдену землю лишають через дальню браму
+        let out = self.def.wild.as_ref().map_or([0.0; 2], |q| q.gate_out);
         if self.land == Land::Bog && s.bog >= 6 && s.sand == 0 {
-            return one(-9.0, 88.0);
+            return one(out[0], out[1]);
         }
         if self.land == Land::Bog {
             return match s.bog {
@@ -465,15 +474,15 @@ impl World {
             };
         }
         if self.land == Land::Snow && s.snow >= 6 && s.bog == 0 {
-            return one(-12.0, 72.0);
+            return one(out[0], out[1]);
         }
         match (self.land, s.stage, s.city, s.snow) {
             (Land::Home, 0 | 3, ..) => one(-29.0, 26.0),
             (Land::Home, 1, ..) => one(-18.6, 26.0),
-            (Land::Home, 4, ..) => one(-22.0, -97.0),
+            (Land::Home, 4, ..) => one(out[0], out[1]),
             (Land::City, _, 0 | 1 | 5, _) => one(-3.5, 71.0),
             (Land::City, _, 3, _) => one(31.0, -32.0),
-            (Land::City, _, 6, _) => one(10.0, -74.0),
+            (Land::City, _, 6, _) => one(out[0], out[1]),
             (Land::Snow, _, _, 0 | 1 | 5) => one(-22.0, 58.0),
             (Land::Snow, _, _, 3) => one(58.0, -4.0),
             _ => vec![],
@@ -888,7 +897,7 @@ impl World {
         e.set_glow_bloom(0.04);
         e.set_glow_hdr_bleed_threshold(1.1);
         e.set_adjustment_enabled(true);
-        e.set_adjustment_saturation(0.78);
+        e.set_adjustment_saturation(crate::wild::turn_of(self.land).and_then(|t| t.sat).unwrap_or(0.78));
         e.set_adjustment_contrast(1.07);
         e.set_ssao_radius(1.4);
         e.set_ssao_intensity(2.2);
@@ -1085,6 +1094,9 @@ impl World {
     /// Будинок із модулів по 2 м: стіни, вікна, двері, дах.
     #[allow(clippy::too_many_arguments)]
     pub fn house(&mut self, x: f32, z: f32, ry: f32, w: i32, d: i32, floors: i32, brick: bool, tone: Color, roofless: bool) {
+        // у світі, що вже згорів, хати стоять чорні й без дахів
+        let burnt = crate::wild::turn_of(self.land).is_some_and(|t| t.burnt);
+        let (tone, roofless) = if burnt { (rgb(0.24, 0.21, 0.2), true) } else { (tone, roofless) };
         let (hw, hd) = (w as f32 / 2.0, d as f32 / 2.0);
         let mut gy = y(x, z);
         for (a, b) in [(-hw, -hd), (hw, -hd), (-hw, hd), (hw, hd)] {
@@ -1239,7 +1251,7 @@ impl World {
         i
     }
     pub fn npc(&mut self, d: &Look, x: f32, z: f32, ry: f32, anim: &str) -> Gd<Node3D> {
-        let mut n = art::human(d);
+        let mut n = art::human(&self.shade_of(d));
         n.set_position(on(x, z));
         n.set_rotation_degrees(v3(0.0, ry, 0.0));
         self.add(&n);
@@ -1253,6 +1265,11 @@ impl World {
         self.blockers.push([x, z, 0.4]);
         self.host(&n, c, anim);
         n
+    }
+    /// Мешканці землі, яка вже згоріла, прозорі.
+    pub fn shade_of(&self, d: &Look) -> Look {
+        let ghost = crate::wild::turn_of(self.land).is_some_and(|t| t.burnt);
+        Look { fog: d.fog || ghost, hair_col: d.hair_col.filter(|_| !ghost), ..d.clone() }
     }
     pub fn portal(&mut self, p: Vector3, c: Color, s: f32, open: bool) {
         let mut o = art::portal(c, s);
@@ -1477,16 +1494,15 @@ impl World {
         self.spot(Act::Chest, -84.5, -5.0, 2.8, "Відкрити скриню");
         self.stones();
         self.finds();
-        // портал до Сутіні: відкривається, коли заставу звільнено й присягу вирішено
-        self.portal(on(-22.0, -97.0), rgb(0.3, 0.75, 1.0), 1.25, g().stage >= 4);
-        self.spot(Act::Gate("city"), -22.0, -97.0, 3.0, "Увійти в портал: місто Сутінь");
+        // дорога далі відкривається, коли заставу звільнено й присягу вирішено
+        self.way_out("city", rgb(0.3, 0.75, 1.0), g().stage >= 4, "Увійти в портал: місто Сутінь");
         self.camp(30.0, 66.0, 200.0, rgb(0.75, 0.16, 0.12), rgb(0.92, 0.82, 0.6));
         self.camp(6.0, -76.0, 150.0, rgb(0.16, 0.3, 0.55), rgb(0.9, 0.8, 0.55));
     }
     fn free_spot(&self, x: f32, z: f32, road: f32, river: f32) -> bool {
         const KEEP: [[f32; 3]; 10] = [[84.0, -62.0, 17.0], [-30.0, 22.0, 27.0], [-22.0, -84.0, 27.0], [56.0, 46.0, 20.0], [18.0, -43.5, 17.0], [-64.0, 60.0, 19.0], [0.0, 84.0, 9.0], [50.0, 8.0, 16.0], [-66.0, -78.0, 16.0], [-86.0, -4.0, 9.0]];
         let far = |a: f32, b: f32, r: f32| dist2(x, z, a, b) >= r;
-        self.quiet(x, z) && self.t.road(x, z) >= road && self.t.river(x, z) >= river && KEEP.iter().all(|k| far(k[0], k[1], k[2])) && self.def.stones.iter().all(|s| far(s.x, s.z, 4.0)) && self.def.boxes.iter().all(|s| far(s.x, s.z, 3.2)) && CAMPS.iter().all(|c| far(c[0], c[1], 9.0))
+        self.t.open(x, z) < -0.6 && self.quiet(x, z) && self.t.road(x, z) >= road && self.t.river(x, z) >= river && KEEP.iter().all(|k| far(k[0], k[1], k[2])) && self.def.stones.iter().all(|s| far(s.x, s.z, 4.0)) && self.def.boxes.iter().all(|s| far(s.x, s.z, 3.2)) && CAMPS.iter().all(|c| far(c[0], c[1], 9.0))
     }
     fn trees(&mut self) {
         let mut kinds: Map<Vec<Transform3D>> = Map::new();

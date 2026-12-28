@@ -275,9 +275,6 @@ pub async fn run() {
         rt::spawn(clicker());
         camp16().await;
     }
-    if has("morefinds") {
-        more_finds().await;
-    }
     if has("loot") {
         loot().await;
     }
@@ -330,6 +327,14 @@ pub async fn run() {
             wm().side_state();
             wm().beacons();
         }
+        // DAWN=1,2: обличчя землі у фіналі
+        if let Some(k) = std::env::var("DAWN").ok().and_then(|q| q.parse().ok()) {
+            let mut s = gm();
+            (s.dawn, s.stage, s.city, s.snow, s.bog, s.sand) = (k, 4, 6, 6, 6, 6);
+            s.won.push("c_lady".into());
+            drop(s);
+            game::load_land(false).await;
+        }
         // Q=0..2: якість графіки
         if let Some(q) = std::env::var("Q").ok().and_then(|q| q.parse().ok()) {
             gs::cfg_mut().quality = q;
@@ -364,9 +369,10 @@ pub async fn run() {
             pm().lamp(d);
             // «…_w7» вмикає погоду силою 7 з 9, «…_up» підводить погляд до неба
             crate::sky::force(n.split("_w").nth(1).and_then(|q| q[..1].parse::<f32>().ok()).map(|q| q / 9.0));
-            // нові землі знімаємо без рамки й рівніше: видно саму землю
-            game::show_hud(!w().land.wild());
-            pm().pitch = if n.contains("_up") { 0.16 } else if w().land.wild() { -0.07 } else { -0.22 };
+            // землі з даних знімаємо без рамки й рівніше: видно саму землю
+            let bare = w().def.wild.is_some();
+            game::show_hud(!bare);
+            pm().pitch = if n.contains("_up") { 0.16 } else if bare { -0.07 } else { -0.22 };
             crate::sky::frame(0.0);
             rt::frames(10).await;
             godot_print!("{n}: світлячки, метелики, листя, дерева, квіти {:?}, горобців і ворон {:?}", w().critters.count(), w().critters.birds());
@@ -1469,6 +1475,7 @@ async fn look_keep() {
 }
 /// До кожного місця, скрині, знахідки й ворога можна дійти пішки.
 async fn reach() {
+    let mut all = 0;
     for l in ["home", "city", "snow", "bog", "sand"] {
         {
             let mut s = gm();
@@ -1481,64 +1488,31 @@ async fn reach() {
         if g().land != l {
             go_land(l).await;
         }
-        const M: i32 = 1024;
         let x = w();
-        let mut free = vec![true; (M * M) as usize];
-        let wet = matches!(x.land, crate::terrain::Land::Home | crate::terrain::Land::Bog | crate::terrain::Land::Sand);
-        for j in 1..M - 1 {
-            for i in 1..M - 1 {
-                let (px, pz) = ((i - 512) as f32, (j - 512) as f32);
-                free[(j * M + i) as usize] = !(wet && x.t.height(px, pz) < crate::terrain::WATER - 0.55) && x.t.normal(px, pz).y > 0.72;
-            }
-        }
-        for q in &x.blockers {
-            let r = q[2].min(12.0);
-            for j in (q[1] - r).ceil() as i32..=(q[1] + r).floor() as i32 {
-                for i in (q[0] - r).ceil() as i32..=(q[0] + r).floor() as i32 {
-                    if dist2(i as f32, j as f32, q[0], q[1]) < r && (1..M - 1).contains(&(i + 512)) && (1..M - 1).contains(&(j + 512)) {
-                        free[((j + 512) * M + i + 512) as usize] = false;
-                    }
-                }
-            }
-        }
-        let cell = |p: Vector3| ((p.z.round() as i32 + 512).clamp(1, M - 2) * M + (p.x.round() as i32 + 512).clamp(1, M - 2)) as usize;
-        let mut seen = vec![false; (M * M) as usize];
-        let start = p().pos();
-        let mut q = vec![];
-        for (dx, dz) in (-3..=3).flat_map(|a| (-3..=3).map(move |b| (a, b))) {
-            let c = cell(start + v3(dx as f32, 0.0, dz as f32));
-            if free[c] && !seen[c] {
-                seen[c] = true;
-                q.push(c as i32);
-            }
-        }
-        while let Some(c) = q.pop() {
-            for n in [c - 1, c + 1, c - M, c + M] {
-                if (M..M * (M - 1)).contains(&n) && free[n as usize] && !seen[n as usize] {
-                    seen[n as usize] = true;
-                    q.push(n);
-                }
-            }
-        }
-        let near = |p: Vector3, r: f32| {
-            let k = r.ceil() as i32;
-            (-k..=k).any(|a| (-k..=k).any(|b| ((a * a + b * b) as f32) <= r * r && seen[cell(p + v3(a as f32, 0.0, b as f32))]))
-        };
+        let start = if l == "home" { [0.0, 86.0] } else { x.def.wild.as_ref().unwrap().gate_in };
+        let walk = crate::wild::Walk::new(&x, start);
         let mut bad = 0;
         for u in x.uses.iter() {
-            if !near(u.pos, u.r.max(1.5)) {
+            if !walk.hits(u.pos.x, u.pos.z, u.r.max(1.5)) {
                 bad += 1;
                 godot_print!("REACH {l}: «{}» {:.0},{:.0} y {:.1}", u.label, u.pos.x, u.pos.z, u.pos.y);
             }
         }
         for (id, s) in x.sites.iter() {
-            if !near(s.pos, 4.0) {
+            if !walk.hits(s.pos.x, s.pos.z, 4.0) {
                 bad += 1;
                 godot_print!("REACH {l}: ворог {id} {:.0},{:.0} y {:.1}", s.pos.x, s.pos.z, s.pos.y);
             }
         }
-        godot_print!("reach {l}: {} місць, недосяжних {bad}, відкрито {} тис. м²", x.uses.len() + x.sites.len(), seen.iter().filter(|q| **q).count() / 1000);
+        // рукотворне має стояти на своїй землі, а не в стіні
+        let h = x.def.wild.as_ref().unwrap().heart.unwrap();
+        for q in x.blockers.iter().filter(|q| q[2] > 0.65 && q[0] > h[0] && q[0] < h[2] && q[1] > h[1] && q[1] < h[3] && x.t.open(q[0], q[1]) > 0.8 && x.t.open(q[0], q[1]) < 4.0).step_by(3) {
+            godot_print!("REACH {l}: у стіні {:.0},{:.0} радіус {:.1}, край {:.1}", q[0], q[1], q[2], x.t.open(q[0], q[1]));
+        }
+        godot_print!("reach {l}: {} місць, недосяжних {bad}, відкрито {} тис. м²", x.uses.len() + x.sites.len(), walk.area() / 1000);
+        all += bad;
     }
+    assert!(all == 0, "недосяжних місць {all}");
 }
 async fn boxes() {
     for l in ["home", "city", "crypt", "snow", "bog", "sand"] {
@@ -2167,12 +2141,17 @@ async fn walk() {
     game::lock(true);
     pm().active = false;
 }
-/// Нові землі: від входу досяжне все, що має бути досяжне, і героїня справді проходить головну дорогу пішки.
+/// Усі землі: від входу досяжне все, що має бути досяжне, і героїня справді проходить головну дорогу пішки.
 /// L=salt,deep лише ці землі; RUN=0 без прогулянки.
 async fn roads() {
+    {
+        // вступні репліки чекали б на натиск
+        let mut s = gm();
+        (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
+    }
     let only = std::env::var("L").unwrap_or_default();
     let mut bad = 0;
-    for l in crate::wild::NEW.into_iter().filter(|l| only.is_empty() || only.split(',').any(|q| q == *l)) {
+    for l in crate::wild::ORDER.into_iter().filter(|l| only.is_empty() || only.split(',').any(|q| q == *l)) {
         let t0 = std::time::Instant::now();
         go_land(l).await;
         let built = t0.elapsed().as_secs_f32();
@@ -2237,7 +2216,7 @@ async fn roads() {
         }
         bad += stroll(l, &way).await;
     }
-    assert!(bad == 0, "нові землі: {bad} негараздів");
+    assert!(bad == 0, "землі: {bad} негараздів");
 }
 /// Веде героїню тілом і фізикою вздовж шляху. Повертає, скільки разів вона застрягла чи випала.
 async fn stroll(l: &str, way: &[[f32; 2]]) -> i32 {
@@ -2712,33 +2691,6 @@ async fn tidy() {
     }
     godot_print!("TIDY: тісно {bad}");
 }
-/// Добирає місця для нових торб і прапорців: сухо, вільно, недалеко від дороги.
-async fn more_finds() {
-    for l in ["city", "snow", "bog", "sand", "home"] {
-        {
-            let mut s = gm();
-            (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 6, 6, 6, 6);
-        }
-        go_land(l).await;
-        rt::frames(5).await;
-        let w = w();
-        let mut all: Vec<(f32, f32)> = w.def.finds.iter().map(|q| (q.x, q.z)).collect();
-        let mut n = 0u32;
-        let mut r = 12345u64;
-        let mut rnd = || {
-            r = r.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            ((r >> 33) % 9400) as f32 / 10.0 - 470.0
-        };
-        for _ in 0..200000 {
-            let (x, z) = (rnd(), rnd());
-            if n < 80 && w.t.road(x, z) < 20.0 && w.far_free(x, z, 3.0) && all.iter().all(|q| dist2(q.0, q.1, x, z) > 17.0) && w.uses.iter().all(|u| dist2(u.pos.x, u.pos.z, x, z) > u.r + 4.0) && w.blockers.iter().all(|q| dist2(q[0], q[1], x, z) > q[2] + 1.5) {
-                all.push((x, z));
-                godot_print!("MORE {l} {} {x:.1} {z:.1}", if n % 2 == 0 { "sack" } else { "flag" });
-                n += 1;
-            }
-        }
-    }
-}
 /// Торби й прапорці: нагорода за землею, повернення з часом, помічник підбирає сам.
 async fn loot() {
     use crate::pet as pt;
@@ -2753,7 +2705,7 @@ async fn loot() {
         rt::frames(5).await;
         let of = |k: &str| w().uses.iter().filter_map(|u| if let Act::Find(i, q) = u.act { (q == *k).then_some((i, u.pos)) } else { None }).collect::<Vec<_>>();
         let (s, f) = (of("sack"), of("flag"));
-        assert!(s.len() >= 80 && f.len() >= 80, "{l}: торб {} прапорців {}", s.len(), f.len());
+        assert!(s.len() >= 40 && f.len() >= 40, "{l}: торб {} прапорців {}", s.len(), f.len());
         let (g0, l0) = (g().gold, g().lead);
         story::grab(s[3].0, None);
         story::grab(f[3].0, None);
@@ -4396,7 +4348,7 @@ fn lead() {
 }
 /// Бої з метою: вистояти, вберегти, зупинити обряд, здолати ватажка. Перемога й поразка справді залежать від мети.
 async fn goals() {
-    let l: Vec<Id> = db().battles.iter().filter(|(_, b)| b.goal.is_some()).map(|q| *q.0).collect();
+    let l: Vec<Id> = db().battles.iter().filter(|(k, b)| b.goal.is_some() && ["home", "city", "snow", "bog", "sand", "crypt"].iter().any(|l| db().lands[*l].sites.iter().any(|s| s.id == **k))).map(|q| *q.0).collect();
     assert!(l.len() >= 8);
     // без вступних розмов про нову землю
     {

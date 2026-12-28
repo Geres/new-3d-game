@@ -84,7 +84,7 @@ impl World {
         }
     }
     fn clear(&self, x: f32, z: f32) -> bool {
-        SNOW_FLATS.iter().all(|f| dist2(x, z, f[0], f[1]) >= f[2] + 1.0) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) >= 3.5) && !(x.abs() < 26.0 && z < -8.0) && self.t.road(x, z) > 4.5 && self.quiet(x, z)
+        self.t.open(x, z) < -0.6 && SNOW_FLATS.iter().all(|f| dist2(x, z, f[0], f[1]) >= f[2] + 1.0) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) >= 3.5) && !(x.abs() < 26.0 && z < -8.0) && self.t.road(x, z) > 4.5 && self.quiet(x, z)
     }
     fn forest(&mut self) {
         let mut k: Map<Vec<Transform3D>> = Map::new();
@@ -137,12 +137,8 @@ impl World {
     }
     pub(crate) fn cap_all(&self, l: Vec<Gd<MultiMeshInstance3D>>) {
         // усі клітинки ділять одну сітку, тож міняємо матеріал раз
-        let Some(mesh) = l.first().and_then(|m| m.get_multimesh()).and_then(|m| m.get_mesh()) else { return };
-        let mut mesh: Gd<Mesh> = mesh;
-        for i in 0..mesh.get_surface_count() {
-            if let Some(f) = mesh.surface_get_material(i).and_then(|q| snowed(&q)) {
-                mesh.surface_set_material(i, &f);
-            }
+        if let Some(m) = l.first().and_then(|m| m.get_multimesh()).and_then(|m| m.get_mesh()) {
+            cap(&m);
         }
     }
     /// Крижані скалки, що світяться зсередини.
@@ -252,11 +248,9 @@ impl World {
         self.npc(&folk("Male_Peasant", "Hair_SlickBack Hair_Moustache", rgb(0.2, 0.15, 0.1)), -34.5, 69.2, 200.0, "Fixing_Kneeling");
         self.crowd(on(-28.0, 60.0), 14.0, 4, rgb(0.85, 0.9, 1.1));
         self.spot(Act::Horytsvita, -22.0, 58.0, 3.2, "Поговорити: Горицвіта, старша Зимівника");
-        self.portal(on(0.0, 97.0), rgb(0.45, 0.75, 1.0), 1.25, true);
-        self.spot(Act::Gate("city"), 0.0, 97.0, 3.0, "Увійти в портал: місто Сутінь");
-        // портал до Драговини відкриває відлига
-        self.portal(on(-12.0, 74.5), rgb(0.45, 0.95, 0.5), 1.1, g().snow >= 6);
-        self.spot(Act::Gate("bog"), -12.0, 74.5, 3.0, "Увійти в портал: Тиха Драговина");
+        self.way_in("city", rgb(0.45, 0.75, 1.0), "Увійти в портал: місто Сутінь");
+        // дорогу далі відкриває відлига
+        self.way_out("bog", rgb(0.45, 0.95, 0.5), g().snow >= 6, "Увійти в портал: Тиха Драговина");
         self.story_box("lens_chest", on(70.0, -6.0), -90.0, 2.8, 250, "", Some("lens"));
     }
 
@@ -417,6 +411,15 @@ fn beam(host: &mut Gd<Node3D>, a: Vector2, b: Vector2, c: Color) {
     }
 }
 
+/// Кладе сніг на сітку, яку ділять усі копії.
+pub fn cap(m: &Gd<Mesh>) {
+    let mut m = m.clone();
+    for i in 0..m.get_surface_count() {
+        if let Some(f) = m.surface_get_material(i).and_then(|q| snowed(&q)) {
+            m.surface_set_material(i, &f);
+        }
+    }
+}
 thread_local!(static FROST: RefCell<HashMap<InstanceId, (Gd<Material>, Gd<Material>)>> = RefCell::default());
 /// Та сама поверхня, але вже зі снігом зверху: окремий прозорий шар малював би все вдруге.
 /// Прозоре, світне й намальоване шейдером лишається без снігу.
