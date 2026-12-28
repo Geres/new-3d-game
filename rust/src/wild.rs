@@ -695,6 +695,16 @@ fn thing(kind: &str, seed: u64) -> Thing {
         m.free();
         return Thing { mesh, lights: vec![], solid: 0.6, posts: vec![] };
     }
+    // чого раса не має, замінює найближче: людські землі обходяться без стягів і других хат
+    let has = |k: &str| monument::KINDS.contains(&k);
+    let near = if has(kind) {
+        kind.to_string()
+    } else {
+        let (kin, what) = kind.split_once('_').unwrap_or((kind, ""));
+        let k = format!("{kin}_{}", if what.starts_with("house") { "house" } else if what == "banner" || what == "fence" { "lamp" } else { "prop1" });
+        if has(&k) { k } else { "salt_prop1".into() }
+    };
+    let kind = near.as_str();
     let m = monument::build(kind, seed);
     Thing { mesh: monument::mesh(kind, seed), lights: m.lights, solid: m.solid, posts: m.posts }
 }
