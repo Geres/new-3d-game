@@ -548,7 +548,7 @@ pub async fn run() {
     if has("pad") {
         pad().await;
     }
-    if has("quest") || has("quest2") || has("quest3") || has("quest4") || has("side") || has("boxes") || has("hunts") {
+    if has("quest") || has("quest2") || has("quest3") || has("quest4") || has("side") || has("place") || has("boxes") || has("hunts") {
         FAST.set(20.0);
         rt::spawn(clicker());
     }
@@ -563,6 +563,15 @@ pub async fn run() {
         strong();
         gm().snow = 6;
         quest4().await;
+    }
+    if has("news") {
+        news().await;
+    }
+    if has("fair") {
+        fair().await;
+    }
+    if has("place") {
+        place().await;
     }
     if has("side") {
         strong();
@@ -622,7 +631,13 @@ async fn clicker() {
         let Some(t) = screens::top() else { continue };
         let mut l = vec![];
         all_buttons(&t, &mut l);
-        l.retain(|b| !b.is_disabled() && !b.get_text().is_empty());
+        l.retain(|b| !b.is_disabled());
+        // картки дарів без власного напису: беремо третю, вона лише для цього героя
+        if l.iter().filter(|b| b.is_visible_in_tree()).count() == 3 && l.iter().all(|b| b.get_text().is_empty()) {
+            l[2].clone().emit_signal("pressed", &[]);
+            continue;
+        }
+        l.retain(|b| !b.get_text().is_empty());
         let texts: Vec<String> = l.iter().map(|b| b.get_text().to_string()).collect();
         let find = |s: &str| texts.iter().position(|t| t == s);
         let k = if let Some(k) = find("До бою!").or(find("Рушати")).or(find("Далі: військо")) {
@@ -695,6 +710,15 @@ async fn win(id: &str) {
         screens::recruit("Військо", ids).await;
         let at = w().sites[id].pos + v3(0.0, 0.3, 5.0);
         pm().place(at);
+        // тут перевіряється хід завдань, а не сила війська: ворогів лишається по одному
+        rt::spawn(async {
+            for _ in 0..4000 {
+                if battle::on_field() && b().round > 0 {
+                    bm().weaken();
+                }
+                rt::frames(1).await;
+            }
+        });
         story::enter(id.into()).await;
     }
     let s = g().clone();
@@ -898,7 +922,7 @@ async fn camp16() {
             assert!(q.name == u.ways[k as usize - 1].name && !u.ways[k as usize - 1].tell().is_empty());
         }
     }
-    let e = |d| db::foe("ash_knights".into(), d).hp;
+    let e = |d| db::foe("ash_knights".into(), d, 100).hp;
     assert!(e(0) < e(1) && e(1) < e(2));
     for (k, s) in &db().i.sets {
         let l: Vec<Id> = db().i.items.iter().filter(|(_, i)| i.set == Some(*k)).map(|q| *q.0).collect();
@@ -1004,10 +1028,9 @@ async fn sides() {
 }
 /// 2.0: скрині з єдиними речами, тестова броня, поранені, полювання й ланцюжки регалій.
 async fn hunts() {
-    let l: Vec<Id> = db().lands.values().flat_map(|l| &l.boxes).map(|b| b.items[0]).collect();
-    let once: std::collections::HashSet<&Id> = l.iter().collect();
-    assert!(once.len() == l.len() && l.iter().all(|i| db().i.items.contains_key(i)), "річ у двох скринях");
-    assert_eq!(gs::xp_need(), 45 + (g().level - 1) * 35);
+    // скрині не дають речей: лише сувої, золото й кристали
+    assert!(db().lands.values().flat_map(|l| &l.boxes).all(|b| b.items.iter().all(|i| i.starts_with('#'))), "у скрині річ");
+    assert_eq!(gs::xp_need(), gs::xp_at(g().level));
     let (hp, atk) = (db::unit("hero").hp, gs::stat("atk"));
     gs::equip("b_test".into());
     assert!(db::unit("hero").hp >= hp + 700 && gs::stat("atk") == atk + 30 && db::unit("hero").regen >= 200);
@@ -4010,4 +4033,141 @@ fn cost() {
     let sum = |i: usize| l.iter().map(|q| q.1[i]).sum::<i64>();
     godot_print!("COST рівні деталізації будівель: {} мс", crate::art::LODS.get());
     godot_print!("COST разом: викликів {} + снігу {}, трикутників {}", sum(0), sum(2), sum(1));
+}
+
+/// Шукає вільні сухі місця для нових мешканців, слідів і шкіл. Друкує рядки «PLACE назва x z».
+async fn place() {
+    for l in ["home", "city", "crypt", "snow", "bog", "sand"] {
+        if g().land != l {
+            go_land(Id::new(l).s()).await;
+        }
+        rt::frames(3).await;
+        let mut want: Vec<(String, f32, f32, f32)> = vec![];
+        for d in db().side.iter().filter(|d| d.land == l && d.id.starts_with("e_")) {
+            want.push((d.id.to_string(), d.x, d.z, 0.9));
+            want.extend(d.spots.iter().enumerate().map(|(k, s)| (format!("{}_{k}", d.id), s.x, s.z, 0.9)));
+        }
+        want.extend(w().def.pois.iter().filter(|p| p.kind == "school").map(|p| (format!("school_{l}"), p.x, p.z, 5.4)));
+        let x = w();
+        let mut took: Vec<(f32, f32)> = vec![];
+        for (n, a, b, r) in want {
+            let own = |q: &[f32; 3]| dist2(q[0], q[1], a, b) < r + 0.8 && r > 2.0 || dist2(q[0], q[1], a, b) < 0.6;
+            let ok = |x0: f32, z0: f32| {
+                let ys: Vec<f32> = (0..8).map(|k| k as f32 * TAU / 8.0).map(|t| on(x0 + t.cos() * r, z0 + t.sin() * r).y).collect();
+                let y = on(x0, z0).y;
+                (y > 0.8 || l == "crypt") && ys.iter().all(|v| (v - y).abs() < 0.35 + r * 0.12)
+                    && x.blockers.iter().filter(|q| !own(q)).all(|q| dist2(q[0], q[1], x0, z0) > q[2] + r + 0.7)
+                    && x.sites.values().all(|s| dist2(s.pos.x, s.pos.z, x0, z0) > if l == "crypt" { 13.0 } else { 19.0 })
+                    && x.def.boxes.iter().all(|q| dist2(q.x, q.z, x0, z0) > r + 3.0)
+                    && x.def.finds.iter().all(|q| dist2(q.x, q.z, x0, z0) > r + 1.5)
+                    && x.uses.iter().filter(|u| dist2(u.pos.x, u.pos.z, a, b) > 2.5).all(|u| dist2(u.pos.x, u.pos.z, x0, z0) > r + 2.5)
+                    && took.iter().all(|q| dist2(q.0, q.1, x0, z0) > r + 3.0)
+            };
+            let hit = (0..6000).map(|q| (q as f32 * 2.4, 0.45 * (q as f32).sqrt())).map(|(t, d)| (a + d * t.cos(), b + d * t.sin())).find(|q| ok(q.0, q.1));
+            if let Some(q) = hit {
+                took.push(q);
+                godot_print!("PLACE {n} {:.1} {:.1} зсув {:.0}", q.0, q.1, dist2(q.0, q.1, a, b));
+            } else {
+                godot_print!("NOPLACE {n} {a:.0} {b:.0}");
+            }
+        }
+    }
+}
+/// Коротка перевірка складності: типове військо свого рівня проти ключових боїв, автобоєм. Друкує «FAIR …».
+async fn fair() {
+    rt::spawn(clicker());
+    game::show_hud(false);
+    let only = std::env::var("FAIR").unwrap_or_default();
+    let l: [(&str, &str, i32, i32); 22] = [
+        ("home", "r_home9", 1, 0), ("home", "farm", 3, 4), ("home", "bridge", 6, 12), ("home", "r_home7", 6, 12), ("home", "x_watch", 9, 22), ("home", "fort", 9, 22), ("home", "hunt_fang", 7, 14),
+        ("city", "r_city5", 11, 34), ("city", "c_stairs", 13, 46), ("city", "c_lady", 16, 62), ("city", "r_city13", 17, 66),
+        ("snow", "r_snow6", 16, 66), ("snow", "s_lake", 18, 80), ("snow", "s_throne", 21, 98), ("snow", "r_snow5", 22, 100),
+        ("bog", "r_bog5", 21, 100), ("bog", "b_nest", 23, 120), ("bog", "b_heart", 25, 138),
+        ("sand", "r_sand2", 25, 150), ("sand", "d_glass", 27, 170), ("sand", "d_queen", 30, 200), ("sand", "reg_sand3", 31, 215),
+    ];
+    for (land, id, level, extra) in l.into_iter().filter(|q| only.is_empty() || q.0 == only) {
+        gs::start_as("yaryna", "general");
+        if g().land != land {
+            go_land(Id::new(land).s()).await;
+        }
+        {
+            let mut s = gm();
+            s.level = level;
+            s.lead = 80 + 8 * (level - 1) + extra;
+            let (a, h, k) = gs::points_at(level);
+            (s.points, s.hpoints, s.kpoints) = (a, h, k);
+            s.extra.insert("atk".into(), level / 8);
+            s.extra.insert("def".into(), level / 8);
+            s.extra.insert("hp".into(), level * 5);
+            for q in &db().gr.gifts {
+                if q.level <= level {
+                    s.gifts.insert(Id::new(&q.level.to_string()), 2);
+                }
+            }
+            if level > 12 {
+                s.spells.insert("bolt".into(), 2);
+                s.spells.insert("fire".into(), 2);
+            }
+        }
+        for _ in 0..9 {
+            for t in db().m.skills.keys() {
+                gs::learn(*t);
+            }
+        }
+        gs::sync();
+        let u = &db().u;
+        let pool: Vec<Id> = match land {
+            "home" => u.recruits.iter().chain(&u.recruits_camp).copied().collect(),
+            "city" => u.recruits_city.iter().chain(&u.recruits_camp).copied().collect(),
+            "snow" => u.recruits_snow.iter().chain(&u.recruits_camp).copied().collect(),
+            "bog" => u.recruits_bog.clone(),
+            _ => u.recruits_sand.clone(),
+        };
+        // не найсильніше можливе військо, а те, що стоїть перед очима: найсильніші загони рангів, які вже по лідерству
+        let mut c: Vec<(f32, Id, i32)> = pool.iter().filter(|i| db::unit(i).tier < 5 && db::unit(i).only.is_none_or(|h| h == "yaryna")).map(|i| (*i, gs::cap(i))).filter(|q| q.1 > 0).map(|(i, n)| (db::power(&i, n), i, n)).collect();
+        c.sort_by(|a, b| b.0.total_cmp(&a.0));
+        c.dedup_by_key(|q| q.1);
+        c.truncate(if level < 3 { 3 } else { 5 });
+        gm().army = c.iter().map(|q| Squad(q.1, q.2, if level > 8 { 100 } else { 0 }, 0)).collect();
+        let (mine, theirs) = (gs::power(), db::battle(id).might(1));
+        let word = db::rating(mine, theirs).0;
+        let mut out = vec![];
+        for _ in 0..3 {
+            let all: i32 = g().army.iter().map(|q| q.1).sum();
+            battle::start(id.into(), None, 20.0, true);
+            let r = battle::outcome().await;
+            out.push(format!("{} р{} лиш {}%", if r.win { "ПЕРЕМОГА" } else { "поразка" }, r.rounds, r.left.iter().map(|q| q.1).sum::<i32>() * 100 / all.max(1)));
+            battle::close();
+        }
+        godot_print!("FAIR {id} рів {level} лід {} {word} {:.2}: {}", gs::stat("lead"), theirs / mine, out.join(" | "));
+    }
+}
+/// Знімки нового у 2.12: школа, вікно школи, дар присяги, написи над ворогами, новий мешканець.
+async fn news() {
+    gm().gems = 23;
+    gm().gold = 5200;
+    let s = w().def.pois.iter().find(|p| p.kind == "school").map(|p| (p.x, p.z)).unwrap();
+    at(s.0 + 3.0, s.1 + 11.0, 0.25, "n_school").await;
+    window(screens::school("Відунка Мирослава"), "n_window").await;
+    gm().level = 5;
+    rt::spawn(screens::level_up());
+    rt::sleep(0.6).await;
+    shut_top();
+    rt::sleep(0.6).await;
+    snap("n_gift").await;
+    gm().gifts.insert("5".into(), 2);
+    while screens::busy() {
+        shut_top();
+        rt::frames(3).await;
+    }
+    for (id, n) in [("r_home9", "n_easy"), ("a_home", "n_hard")] {
+        let p = w().sites[&Id::new(id)].pos;
+        at(p.x + 4.0, p.z + 27.0, 0.12, n).await;
+    }
+    let d = db().side.iter().find(|d| d.id == "e_core").unwrap();
+    at(d.x + 2.0, d.z + 7.0, 0.2, "n_core").await;
+    gs::gain("x_core".into());
+    gs::gain("t_miller".into());
+    window(screens::gear(), "n_gear").await;
+    window(screens::map(), "n_map").await;
 }

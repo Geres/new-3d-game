@@ -213,7 +213,7 @@ pub struct Shown {
 impl Shown {
     fn unit(&self) -> db::Unit {
         if self.foe {
-            db::foe(self.id, g().diff).clone()
+            db::foe(self.id, g().diff, 100).clone()
         } else if self.id == "hero" {
             db::unit("hero").clone()
         } else {

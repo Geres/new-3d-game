@@ -1,5 +1,5 @@
 //! Стан гри: військо, речі, завдання, збереження й налаштування.
-use crate::db::{self, Id, MAX_STACK, Map, db};
+use crate::db::{self, Id, Map, db};
 use godot::classes::ConfigFile;
 use godot::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -106,7 +106,12 @@ pub struct State {
     pub found: Vec<Id>,
     pub stones: Vec<i32>,
     pub herbs: i32,
+    /// Сторінки заклять зі старих версій; тепер замість них кристали.
     pub pages: i32,
+    /// Рунні кристали: ними платять у Школі чарів.
+    pub gems: i32,
+    /// Обрані дари присяги: поріг і номер дару (2 — власний дар героя).
+    pub gifts: Map<i32>,
     pub notes: Vec<String>,
     pub items: Vec<Id>,
     pub eq: Map<Id>,
@@ -204,18 +209,13 @@ impl Default for State {
             stones: vec![],
             herbs: 0,
             pages: 0,
+            gems: 0,
+            gifts: Map::new(),
             notes: vec![],
             items: ids("w_captain b_leather f_boots p_saddle"),
             eq: map(vec![("weapon", "w_captain".into()), ("body", "b_leather".into()), ("feet", "f_boots".into()), ("h_saddle", "p_saddle".into())]),
-            shops: map(vec![
-                ("olana", ids("w_axe w_spear w_staff h_hood b_mail g_brac r_moon a_ember t_belt x_tear x_coin p_shoes p_bridle p_saddle2")),
-                ("pylyp", ids("f_iron h_fog g_fog r_blood b_guard t_iron x_spark x_glass p_cloth p_bell")),
-                ("camp", ids("r_hunter x_crown p_saddle3 p_bridle2")),
-                ("snow", ids("t_frost r_frost p_shoes2 p_cloth2 p_mane")),
-                ("bog", ids("a_bell w_maul x_toad p_saddle3 t_reed")),
-                ("sand", ids("g_forge r_merch a_glass p_sand h_herb")),
-                ("keep", ids("f_wolf r_wolf a_wolf t_merch g_giant t_herb a_herb")),
-            ]),
+            // речі добувають лише із завдань, тож крамниці торгують сувоями й зіллям
+            shops: map(vec!["olana", "pylyp", "camp", "snow", "bog", "sand", "keep"].into_iter().map(|k| (k, vec![])).collect()),
             land: "home".into(),
             city: 0,
             lit: 0,
@@ -564,6 +564,11 @@ pub fn load_text(t: &str) -> bool {
         s.tally.insert("wins".into(), w);
         s.tally.insert("chests".into(), f);
     }
+    {
+        // три сторінки посилювали закляття, тож кожна варта трьох кристалів
+        let mut s = gm();
+        s.gems += std::mem::take(&mut s.pages) * 3;
+    }
     fill_stock(&mut gm());
     test_kit(&mut gm());
     if old10 {
@@ -848,10 +853,10 @@ pub fn sync() {
     let mut u = db().u.units["hero"].clone();
     u.name = hero_name();
     // героїня росте окремо від війська й на вищих рівнях варта кількох загонів
-    u.hp = 150 + 32 * (l - 1) + stat("hp");
+    u.hp = 140 + 24 * (l - 1) + stat("hp");
     u.atk = 8 + l;
     u.def = 5 + l / 2;
-    u.dmg = [18 + 4 * (l - 1) + stat("dmg"), 26 + 6 * (l - 1) + stat("dmg")];
+    u.dmg = [16 + 3 * (l - 1) + stat("dmg"), 24 + 4 * (l - 1) + stat("dmg")];
     u.spd = 4 + stat("spd");
     u.init = 6 + stat("init");
     u.regen = stat("regen");
@@ -915,11 +920,12 @@ fn fit() {
     let len = g().reserve.len();
     for i in 0..len {
         let Squad(id, n, x, way) = g().reserve[i];
-        if n > MAX_STACK {
-            gm().reserve[i].1 = MAX_STACK;
-            let k = (n - MAX_STACK).min(room_as(&id, List::Reserve, way));
+        let most = db::most(&id);
+        if n > most {
+            gm().reserve[i].1 = most;
+            let k = (n - most).min(room_as(&id, List::Reserve, way));
             add(id, k, List::Reserve, x, way);
-            gm().gold += (n - MAX_STACK - k) * db::unit(&id).cost;
+            gm().gold += (n - most - k) * db::unit(&id).cost;
         }
     }
     // другий загін того самого виду чекає в резерві
@@ -962,6 +968,51 @@ pub fn gain(id: Id) {
     changed();
 }
 
+// ---------- дари присяги ----------
+fn gift_of(q: &'static db::Gifts, k: i32) -> &'static db::Gift {
+    match k {
+        0 | 1 => &q.all[k as usize],
+        _ => q.own.get(&g().hero).unwrap_or(&q.all[0]),
+    }
+}
+/// Три дари порога: два спільні й власний дар героя.
+pub fn gift_row(q: &'static db::Gifts) -> [&'static db::Gift; 3] {
+    [0, 1, 2].map(|k| gift_of(q, k))
+}
+pub fn gifts() -> impl Iterator<Item = &'static db::Gift> {
+    let l: Vec<_> = g().gifts.iter().map(|(k, v)| (*k, *v)).collect();
+    l.into_iter().filter_map(|(k, v)| db().gr.gifts.iter().find(|q| k == *q.level.to_string()).map(|q| gift_of(q, v)))
+}
+/// Найнижчий пройдений поріг, де дар іще не обрано.
+pub fn gift_due() -> Option<&'static db::Gifts> {
+    let s = g();
+    db().gr.gifts.iter().find(|q| s.level >= q.level && !s.gifts.contains_key(&Id::new(&q.level.to_string())))
+}
+// ---------- школа чарів ----------
+/// Чого коштує наступний рівень закляття: золото й кристали. `None` — вищого немає.
+pub fn school_price(id: &str) -> Option<(i32, i32)> {
+    let (gold, gems) = match g().spells.get(id).copied().unwrap_or(0) {
+        1 => (700, 8),
+        2 => (2400, 20),
+        _ => return None,
+    };
+    Some(((gold as f32 * (1.0 - 0.1 * keep("tower") as f32)) as i32, gems))
+}
+pub fn school(id: Id) -> bool {
+    let Some((gold, gems)) = school_price(&id) else { return false };
+    {
+        let mut s = gm();
+        if s.gold < gold || s.gems < gems {
+            return false;
+        }
+        s.gold -= gold;
+        s.gems -= gems;
+        *s.spells.get_mut(&id).unwrap() += 1;
+    }
+    changed();
+    true
+}
+
 // ---------- вміння ----------
 pub fn rank_of(id: &str) -> usize {
     g().skills.get(id).copied().unwrap_or(0) as usize
@@ -970,6 +1021,7 @@ pub fn rank_of(id: &str) -> usize {
 pub fn sk(id: &str) -> i32 {
     let r = rank_of(id);
     let worn: i32 = g().eq.values().filter_map(|i| db::item(i).eff.iter().find(|q| q.0.strip_prefix("sk.") == Some(id)).map(|q| *q.1)).sum();
+    let gift: i32 = gifts().filter_map(|q| q.eff.iter().find(|e| e.0.strip_prefix("sk.") == Some(id)).map(|e| *e.1)).sum();
     // зібрані регалії підсилюють ту, що на героїні
     let kin = if id == "m_flow" { regalia_kin() } else { 0 };
     // одне вміння відповідає одразу за кілька прибавок
@@ -979,7 +1031,7 @@ pub fn sk(id: &str) -> i32 {
         "d_trade" => sk("d_luck") / 2,
         _ => 0,
     };
-    worn + kin + twin + if r == 0 { 0 } else { db().m.skills[id].vals[r.min(db().m.skills[id].vals.len()) - 1] }
+    worn + gift + kin + twin + if r == 0 { 0 } else { db().m.skills[id].vals[r.min(db().m.skills[id].vals.len()) - 1] }
 }
 /// Скільки ще регалій знайдено, крім вдягненої; 0, якщо жодної не вдягнено.
 pub fn regalia_kin() -> i32 {
@@ -1094,6 +1146,9 @@ fn boosts(mut f: impl FnMut(&str, i32)) {
         let v = d.vals[(*r as usize).clamp(1, d.vals.len()) - 1];
         d.eff.iter().for_each(|(k, n)| f(k, v * n));
     }
+    for q in gifts() {
+        q.eff.iter().filter(|e| !e.0.starts_with("sk.")).for_each(|(k, v)| f(k, *v));
+    }
     for i in s.eq.values() {
         db::item(i).eff.iter().filter(|q| !q.0.starts_with("sk.")).for_each(|(k, v)| f(k, *v));
         for r in s.runes.get(i).into_iter().flatten() {
@@ -1187,7 +1242,7 @@ fn list_mut(l: List) -> RefMut<'static, Squads> {
 
 /// Найбільше воїнів у загоні: лідерство діє на кожен загін окремо.
 pub fn cap(id: &str) -> i32 {
-    (stat("lead") / db::unit(id).lead).clamp(0, MAX_STACK)
+    (stat("lead") / db::unit(id).lead).clamp(0, db::most(id))
 }
 pub fn power() -> f32 {
     let t = db::power("hero", 1) + g().army.iter().map(|a| db::might(a.unit(), a.1)).sum::<f32>();
@@ -1195,7 +1250,7 @@ pub fn power() -> f32 {
 }
 /// Найбільший загін у списку: у війську його обмежує лідерство, у резерві — ніщо.
 fn top(id: &str, l: List) -> i32 {
-    if l == List::Reserve { MAX_STACK } else { cap(id) }
+    if l == List::Reserve { db::most(id) } else { cap(id) }
 }
 /// Скільки ще воїнів цього виду вміститься: у неповні загони та вільні слоти.
 pub fn room(id: &str, l: List) -> i32 {
@@ -1330,8 +1385,12 @@ pub fn swap(i: usize, j: usize) {
     changed();
 }
 
+/// Скільки досвіду треба, щоб закінчити рівень `l`: далі щоразу більше.
+pub fn xp_at(l: i32) -> i32 {
+    45 + (l - 1) * 35 + ((l - 1) * (l - 1) * 53) / 20
+}
 pub fn xp_need() -> i32 {
-    45 + (g().level - 1) * 35
+    xp_at(g().level)
 }
 pub fn add_xp(n: i32) {
     gm().xp += n;
@@ -1340,7 +1399,7 @@ pub fn add_xp(n: i32) {
         let mut s = gm();
         s.xp -= need;
         s.level += 1;
-        s.lead += 12;
+        s.lead += 8;
         let (a, z) = (points_at(s.level - 1), points_at(s.level));
         s.points += z.0 - a.0;
         s.hpoints += z.1 - a.1;
@@ -1366,7 +1425,7 @@ pub fn heal() {
 }
 
 /// Частка полеглих, яких лише поранено: легка, звичайна, важка складність.
-pub const WOUNDED: [f32; 3] = [0.8, 0.6, 0.4];
+pub const WOUNDED: [f32; 3] = [0.8, 0.5, 0.3];
 /// Скільки днів поранений лікується сам, без табору.
 pub const REST: f32 = 0.75;
 /// Повертає поранених у стрій: усіх або лише тих, чий час настав.

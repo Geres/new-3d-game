@@ -193,8 +193,9 @@ pub struct Battle {
     pub round: i32,
     pub mana: i32,
     casts: i32,
-    /// Чи вже спрацювала «Незламна».
+    /// Чи вже спрацювала «Незламна» і чи осердя вже врятувало загін.
     risen: bool,
+    kept: bool,
     pub mode: Mode,
     pub cursor: i32,
     side_i: usize,
@@ -428,6 +429,7 @@ pub fn start(id: Id, mana: Option<i32>, fast: f32, auto: bool) {
         mana: m,
         casts: 0,
         risen: false,
+        kept: false,
         mode: Mode::Plain,
         cursor: -1,
         side_i: 0,
@@ -859,7 +861,7 @@ impl Battle {
         let mut used: Vec<i32> = vec![];
         for (k, sq) in list.iter().enumerate() {
             let (id, cnt) = (&sq.0, &sq.1);
-            let u = if side == 1 && !self.def.drill { db::foe(sq.0, g().diff) } else { sq.unit() };
+            let u = if side == 1 && !self.def.drill { db::foe(sq.0, g().diff, self.def.hard) } else { sq.unit() };
             let u: &'static Unit = if side == 1 && u.boss && PREP.get() {
                 // підготовка до полювання: звір уже ослаблений
                 let mut q = u.clone();
@@ -1256,15 +1258,19 @@ impl Battle {
         k(a.u.boss && a.total() * 2 < a.u.hp, 1.3);
         if ranged {
             k(d.u.is("shield") && !a.u.magic, 0.65);
-            k(dist(a.cell, d.cell) > self.range_of(ai) && !a.u.is("far"), 0.5);
+            k(dist(a.cell, d.cell) > self.range_of(ai) && !a.u.is("far") && !(a.side == 0 && g::sk("p_owl") > 0), 0.5);
             k(a.u.is("steady") && a.ap >= a.u.spd, 1.25);
             k(a.u.is("focus") && a.aimed.0 == di, 1.0 + 0.12 * a.aimed.1.min(4) as f32);
             k(self.high(ai, di), 1.2);
-            k(d.u.ghost, 0.75);
+            k(d.u.ghost && !(a.side == 0 && g::sk("p_lamp") > 0), 0.75);
             k(d.u.is("solid") && !a.u.magic, 0.65);
             k(true, 1.0 - self.cover(ai, di) as f32 / 100.0);
         } else {
             k(a.u.shots > 0 && !a.u.is("both"), 0.5);
+        }
+        if a.side == 0 {
+            k(d.u.ghost || d.u.looks[0].fog, 1.0 + g::skp("p_lamp"));
+            k(d.u.boss || d.u.big > 0, 1.0 + g::skp("p_claw"));
         }
         k(a.rage > 0, 1.0 + a.rage as f32 / 100.0);
         k(a.weak > 0, 1.0 - a.weak as f32 / 100.0);
@@ -1313,6 +1319,10 @@ impl Battle {
     }
     /// Удача удару: сильне влучання нападника й блок захисника.
     fn fate(&mut self, a: usize, d: usize, n: i32) -> i32 {
+        if self.stacks[d].side == 0 && rnd() * 100.0 < g::sk("p_mask") as f32 {
+            self.pop(d, "Влучили в маску", rgb(1.0, 0.75, 0.9));
+            return 0;
+        }
         let mut n = n as f32;
         if rnd() * 100.0 < self.stacks[a].u.crit as f32 {
             // «Сойчине око» посилює саме стрільців Устини
@@ -1336,6 +1346,18 @@ impl Battle {
         if t <= 0 { s.n } else { s.n - (t + s.u.hp - 1) / s.u.hp }
     }
     fn hurt(&mut self, d: usize, x: i32) {
+        let mut x = x;
+        let own = self.stacks[d].side == 0 && !self.stacks[d].guest;
+        // «Обладунок глибин»: жоден удар не забирає більше п'ятої частини
+        if d == self.hs && g::sk("p_deep") > 0 {
+            x = x.min((self.stacks[d].full() / 5).max(1));
+        }
+        // «Осердя каменоломні»: раз за бій загін лишає в строю одного воїна
+        if own && d != self.hs && !self.kept && g::sk("p_core") > 0 && self.stacks[d].total() > 1 && x >= self.stacks[d].total() {
+            self.kept = true;
+            x = self.stacks[d].total() - (self.stacks[d].u.hp / 2).clamp(1, self.stacks[d].total() - 1);
+            self.pop(d, "Камінь утримав!", rgb(0.85, 0.75, 0.55));
+        }
         // «Незламна»: раз за бій смертельний удар лише збиває з ніг
         let again = g::sk("yh_last");
         if d == self.hs && again > 0 && !self.risen && self.stacks[d].n > 0 && x >= self.stacks[d].total() {
@@ -1401,6 +1423,25 @@ impl Battle {
             }
         }
         self.burst(p + v3(0.0, 1.0, 0.0), if side == 1 { rgb(1.0, 0.45, 0.15) } else { rgb(0.7, 0.1, 0.08) }, 14, 0.09, 2.4, 0.7);
+        if dead && side == 1 && !self.over {
+            // «Пояс мірошника»: полеглий ворог додає сил найслабшому своєму
+            let v = g::sk("p_mill");
+            let weak = self.alive(0).into_iter().filter(|q| self.stacks[*q].total() < self.stacks[*q].full()).min_by_key(|q| self.stacks[*q].total() * 1000 / self.stacks[*q].full().max(1));
+            if let Some(q) = weak.filter(|_| v > 0) {
+                self.restore(q, (self.stacks[q].full() * v / 100).max(1));
+            }
+        }
+        if dead && own && d != self.hs {
+            // «Рукавиці гробаря»: решта б'є за полеглих
+            let v = g::sk("p_grave");
+            if v > 0 {
+                for q in self.alive(0) {
+                    let f = &mut self.stacks[q].fury;
+                    *f = (f.0.max(v), 99);
+                }
+                toast(format!("За полеглих: шкода +{v}% до кінця бою"));
+            }
+        }
         if d == self.hs && dead {
             self.mode = Mode::Plain;
             self.pop(d, &g::call("Ярину поранено!"), rgb(1.0, 0.8, 0.4));
@@ -1454,7 +1495,17 @@ impl Battle {
         if !far && self.stacks[d].u.is("thorns") && self.stacks[a].n > 0 {
             self.hurt(a, (n / 5).max(1));
         }
+        if !far && self.stacks[d].side == 0 && self.stacks[a].n > 0 {
+            let v = g::sk("p_forge");
+            if v > 0 && n > 0 {
+                self.hurt(a, (n * v / 100).max(1));
+            }
+        }
         if a == self.hs {
+            if up && g::sk("p_root") > 0 {
+                self.stacks[d].slow = true;
+                self.pop(d, "Обплетено", rgb(0.6, 1.0, 0.45));
+            }
             let v = g::sk("uh_venom");
             if up && v > 0 && !self.stacks[d].u.is("solid") {
                 let e = &mut self.stacks[d];
@@ -1494,7 +1545,16 @@ impl Battle {
             let (p, z) = (self.stacks[s].pos() + v3(0.0, 1.5, 0.0), self.stacks[q].pos() + v3(0.0, 1.1, 0.0));
             self.missile(p, z, 0.4, Shot::Magic(rgb(0.55, 1.0, 0.45), 0.09));
         }
-        self.restore(q, n);
+        self.soothe(q, n);
+    }
+    /// Лікування чарами й руками: з «Плетеними наручами» воно ще й захищає.
+    fn soothe(&mut self, t: usize, p: i32) {
+        self.restore(t, p);
+        let v = g::sk("p_reed");
+        let s = &mut self.stacks[t];
+        if s.side == 0 && v > 0 && s.stone <= v {
+            (s.stone, s.stone_t) = (v, 2);
+        }
     }
     /// Прикликаний загін: діє до кінця бою.
     fn summon(&mut self, id: Id, n: i32, cell: i32) {
@@ -2188,6 +2248,10 @@ pub fn spell_power(s: &str) -> i32 {
 thread_local!(/// Скільки заклять прочитано в цьому бою.
     static SUNG: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
 pub fn spell_cost(s: &str) -> i32 {
+    // «Куртка фарбаря»: перше закляття бою задарма
+    if SUNG.get() == 0 && g::sk("p_dye") > 0 && on_field() {
+        return 0;
+    }
     // «Відлуння»: кожне кілька-те закляття бою задарма
     let e = g::sk("m_echo");
     if e > 0 && (SUNG.get() + 1) % e == 0 {
@@ -2208,6 +2272,11 @@ async fn run() {
             let Some(c) = next.filter(|_| !b().over) else { break };
             if b().stacks[c].n <= 0 {
                 continue;
+            }
+            if b().stacks[c].side == 0 && g::sk("p_frost") > 0 {
+                // «Хутряні чоботи»: на початку ходу все погане спадає
+                let s = &mut bm().stacks[c];
+                (s.frozen, s.slow, s.poison) = (false, false, (0, 0));
             }
             if std::mem::take(&mut bm().stacks[c].frozen) {
                 {
@@ -2300,6 +2369,8 @@ fn new_round() {
         }
     }
     let mut q: Vec<usize> = (0..x.stacks.len()).filter(|i| x.stacks[*i].n > 0).collect();
+    // сурма дозорця: у першому раунді своє військо ходить раніше
+    let tact = tact + if x.round == 1 && g::sk("p_watch") > 0 { 100 } else { 0 };
     q.sort_by_key(|i| (-x.stacks[*i].u.init - if x.stacks[*i].side == 0 { tact } else { 0 }, x.stacks[*i].side));
     for i in &q {
         let s = &mut x.stacks[*i];
@@ -2338,6 +2409,21 @@ fn new_round() {
         }
         if sick > 0 {
             x.hurt(*i, sick);
+        }
+    }
+    if x.round == 1 {
+        let (toll, horn) = (g::sk("p_toll"), g::sk("p_horn"));
+        for i in &q {
+            let s = &mut x.stacks[*i];
+            if s.side == 1 && toll > 0 {
+                s.weak = s.weak.max(toll);
+            }
+            if s.side == 0 && horn > 0 {
+                s.fury = (s.fury.0.max(horn), s.fury.1.max(2));
+            }
+        }
+        if toll > 0 {
+            snd::play("horn", 0.6);
         }
     }
     let hs = x.hs;
@@ -3206,7 +3292,7 @@ async fn use_abil(s: usize, t: usize) {
                     let k = x.heal_power(s);
                     let q = &mut x.stacks[t];
                     (q.poison, q.curse, q.slow) = ((0, 0), (0, 0), false);
-                    x.restore(t, k);
+                    x.soothe(t, k);
                     x.show_fx(|f| f.mend(c - v3(0.0, 1.0, 0.0), rgb(0.7, 1.0, 0.45), false));
                 } else {
                     let q = &mut x.stacks[t];
@@ -3822,7 +3908,7 @@ async fn cast(s: Id, t: usize, cell: i32) {
         "heal" => {
             let mut x = bm();
             x.show_fx(|f| f.spell("heal", c - v3(0.0, 0.9, 0.0), sp.col));
-            x.restore(t, p);
+            x.soothe(t, p);
         }
         id => {
             let mut x = bm();
@@ -4253,6 +4339,12 @@ impl Battle {
     pub fn fell_now(&mut self, d: usize) {
         let x = self.stacks[d].total();
         self.hurt(d, x);
+    }
+    /// Для перевірок: від кожного ворожого загону лишається один ледь живий.
+    pub fn weaken(&mut self) {
+        for s in self.stacks.iter_mut().filter(|s| s.side == 1 && s.n > 0) {
+            (s.n, s.n0, s.top) = (1, 1, 1);
+        }
     }
     /// Для перевірок: закляття знову доступні.
     pub fn renew(&mut self) {

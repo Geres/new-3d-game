@@ -13,6 +13,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Найбільше воїнів в одному загоні.
 /// Скільки воїнів тримає один слот: у строю раніше зупинить лідерство.
 pub const MAX_STACK: i32 = 10;
+/// Скільки воїнів щонайбільше тримає загін такого рангу.
+pub const MOST: [i32; 6] = [10, 10, 10, 9, 6, 3];
+pub fn most(id: &str) -> i32 {
+    MOST[unit(id).tier.clamp(0, 5) as usize]
+}
 /// П'ять рангів військ. Один воїн вищого рангу вартий трьох нижчого: і силою, і лідерством.
 pub const TIERS: [(&str, &str, &str); 6] = [
     ("", "", ""),
@@ -539,6 +544,12 @@ pub struct BattleDef {
     pub again: bool,
     #[serde(default)]
     pub loot: Option<Id>,
+    /// Вишкіл ворогів: частка їхнього здоров'я й шкоди, %.
+    #[serde(default = "full")]
+    pub hard: i32,
+    /// Скільки рунних кристалів дає перша перемога.
+    #[serde(default)]
+    pub gems: i32,
     /// Поле рядками, перший — бік ворога: пробіл — поза полем, крапка — вільно, літера — перешкода з `battle::BLOCKS`.
     pub map: Vec<String>,
 }
@@ -579,6 +590,9 @@ pub struct Item {
     pub perk: String,
     #[serde(default)]
     pub set: Option<Id>,
+    /// Річ із давніх версій: здобути її вже не можна, але хто мав, той має.
+    #[serde(default)]
+    pub old: bool,
     #[serde(default)]
     pub text: Option<String>,
     #[serde(default)]
@@ -644,6 +658,8 @@ pub struct ChestDef {
     pub yaw: f32,
     pub gold: i32,
     pub items: Vec<Id>,
+    #[serde(default)]
+    pub gems: i32,
 }
 #[derive(Deserialize, Debug)]
 pub struct LandDef {
@@ -934,6 +950,21 @@ pub struct Rune {
 pub struct Growth {
     pub traits: Map<Trait>,
     pub runes: Map<Rune>,
+    /// Дари присяги: на кожному порозі обирають один із трьох.
+    pub gifts: Vec<Gifts>,
+}
+#[derive(Deserialize)]
+pub struct Gifts {
+    pub level: i32,
+    pub all: [Gift; 2],
+    pub own: Map<Gift>,
+}
+#[derive(Deserialize)]
+pub struct Gift {
+    pub name: String,
+    pub text: String,
+    pub icon: String,
+    pub eff: Map<i32>,
 }
 /// У числі зберігаються гілка гвардії (одиниці), перша риса (десятки, сотні) й друга (тисячі).
 pub fn branch(way: i32) -> i32 {
@@ -958,7 +989,7 @@ pub struct Db {
 }
 
 thread_local! {
-    static FOES: RefCell<std::collections::HashMap<(Id, i32), &'static Unit>> = RefCell::new(Default::default());
+    static FOES: RefCell<std::collections::HashMap<(Id, i32, i32), &'static Unit>> = RefCell::new(Default::default());
     static RANKED: RefCell<std::collections::HashMap<(Id, i32, i32), &'static Unit>> = RefCell::new(Default::default());
     static DB: &'static Db = Box::leak(Box::new(load()));
     static HERO_UNIT: Cell<Option<&'static Unit>> = const { Cell::new(None) };
@@ -1087,15 +1118,16 @@ pub fn slower(spd: i32) -> i32 {
     }
 }
 /// Картка ворога за обраною складністю.
-pub fn foe(id: Id, diff: i32) -> &'static Unit {
+pub fn foe(id: Id, diff: i32, hard: i32) -> &'static Unit {
     let base = unit(&id);
     FOES.with(|m| {
-        *m.borrow_mut().entry((id, diff)).or_insert_with(|| {
+        *m.borrow_mut().entry((id, diff, hard)).or_insert_with(|| {
             let q = HARD[diff.clamp(0, 2) as usize];
+            let h = hard as f32 / 100.0;
             let mut u = base.clone();
             u.spd = slower(u.spd);
-            u.hp = ((u.hp as f32 * q.1).round() as i32).max(1);
-            u.dmg = u.dmg.map(|d| ((d as f32 * q.2).round() as i32).max(1));
+            u.hp = ((u.hp as f32 * q.1 * h).round() as i32).max(1);
+            u.dmg = u.dmg.map(|d| ((d as f32 * q.2 * h).round() as i32).max(1));
             Box::leak(Box::new(u))
         })
     })
@@ -1139,12 +1171,19 @@ pub fn might(u: &Unit, n: i32) -> f32 {
     n as f32 * (u.hp as f32 * d * (1.0 + 0.05 * u.atk as f32) * (1.0 + 0.05 * u.def as f32)).sqrt() * k
 }
 
+impl BattleDef {
+    /// Сила ворогів на обраній складності.
+    pub fn might(&self, diff: i32) -> f32 {
+        let d = if self.drill { 1 } else { diff };
+        self.enemies.iter().map(|e| might(foe(e.0, d, self.hard), e.1)).sum()
+    }
+}
 pub fn rating(mine: f32, theirs: f32) -> (&'static str, Color) {
     let r = theirs / mine.max(1.0);
     match r {
         r if r < 0.6 => ("Легкий бій", Color::from_rgb(0.5, 0.85, 0.45)),
         r if r < 0.95 => ("Посильний бій", Color::from_rgb(0.75, 0.85, 0.4)),
-        r if r < 1.3 => ("Важкий бій", Color::from_rgb(1.0, 0.7, 0.3)),
+        r if r < 1.4 => ("Важкий бій", Color::from_rgb(1.0, 0.7, 0.3)),
         _ => ("Смертельна небезпека", Color::from_rgb(1.0, 0.35, 0.25)),
     }
 }
