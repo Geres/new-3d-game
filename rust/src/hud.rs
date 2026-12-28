@@ -179,7 +179,7 @@ impl Hud {
         self.xp.add_child(&xp_bar(232.0));
         self.stats.set_text(&s.gold.to_string());
         let free = g::free_points() > 0;
-        self.lead.set_text(&format!("Лідерство {}\nМана {}{}", g::stat("lead"), g::stat("mana_max"), if free { "\nЄ очки вмінь!" } else { "" }));
+        self.lead.set_text(&format!("Лідерство {}/{}\nМана {}{}", g::used(), g::stat("lead"), g::stat("mana_max"), if free { "\nЄ очки вмінь!" } else { "" }));
     }
     pub fn say(&mut self, t: &str) {
         self.prompt.0.set_visible(!t.is_empty());

@@ -213,7 +213,7 @@ pub struct Shown {
 impl Shown {
     fn unit(&self) -> db::Unit {
         if self.foe {
-            db::foe(self.id, g().diff).clone()
+            db::foe(self.id, g().diff, 100).clone()
         } else if self.id == "hero" {
             db::unit("hero").clone()
         } else {
@@ -304,7 +304,7 @@ pub fn lore_page(now: Shown, w: f32, h: f32) -> Gd<Control> {
         };
         if u.tier > 0 {
             let q = db::TIERS[u.tier as usize];
-            part("crown_a", &format!("Ранг {}, {}", q.0, q.1), &format!("{} Кожен займає {} лідерства: рівно стільки, скільки важить у бою.", q.2, u.lead), tier_col(u.tier));
+            part("crown_a", &format!("Ранг {}, {}", q.0, q.1), &format!("{} Кожен займає {} лідерства. Лідерство спільне на все військо.", q.2, if now.foe { u.lead } else { g::need(&now.id) }), tier_col(u.tier));
         }
         for (ic, name, text, c) in skills_of(&u, &now) {
             part(&ic, &name, &text, c);
@@ -363,7 +363,7 @@ fn table(u: &db::Unit, id: &str) -> Vec<(&'static str, &'static str, String, f32
         ("bow", "Постріли", if shot { u.shots.to_string() } else { dash() }, u.shots as f32),
         ("target2", "Дальність", if shot { u.range.to_string() } else { dash() }, if shot { u.range as f32 } else { 0.0 }),
         // менше лідерства на воїна краще, тому число від'ємне
-        ("crown_a", "Лідерство", u.lead.to_string(), -u.lead as f32),
+        ("crown_a", "Лідерство", g::need(id).to_string(), -g::need(id) as f32),
         ("pawns", "У загоні", format!("до {}", g::cap(id)), g::cap(id) as f32),
     ]
 }
