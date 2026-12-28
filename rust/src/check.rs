@@ -1047,11 +1047,13 @@ async fn mates() {
 }
 /// Усі побічні завдання: взяти, виконати, обрати кінець.
 async fn sides() {
-    for l in ["home", "city", "snow", "bog", "sand"] {
+    // L=salt,pale перевіряє завдання вказаних земель
+    let only = std::env::var("L").unwrap_or("home,city,snow,bog,sand".into());
+    for l in only.split(',') {
         if g().land != l {
             go_land(Id::new(l).s()).await;
         }
-        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == l && d.by.is_none() && d.hunt.is_none() && !d.id.starts_with("reg_")) {
+        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == *l && d.mate.is_none() && d.by.is_none() && d.hunt.is_none() && !d.id.starts_with("reg_")) {
             let near = w().blockers.iter().filter(|q| dist2(q[0], q[1], d.x, d.z) < q[2] + 1.1).count();
             go(|a| matches!(a, Act::Side(k) if *k == i)).await;
             assert_eq!(gs::side_state(&d.id), 1);
