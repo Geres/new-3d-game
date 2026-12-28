@@ -613,17 +613,9 @@ pub async fn run() {
     if has("lead") {
         lead();
     }
+    // кожне побічне завдання досяжне на кожному кроці історії, після неї та у фіналі
     if has("givers") {
-        for l in ["home", "city", "snow", "bog", "sand"] {
-            strong();
-            crate::tale::ORDER.iter().for_each(|l| pass_land(l));
-            go_land(l).await;
-            for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == l && d.by.is_none() && d.hunt.is_none()) {
-                if !w().uses.iter().any(|u| matches!(u.act, Act::Side(k) if k == i)) {
-                    godot_print!("GIVER {l} {} немає, стан {}", d.id, gs::side_state(&d.id));
-                }
-            }
-        }
+        givers().await;
     }
     if has("goals") {
         goals().await;
@@ -5124,4 +5116,43 @@ async fn mons() {
     w.queue_free();
     rt::frames(2).await;
     art::drop_cache();
+}
+async fn givers() {
+    let mut bad = 0;
+    strong();
+    for l in picked_lands() {
+        for q in crate::tale::ORDER {
+            pass_land(q);
+        }
+        go_land(l).await;
+        let n = db().tale.lands[l].steps.len() as i32;
+        let fin = db().tale.finale.get(l).map_or(0, |t| t.steps.len() as i32);
+        // (правда відкрита, крок): уся глава, стан після неї, фінал і світ після кінця
+        let all = (0..=n).map(|i| (0, i)).chain((0..=fin).map(|i| (1, i))).chain([(2, 0)]);
+        for (dawn, i) in all {
+            {
+                let mut s = gm();
+                s.dawn = dawn;
+                s.tale.insert(Id::new(&if dawn == 1 { format!("fin_{l}") } else { l.to_string() }), if dawn == 2 { n } else { i });
+            }
+            wm().cast();
+            let turn = crate::tale::now().filter(|q| q.2.kind == crate::tale::Kind::Talk).map(|q| crate::tale::foe_of(q.2));
+            let cast = crate::tale::chapter(l).map(|c| &c.1.npcs);
+            for (k, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == l && d.by.is_none() && d.hunt.is_none()) {
+                let w = w();
+                if w.uses.iter().any(|u| matches!(u.act, Act::Side(q) if q == k)) {
+                    continue;
+                }
+                // історія саме зараз говорить із цією людиною або поставила супутника деінде
+                let told = cast.is_some_and(|c| c.iter().any(|n| turn == Some(n.id) && n.name == d.who)) || d.mate.is_some_and(|m| w.tale.who(&m).is_some());
+                if !told {
+                    bad += 1;
+                    godot_print!("GIVER {l} {} недоступне: dawn {dawn}, крок {i}", d.id);
+                }
+            }
+        }
+        godot_print!("GIVERS {l}: кроків {n}+{fin}, лихих разом {bad}");
+        gm().dawn = 0;
+    }
+    assert!(bad == 0, "{bad} завдань недоступні");
 }

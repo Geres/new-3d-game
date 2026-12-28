@@ -355,6 +355,8 @@ impl World {
     pub fn cast(&mut self) {
         let Some((key, t)) = chapter(&g().land) else {
             self.strike(|_| true);
+            self.tale.key = None;
+            self.givers(&[], None);
             return;
         };
         let step = at_step(&key) as usize;
@@ -367,17 +369,13 @@ impl World {
         }
         let same = self.tale.key.is_some_and(|q| q.0 == key);
         self.tale.key = Some((key, step));
-        // супутник, про якого зараз розповідає історія, стоїть лише в одному місці
-        for n in &t.npcs {
-            if let Some(i) = db().side.iter().position(|d| d.mate.is_some_and(|m| m == n.id) && d.land == g().land) {
-                self.leave(i);
-                self.uses.retain(|u| !matches!(u.act, Act::Side(k) if k == i));
-            }
-        }
-        // так само й ті, хто має ще й побічне завдання: історія підходить до них, а не ставить двійника
+        // ті, хто має ще й побічне завдання: історія підходить до них, а не ставить двійника
         let twin = |n: &Npc| db().side.iter().position(|d| d.who == n.name && d.land == g().land && d.folk() && d.mate.is_none());
+        let turn = t.steps.get(step).filter(|s| s.kind == Kind::Talk).map(|s| Id::new(s.at.name()));
         let on_now = |n: &Npc| n.on.is_none_or(|q| (q[0]..=q[1]).contains(&(step as i32)));
-        self.strike(|k| !same || !on_now(&t.npcs[k]));
+        self.strike(|k| !same || !on_now(&t.npcs[k]) || twin(&t.npcs[k]).is_some());
+        let mates: Vec<Id> = t.npcs.iter().filter(|n| on_now(n)).map(|n| n.id).collect();
+        self.givers(&mates, t.npcs.iter().find(|n| Some(n.id) == turn).and_then(twin));
         for (k, n) in t.npcs.iter().enumerate() {
             if !on_now(n) || self.tale.folk.iter().any(|q| q.0 == k) || (n.x == 0.0 && n.z == 0.0) {
                 continue;
@@ -392,8 +390,10 @@ impl World {
                 let d = &db().side[i];
                 let at = on(d.x, d.z);
                 self.tale.folk.push((k, None, at));
-                self.uses.retain(|u| !matches!(u.act, Act::Side(q) if q == i));
-                self.uses.push(Use { act: Act::Tale(k), pos: at, r: 3.2, label: format!("Поговорити: {}", n.name) });
+                // чужа черга: людина говорить про власну справу, а коли її залагоджено, просто балакає
+                if turn == Some(n.id) || g::side_state(&d.id) == 2 {
+                    self.uses.push(Use { act: Act::Tale(k), pos: at, r: 3.2, label: format!("Поговорити: {}", n.name) });
+                }
                 continue;
             }
             let (x, z) = match self.tale.spots.get(&(key, k)) {
@@ -423,6 +423,22 @@ impl World {
             self.tale.glows.push(l);
             self.tale.bits.push((k, n.upcast(), on(x, z)));
             self.uses.push(Use { act: Act::Pick(k), pos: on(x, z), r: 2.8, label: if s.label.is_empty() { "Оглянути".into() } else { s.label.clone() } });
+        }
+    }
+    /// Розмови про побічні завдання: усі на місці, крім того, хто саме зараз потрібен історії,
+    /// і супутників, яких історія на цьому кроці поставила деінде.
+    fn givers(&mut self, mates: &[Id], busy: Option<usize>) {
+        let land = g().land;
+        for (i, d) in db().side.iter().enumerate().filter(|(_, d)| d.land == land && d.by.is_none() && d.hunt.is_none()) {
+            let away = d.mate.is_some_and(|m| mates.contains(&m) && g::side_state(&d.id) != 2);
+            self.folk_show(i, !away);
+            let on = !away && busy != Some(i);
+            let have = self.uses.iter().any(|u| matches!(u.act, Act::Side(k) if k == i));
+            if on && !have {
+                self.spot(Act::Side(i), d.x, d.z, 3.0, &format!("Поговорити: {}", d.who));
+            } else if !on && have {
+                self.uses.retain(|u| !matches!(u.act, Act::Side(k) if k == i));
+            }
         }
     }
     /// Ставить людину за описом вигляду: звичайну або постать загону (`u:загін`).

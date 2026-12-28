@@ -40,16 +40,39 @@ def tier(u): return U[u].get('tier',3) if u in U else TIER.get(u,3)
 def one(u): return u in U and bool(U[u].get('boss'))
 def pw(u): return might(U[u]) if u in U else STAND[tier(u)]
 def cap(u): return 1 if one(u) else CAP.get(tier(u),10)
+def kindred(h,k): # чи загін у родині свій, а не гість
+    race=[u[:3] for u in k if u in TIER]
+    return h in k and (not race or h[:3]==race[0])
+GONE={k for k,v in U.items() if v.get('retired')}
 KIN=[ # родини: від слабших до сильніших; коли повного загону замало, на його місце стає дужчий родич
- 'cinders embers ash_slingers ash_walkers ash_archers ash_wolves ash_knights fire_elementals ash_lords lava_giant great_fire',
- 'militia sellswords swords archers halberds knights cavalry black_knight siege_bows dawnspears',
- 'stray_wolves foxes wolves elder_wolves great_eagles yetis aurochs_riders t_tusk',
- 'frogs bog_hoppers drowners bog_snakes bog_spiders bog_witches shrooms trolls treants',
- 'wasps light_spirits clay_golems wind_spirits ice_elementals great_ice bronze_guards t_titan',
- 'shades fog_hounds night_hags weavers phantoms whisperers warlocks black_knight',
- 'frost_archers frost_walkers frost_hounds frost_guards ice_elementals yetis great_ice']
-KIN=[[u for u in k.split() if u in U] for k in KIN]
-for p in ('el','dk','gn','or','gb','dm','un','an'): KIN.append(sorted([u for u in U if u.startswith(p+'_') and u in TIER],key=lambda u:tier(u)))
+ 'cinders embers ash_slingers ash_walkers ash_archers ash_wolves ash_knights ember_archers fire_archers burnt_oath fire_elementals lava_giant great_fire',
+ 'militia reapers swords archers halberds knights cavalry molfars black_knight siege_bows dawnspears',
+ 'stray_wolves foxes wolves werewolves elder_wolves great_eagles yetis aurochs_riders',
+ 'wasps frogs bog_hoppers drowners bog_snakes bog_spiders bog_witches elder_wolves gb_troll el_oaks',
+ 'light_spirits clay_golems wind_spirits ice_elementals bronze_guards',
+ 'shades fog_hounds night_hags weavers fog_guards un_ghosts un_mourners un_knights un_vampires black_knight',
+ 'frost_archers frost_walkers frost_hounds wolves frost_guards ice_elementals elder_wolves yetis aurochs_riders',
+ 'sand_vipers glass_spiders fire_archers ember_archers fire_priests burnt_oath fire_drakes fire_elementals lava_giant great_fire bronze_guards']
+KIN=[[u for u in k.split() if u in U and u not in GONE] for k in KIN]
+GUEST=dict(an='light_spirits wind_spirits great_eagles bronze_guards',dm='ember_archers fire_elementals black_knight great_fire',**{'or':'elder_wolves great_eagles aurochs_riders'})
+for p in ('el','dk','gn','or','gb','dm','un','an'): KIN.append(sorted([u for u in U if u.startswith(p+'_') and u in TIER]+GUEST.get(p,'').split(),key=lambda u:tier(u)))
+# хто заступає загони, яких у грі більше не наймають і не зустрічають: перший, кого в бою ще немає
+HEIR={k:v.split() for k,v in dict(sellswords='knights halberds black_knight swords',warlocks='molfars un_mourners weavers',phantoms='un_ghosts shades weavers',whisperers='un_mourners night_hags un_ghosts',ash_lords='burnt_oath lava_giant ember_archers',great_ice='yetis ice_elementals bronze_guards',trolls='elder_wolves gb_troll werewolves yetis',treants='el_oaks gb_troll bronze_guards',shrooms='bog_witches frogs drowners',stone_trolls='gb_troll yetis bronze_guards',troll_chief='gb_troll yetis',great_ghouls='un_vampires',ghouls='un_guards un_vampires',iron_golems='clay_golems bronze_guards',stone_giants='bronze_guards yetis',aurochs='aurochs_riders elder_wolves',berserks='halberds swords',light_acolytes='light_spirits healers',dawnguard='light_spirits halberds',blades='dk_knives dk_duel').items()}
+def living(E,seed='',fresh=True):
+    """Замінює зниклі загони й прибирає повтори в одному війську."""
+    r=random.Random(seed); out=[]
+    for u,n in E:
+        have=[x[0] for x in out]
+        if u in U and u not in GONE and u not in have: out.append([u,n]); continue
+        dup=u in have
+        opt=[x for x in HEIR.get(u,[]) if x not in have and x not in [q[0] for q in E]]
+        if not opt:
+            k=next((k for k in KIN if kindred(u,k)),None) or next((k for k in KIN if any(kindred(x[0],k) for x in E)),KIN[0])
+            want=pw(u)*cap(u) if u in U else 300
+            opt=sorted([x for x in k if x not in have and x not in [q[0] for q in E] and tier(x)<5],key=lambda x:abs(pw(x)*cap(x)-want))[:2]; r.shuffle(opt)
+        if opt: out.append([opt[0],min(cap(opt[0]),n)])
+        elif not dup: warn.append(f'{seed}: немає ким замінити {u}')
+    return out
 FULL=lambda u: pw(u)*cap(u)
 HARDEST=1.62; SEEN={}
 def fit(E,T,swap=False,seed='',keep=0):
@@ -72,15 +95,17 @@ def fit1(E,T,swap,seed,keep,extra):
             if not free: break
             if extra: r.shuffle(free)
             for e in free:
-                k=next((k for k in KIN if e[0] in k),[]); have=[x[0] for x in E]
+                k=next((k for k in KIN if kindred(e[0],k)),[]); have=[x[0] for x in E]
                 up=[u for u in k if FULL(u)>FULL(e[0])*1.05 and u not in have and tier(u)<5]
                 if up: up.sort(key=FULL); e[0]=up[min(len(up)-1,r.choice([0,0,1] if not extra else [0,1,2,3]))]; e[1]=cap(e[0]); break
             else:
                 # родичів дужчих немає: дозволяємо другий такий самий найдужчий загін
                 w=free[0]; best=max(E[keep:],key=lambda e:FULL(e[0]))
-                if sum(x[0]==best[0] for x in E)<2 and FULL(best[0])>FULL(w[0])*1.05: w[0]=best[0]; w[1]=best[1]
+                # дужчих родичів немає: беремо дужчого з будь-якої родини цього війська
+                have=[x[0] for x in E]; more=[u for k in KIN if any(kindred(h,k) for h in have) for u in k if u not in have and tier(u)<5 and FULL(u)>FULL(w[0])*1.05]
+                if more: w[0]=r.choice(sorted(set(more),key=FULL)[:3]); w[1]=cap(w[0])
                 elif len(E)<5:
-                    have=[x[0] for x in E]; more=[u for k in KIN if best[0] in k for u in k if u not in have and tier(u)<5]
+                    have=[x[0] for x in E]; more=[u for k in KIN if kindred(best[0],k) for u in k if u not in have and tier(u)<5]
                     if not more: break
                     u=max(more,key=FULL); E.append([u,cap(u)])
                 else: break
@@ -336,7 +361,7 @@ def load(path):
             elif w=='BATTLE':
                 # BATTLE id | назва | поле | рівень 0..1 | важкість | загони | вступ | опції
                 lv=lo+(hi-lo)*float(a[3]); T=target(lv,idx,float(a[4]))
-                E=[[q.split()[0],int(q.split()[1])] for q in a[5].split(',')]
+                E=living([[q.split()[0],int(q.split()[1])] for q in a[5].split(',')],a[0])
                 chief=E[0][0] if a[0].endswith('_boss') or a[0]=='last' else None
                 if chief: E=E[1:]
                 E,h,tot=fit(E,T*(.72 if chief else 1),True,a[0],int(opts(a[7]).get('keep',0)) if len(a)>7 else 0); o=opts(a[7]) if len(a)>7 else {}
@@ -363,7 +388,7 @@ def load(path):
             elif w=='PHASE': # PHASE at | репліка | кого кличе | лють, загоєння
                 o=opts(a[3]) if len(a)>3 else {}
                 B=list(battles.values())[-1]
-                s=[[q.split()[0],int(q.split()[1])] for q in a[2].split(',')] if a[2] else []
+                s=living([[q.split()[0],int(q.split()[1])] for q in a[2].split(',')],'p'+str(no)) if a[2] else []
                 k=B['might_']*.16
                 t=sum(pw(u)*n for u,n in s) or 1
                 s=[[u,max(1,min(cap(u),round(n*k/t/(B.get('hard',100)/100))))] for u,n in s]
@@ -549,9 +574,17 @@ if '--balance' in sys.argv: # старі землі: та сама складн�
         l=where_.get(k)
         if k not in keep or not l: continue
         a,b=rng[l]; lo,hi=LEVEL[up(l)]; lv=lo+(hi-lo)*max(0,min(1,(lv-a)/(b-a)))
-        d=keep[k]; T=target(lv,ORDER.index(up(l)),q); E,h,tot=fit(d['enemies'],T,True,k); d['enemies']=E; d.pop('hard',None)
+        d=keep[k]; src=B0[k]['enemies'] if k in B0 else d['enemies']; d['enemies']=living(src,k); T=target(lv,ORDER.index(up(l)),q); E,h,tot=fit(d['enemies'],T,True,k,1 if any(one(e[0]) for e in d['enemies']) or d.get('goal') else 0); d['enemies']=E; d.pop('hard',None)
         if h!=100: d['hard']=h
         d['gold']=int(T*.22/10+.5)*10; d['xp']=five(B0[k]['xp']*K[up(l)])
+        q=d.get('goal') or {}
+        if q.get('who'): q['who']=living([q['who']],k)[0]
+        if q.get('waves'): q['waves']=[[w[0]]+living([w[1:]],k+str(i))[0] for i,w in enumerate(q['waves'])]
+    for k,d in keep.items():
+        for u,_ in d['enemies']:
+            if u in GONE: warn.append(f'{k}: зниклий загін {u}')
+        ids=[u for u,_ in d['enemies']]
+        if len(set(ids))<len(ids) and not d.get('drill'): warn.append(f'{k}: загони повторюються')
     # досвід за завдання старих земель
     S0={q['id']:q for q in W0['side']}; lines=open(D+'world.json',encoding='utf8').read().split('\n')
     for i,x in enumerate(lines):

@@ -701,6 +701,12 @@ impl World {
         self.solid(p.x, p.z, 0.8, 2.2);
         self.uses.push(Use { act: Act::Board, pos: p, r: 3.0, label: "Дошка полювань".into() });
     }
+    /// Показує або ховає мешканця із завданням.
+    pub fn folk_show(&mut self, i: usize, on: bool) {
+        if let Some(n) = self.folk.get_mut(&i).filter(|n| n.is_instance_valid()) {
+            n.set_visible(on);
+        }
+    }
     /// Супутник рушає з місця, де чекав.
     pub fn leave(&mut self, i: usize) {
         kill(self.folk.remove(&i));
