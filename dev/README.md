@@ -21,3 +21,7 @@
 - Перші п'ять земель (768×768): коридори описано в `dev/old.py` (верстат `oldkit.py`), старі координати в `dev/old_lands.json`. `python3 dev/old.py --plan` пише `rust/data/lands/{home,city,snow,bog,sand}.json`, координати завдань у `world.json` і креслення в `out/`. Рельєф середини (`wild.heart`) лишається в `terrain.rs`.
 - Обличчя земель у фіналі: `python3 dev/faces.py` пише `rust/data/faces.json`; знімки `DAWN=1 V=home dev/shot.sh vista` (1 правда відкрита, 2 після кінця).
 - Прохідність: `L=home dev/check.sh roads` обходить усе від брами й проводить героїню головною дорогою.
+
+## Нові землі
+- `python3 dev/lands.py [назви…] [--plan] [--vista]` складає `rust/data/lands/<id>.json` (11 земель); інструменти креслярні в `dev/landkit.py`. `--plan` малює план в `out/plan_<id>.png`, `--vista` готує точки знімків в `out/vista.json`.
+- `V=salt shot vista` знімає лише названі землі. `L=salt,pale check roads` перевіряє досяжність усіх місць і проводить героїню від входу до виходу; `RUN=0` без ходьби, `EDGE=1` веде її впритул до країв (суворіше, ніж треба для випуску).
