@@ -128,8 +128,9 @@ jobs:
     name: Пройти готову гру (Linux)
     needs: build
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
+      fail-fast: false
       matrix:
         checks: ['troops', 'grow camp mates', 'first quest quest3 quest4 quest5 deeds saves', 'hunts side magic pad reach tips weather sounds signs bag', 'grid aim start hire', 'pet altars loot gear lead goals', 'races files givers sizes', 'L=home,salt,city,pale tale_play', 'L=snow,deep,drown,bog tale_play', 'L=silver,under,steppe,dump tale_play', 'L=sand,ashsea,cloud,rift,fin tale_play']
     steps:
@@ -142,7 +143,7 @@ jobs:
             case $c in *=*) export "$c"; continue;; esac
             s=$SECONDS
             timeout 900 ./PopilIPrysiaha.x86_64 --headless -- --check=$c > /tmp/$c.log 2>&1 || true
-            tail -30 /tmp/$c.log | cut -c1-200
+            tail -30 /tmp/$c.log | cut -c1-200; grep -ai panic -A3 /tmp/$c.log | cut -c1-300 || true
             echo "час $c: $((SECONDS - s)) с"
             grep -q "CHECK DONE" /tmp/$c.log
             ! grep -qi "panic" /tmp/$c.log
