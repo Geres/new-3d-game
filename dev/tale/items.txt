@@ -1,0 +1,78 @@
+// річ | назва | слот | рідкість | показники | сила | значок | слова
+h_goose | Капелюх Матільди | head | 2 | def:1,lead:30 | all.init:1,sk.d_find:15 | hood | Перо гуски, номер чотири тисячі шість. Гуска вас пам'ятає.
+r_bottle | Перстень із пляшки | ring | 2 | regen:8,mana_max:4 | heal.heal:20,sk.d_aid:10 | ring | «Тут ти», вигравіювано зсередини.
+a_diver | Дзвоник, що не тоне | amulet | 2 | def:1,hp:40 | all.res:4,melee.block:6 | bell | Дзвонить під водою. Перевірено боцманом.
+t_ladle | Пояс із черпаком | belt | 2 | hp:50,regen:6 | all.mend:3 | belt | Фросина нікого ним не вбила. Поки що.
+g_net | Рукавиці з живої сітки | hands | 2 | atk:2 | ranged.range:1,ranged.dmg:8 | glove | Часом ловлять рибу самі.
+x_figure | Носова фігура «Дому» | relic | 3 | lead:60,def:2 | sk.d_line:20,all.hp:8 | star | Єдина з усього корабля не потонула. І дуже цим пишається.
+t_compass | Компас, що дивиться на тебе | amulet | 3 | lead:50,init:1 | all.init:1,all.crit:6 | target2 | Стрілка не помилилася жодного разу. Просто вона показує не північ.
+r_ghost | Перстень, що падає | ring | 2 | def:2 | all.block:7 | ring | Клим каже: головне, що він є.
+a_tune | Камертон Ореста | amulet | 2 | magic:2 | magic.crit:14,magic.init:1 | amulet | Завжди має рацію. Це нестерпно.
+t_thirst | Пояс графа Опанаса | belt | 3 | atk:2,hp:40 | all.drain:7 | belt | Трохи пахне буряком.
+h_lantern | Ліхтар на чоло | head | 3 | magic:2,mana_max:8 | sk.m_flow:2,ranged.crit:12 | campfire | Світить туди, куди ще ніхто не ходив.
+g_gaunt | Рукавиці сера Гордія | hands | 3 | atk:3,def:1 | melee.retal:1,melee.crit:10 | glove | Шістсот років чекали на образу. Дочекалися на вибачення.
+x_veil | Фата Мар'яни | relic | 3 | magic:2,regen:10 | all.mend:4,all.res:4 | cloth | Боронить від поганих думок.
+t_beard | Пояс із бороди | belt | 3 | def:3,hp:60 | melee.hp:14 | belt | Плетений із бороди майстра Кремінця. Не питай, просто носи.
+a_echo | Відлуння в камені | amulet | 3 | magic:3 | sk.m_pow:14,magic.dmg:10 | structure_tower | Двічі повторює все добре.
+g_rune | Рукавиці із застави | hands | 3 | atk:2,spoils:15 | sk.d_trade:8,melee.dmg:10 | glove | Лихвар нарешті зрозумів, що час не росте.
+w_chisel | Зубило Кирила Долоти | weapon=w_hammer | 3 | atk:5,dmg:10 | melee.crit:14,melee.dmg:8 | hammer | Різало імена. Тепер ріже броню.
+x_doll2 | Бойова лялька | relic | 3 | def:3,lead:50 | sk.d_aid:25,all.block:6 | star | Танцює, коли страшно. Тобі, не їй.
+x_king | Стукалка короля Перестука | relic | 3 | lead:80,def:3 | melee.save:8,melee.res:8 | hammer | Тук-тук. Усе гаразд?
+r_note | Перстень-камертон Арії | ring | 3 | magic:3,mana_max:6 | sk.m_flow:3,heal.heal:25 | ring | Дзвенить, коли фальшивиш. Не тільки в музиці.
+a_verse | Найкоротша строфа | amulet | 3 | lead:50,regen:10 | all.dmg:7,sk.s_close:8 | amulet | Там одне слово.
+h_jester | Ковпак Дзиґи | head | 3 | init:3,def:2 | all.init:1,all.crit:8 | bell | Відлякує смуток і дрібних чиновників.
+f_bridge | Чоботи з мосту | feet | 3 | spd:1,def:2 | melee.spd:1 | boot | Самі знають, куди ставити ногу.
+x_mirror | Дзеркальце Сизого | relic | 3 | magic:3,def:2 | hero.block:20,magic.res:10 | eye | Унизу ти смієшся.
+q_seal | Печатка короля Остромира | relic | 3 | lead:120,mana_max:6 | all.hp:10,sk.s_vet:20 | crown_a | Тепла. Він притискав її до грудей, коли домовлявся.
+f_moss_n | Чобітки на моху | feet | 3 | init:2,regen:10 | ranged.init:2,ranged.hp:12 | boot | Вистелені двоюрідним братом Генріха.
+w_moon | Лук, що співає | weapon=t_bellg | 3 | atk:5,init:2 | ranged.dmg:14,ranged.shots:3 | bow2 | Хотів бути скрипкою.
+p_antler | Оберіг із рогу Срібнокопита | h_relic | 3 | ride:15,atk:2 | beast.dmg:14,beast.crit:10 | horn | Твій кінь тепер трохи олень.
+t_wind | Пояс Вихора | belt | 3 | spd:1,atk:2 | melee.init:2,melee.dmg:10 | belt | Сам веде. Ти тільки не заважай.
+h_fern | Вінок із папороті | head | 3 | magic:4,mana_max:8 | sk.d_learn:12,sk.m_pow:10 | leaf | Дає розуміти, що написано між рядками.
+a_thorn | Терен Терниці | amulet | 3 | atk:4 | ranged.crit:16,hero.crit:12 | leaf | Коле того, хто бреше.
+t_leaf | Половинка листка | amulet | 3 | regen:14,hp:70 | all.mend:5,heal.heal:20 | leaf | Дві половини одного листка. Друга вже поруч.
+h_web | Шаль для тещі | head | 3 | def:3,mana_max:10 | magic.hp:16,magic.res:8 | cloth | Тепла й трохи злопам'ятна.
+w_ink | Клинок-різець Каламара | weapon=w_fog | 3 | atk:6,magic:2 | melee.dmg:12,melee.drain:7 | sword2 | Підписує кожен удар. Шрифт чудовий.
+r_dark | Перстень витриманої темряви | ring | 3 | def:3,init:2 | all.block:9 | ring | Не бачиш, що це? Правильно.
+g_mime | Рукавички Німоти | hands | 3 | magic:3,def:2 | sk.d_line:25,magic.block:12 | glove | У них можна тримати те, чого немає.
+t_shadow | Пояс із дев'ятьма кишенями | belt | 3 | atk:3,dmg:8 | melee.crit:12,all.init:1 | belt | Дев'ять для ножів. Одна для хустинки.
+a_song | Ціла пісня | amulet | 3 | lead:80,magic:3 | all.dmg:8,all.hp:8 | amulet | Обидві половини. Від неї плачуть, але дослуховують.
+f_wolf_n | Чоботи, яких не з'їли | feet | 3 | spd:1,ride:10 | beast.spd:1,beast.hp:14 | boot | Вовк понюхав і схвалив.
+t_drum_n | Пояс із бубонцями | belt | 3 | lead:70,init:2 | all.init:1,all.dmg:6 | belt | За тим, хто в ньому йде, ідуть у ногу.
+a_talon | Пазур старого орла | amulet | 3 | atk:4,init:2 | beast.crit:16,beast.dmg:10 | wing | Новий відросте. Уявляєш? Відросте.
+w_spear_n | Спис Рути-Іржі | weapon=t_bellg | 3 | atk:6,dmg:8 | beast.dmg:14,sk.s_run:4 | spear | Червоне, щоб сміливо. Синє, щоб вернутися.
+x_border | Уламок межі | relic | 3 | def:5,hp:80 | all.res:7,sk.s_close:10 | shield | З ним стоїш твердо, де б не {стояла~стояв}.
+x_wind | Жменя степового вітру | relic | 3 | lead:80,atk:3 | all.spd:1,beast.init:2 | wing | Справжній. Лоскочеться в пазусі.
+t_socks | Пояс зі шкарпеток | belt | 3 | hp:80,regen:10 | sk.d_aid:25,all.regen:8 | belt | Нікого не лишає без пари.
+p_spur | Остроги Герцога | h_shoes | 3 | ride:20,atk:2 | beast.init:2,beast.save:10 | horseshoe | Кінь відчуває походження.
+h_kettle | Казанок прапрадіда | head | 3 | def:5,hp:60 | all.mend:4,melee.block:8 | helm | Їсти треба гаряче.
+w_anchor | Якір адмірала Калюжі | weapon=w_hammer | 3 | atk:6,dmg:14 | melee.res:10,melee.hp:10 | hammer | Стояти на місці він більше не збирається.
+a_tooth_n | Зуб троля | amulet | 3 | atk:4,regen:12 | melee.drain:10,all.crit:6 | amulet | Не кусається. Поки що.
+g_meter | Рукавиця Клепки | hands | 3 | atk:3,magic:3 | sk.p_claw:20,sk.m_pow:12 | glove | Міряє життя. На тобі стрілка соромиться.
+x_log | Журнал «Юнга спить» | relic | 3 | lead:80,mana_max:10 | sk.d_learn:15,all.res:6 | book_open | Поки є чисті сторінки, подорож не скінчено.
+a_ember_n | Жаринка у вікні | amulet | 3 | magic:4,regen:12 | magic.dmg:16,sk.m_flow:3 | fire | Вона не пече. Вона чекає.
+g_clay | Рукавиці Петра-гончаря | hands | 3 | def:4,lead:50 | heal.heal:35,all.hp:7 | glove | У глині відбиток: двоє тримаються за руки.
+w_ash | Меч королеви | weapon=w_fog | 3 | atk:8,def:2 | melee.dmg:14,melee.retal:1 | sword2 | Він теж стомився блищати.
+r_minute | Перстень однієї хвилини | ring | 3 | init:3,spd:1 | sk.m_two:1,all.init:1 | ring | У ньому рівно одна хвилина. Двадцять три сорок сім.
+h_captain | Капелюх капітана Оверка | head | 3 | lead:110,def:3 | ranged.dmg:12,ranged.res:8 | helm | Сімдесят п'ять виходів у море. Один без повернення.
+h_down | Вінець із пуху | head | 3 | def:4,init:2 | all.block:8,magic.init:2 | wing | Для тих, хто падає, але красиво.
+r_string | Правильна струна | ring | 3 | magic:4,mana_max:10 | heal.heal:40,sk.d_heal:20 | ring | Дев'ять тисяч років грала одне. Тепер мовчить і радіє.
+x_bell | Краєчок дев'яносто третього | relic | 3 | lead:80,def:4 | sk.p_toll:25,all.res:6 | bell | Прикладеш до вуха, і чуєш, що ще не кінець.
+w_plume | Перо писарки Коми | weapon=w_quill | 3 | magic:7,mana_max:12 | sk.m_pow:18,magic.crit:14 | staff | Ним добре писати «так».
+t_mane | Пояс із левової гриви | belt | 3 | atk:4,lead:70 | beast.dmg:16,all.crit:8 | belt | Страх упізнає його здалеку.
+p_cloud | Попона з хмари | h_cloth | 3 | ride:22,def:3 | beast.res:12,beast.spd:1 | cloth | Кінь пахне землею, попона небом.
+a_feather | Перо вісниці Лелії | amulet | 3 | magic:4,lead:90 | all.mend:5,all.dmg:8 | wing | Випало, коли вона чхнула. Навмисно.
+r_clause | Перстень із лазівкою | ring | 3 | atk:4,magic:3 | sk.p_core:1,all.crit:6 | ring | Дрібним шрифтом: «крім вас».
+g_hands | Рукавиці, що махають | hands | 3 | atk:5,def:3 | melee.dmg:12,all.block:7 | glove | Тримають міцно, відпускають вчасно.
+h_maze | Шолом Боді | head | 3 | def:7,hp:90 | melee.init:2,melee.spd:1 | helm | Дороги самі підставляються.
+x_chain | Ланка небесного ланцюга | relic | 3 | def:5,lead:100 | all.save:6,all.res:6 | target2 | Нікого не тримає, а силу має.
+b_ember | Луска сплячого дракона | body=b_forge | 3 | def:9,hp:120 | sk.p_forge:25,all.res:7 | armor | Самому вогню стає незручно.
+a_letter | Лист тих, що з гускою | amulet | 3 | lead:120,hp:90 | all.hp:10,sk.d_aid:30 | amulet | «Дякуємо, що {відчинила~відчинив}. Ми дійшли».
+z_stand | «Стою» | relic | 4 | def:8,lead:100 | all.res:12,sk.s_close:12 | shield | Слово, яке віддали криниці. Відлуння лишилося тобі.
+z_light | «Свічу» | amulet | 4 | magic:5,mana_max:14 | sk.p_light:2,ranged.crit:16 | campfire | До десятої. Потім люди сплять.
+z_hide | «Ховаю» | hands | 4 | def:6,regen:16 | all.block:14 | glove | Одна булка під рушником. Для того, хто спізнився.
+z_call | «Кличу» | head | 4 | lead:130,def:5 | sk.p_call:30,all.init:1 | bell | На вечерю. На ім'я.
+z_keep | «Бережу» | belt | 4 | hp:150,regen:18 | sk.p_keep:40,all.hp:10 | fire | Жаринка, баба, Громко і щоб удома було тепло.
+z_count | «Рахую» | ring | 4 | atk:6,init:3 | sk.p_count:5,all.crit:8 | ring | Раз: ви. Ходіть обійму.
+z_vow | «Обіцяю» | relic | 4 | lead:140,magic:5 | all.dmg:14,sk.m_two:1 | crown_a | Завтра я прийду.
+z_wait | «Чекаю» | feet | 4 | spd:2,def:5 | all.spd:1,sk.d_aid:40 | boot | Зайва тарілка на столі. І жодної образи.

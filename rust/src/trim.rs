@@ -8,6 +8,12 @@ use godot::prelude::*;
 
 /// Одна оздоба: назва й кольори через «|», наприклад `cape|0.4,0.05,0.05|0.8,0.6,0.2|1`.
 pub fn put(sk: &mut Gd<Skeleton3D>, s: &str) {
+    if s.starts_with('+') {
+        return crate::folk::put(sk, s);
+    }
+    if s.starts_with('~') {
+        return crate::folk::mist(sk, s);
+    }
     let mut p = s.split('|');
     let k = p.next().unwrap_or("");
     let mut col = |d: Color| -> Color {
@@ -83,9 +89,35 @@ fn cape(sk: &mut Gd<Skeleton3D>, kind: &str, a: Color, b: Color, mark: i32) {
     }
     hold_node(sk, "spine_03", &o.upcast());
 }
-/// Як плащ поводиться зараз: біг і сидіння верхи.
-pub fn drape(n: &Gd<Node3D>, run: Option<f32>, sit: Option<f32>) {
+/// У вікнах і на портретах крила розкриті на весь розмах.
+pub fn spread(n: &Gd<Node3D>) {
+    n.clone().set_meta("spread", &true.to_variant());
     for mut m in crate::art::meshes(n) {
+        let nm = m.get_name().to_string();
+        if nm.starts_with("Wings") {
+            m.set_meta("fold", &0.0f32.to_variant());
+            m.set_instance_shader_parameter("fold", &0.0f32.to_variant());
+        } else if nm == "S" {
+            m.set_instance_shader_parameter("open_", &1.0f32.to_variant());
+        }
+    }
+}
+/// Як плащ поводиться зараз: біг і сидіння верхи.
+pub fn drape(n: &Gd<Node3D>, run: Option<f32>, sit: Option<f32>, still: bool) {
+    for mut m in crate::art::meshes(n) {
+        if m.get_name().to_string().starts_with("Wings") && run.is_some() {
+            // крила: у спокої складені за спиною, у русі й ударі розкриті
+            let to = if still && !n.has_meta("spread") { 1.0f32 } else { 0.0 };
+            if m.get_meta_ex("fold").default(&(-1.0f32).to_variant()).done().to::<f32>() != to {
+                let fresh = !m.has_meta("fold") || !m.is_inside_tree();
+                m.set_meta("fold", &to.to_variant());
+                if fresh {
+                    m.set_instance_shader_parameter("fold", &to.to_variant());
+                } else {
+                    m.create_tween().tween_property(&m, "instance_shader_parameters/fold", &to.to_variant(), if to > 0.5 { 0.5 } else { 0.18 });
+                }
+            }
+        }
         if m.get_name().to_string().starts_with("Cape") {
             if let Some(r) = run {
                 m.set_instance_shader_parameter("run", &r.to_variant());
@@ -312,6 +344,9 @@ fn runes(sk: &mut Gd<Skeleton3D>, c: Color) {
     n.set_name("Orbit");
     let me = n.clone();
     on(&n, "ready", move || {
+        if !me.is_instance_valid() {
+            return;
+        }
         let mut t = me.clone().create_tween();
         t.set_loops();
         t.tween_property(&me, "rotation:y", &TAU.to_variant(), 14.0).from(&0.0f32.to_variant());

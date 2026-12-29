@@ -1,6 +1,6 @@
 //! Рослини зблизька: пухкі крони з купок листя, трава й квіти, що довантажуються довкола героїні.
-use crate::g;
-use crate::terrain::{EDGE, Land, WATER, y};
+use crate::{g, wild};
+use crate::terrain::{Land, WATER, edge, y};
 use crate::util::*;
 use crate::world::World;
 use godot::classes::mesh::{ArrayType, PrimitiveType};
@@ -183,6 +183,8 @@ const fn herb(cols: &'static [u8], n: usize, w: (f32, f32), h: (f32, f32), dry: 
     Herb { cols, n, w, h, dry, zones, at, clump }
 }
 use At::*;
+/// Усі краї землі.
+const ANY: &[&str] = &["*"];
 /// Густий низький килим біля ніг: скільки на клітинку й де.
 fn carpet(l: Land) -> Option<Herb> {
     Some(match l {
@@ -191,6 +193,13 @@ fn carpet(l: Land) -> Option<Herb> {
         Land::City => herb(&[0, 1], 900, (0.6, 0.95), (0.10, 0.24), (0.1, 0.6), &["core", "base", "orchard", "meadow", "pine", "stones", "dead"], Dry, 0.75),
         Land::Snow => herb(&[0, 1, 12], 2900, (0.7, 1.1), (0.14, 0.32), (0.0, 0.3), &["spring"], Dry, 0.3),
         Land::Sand => herb(&[0, 1], 2900, (0.7, 1.1), (0.16, 0.36), (0.0, 0.35), &["oasis"], Dry, 0.35),
+        Land::Wild(_) => return wild::lawn(l).and_then(|s| match s {
+            "none" | "dry" => None,
+            "patch" => Some(herb(&[0, 1, 12], 2200, (0.6, 1.0), (0.1, 0.26), (0.0, 0.3), ANY, Dry, 1.05)),
+            "glow" => Some(herb(&[0, 1, 12], 1500, (0.7, 1.1), (0.12, 0.3), (0.0, 0.1), ANY, Dry, 0.6)),
+            "steppe" => Some(herb(&[0, 1], 2300, (0.7, 1.15), (0.16, 0.4), (0.5, 0.95), ANY, Dry, 0.5)),
+            _ => Some(herb(&[0, 1, 0, 12], 3000, (0.75, 1.15), (0.14, 0.36), (0.0, 0.15), ANY, Dry, 0.3)),
+        }),
         Land::Crypt => return None,
     })
 }
@@ -236,12 +245,59 @@ fn herbs(l: Land) -> &'static [Herb] {
         herb(&[8, 10, 11], 420, (0.45, 0.7), (0.36, 0.6), (0.0, 0.2), &["flowers"], Dry, 0.8),
         herb(&[13, 14], 200, (0.4, 0.7), (0.3, 0.55), (0.5, 1.0), &["dead"], Dry, 0.7),
     ];
+    // нові землі: свої набори, барву кінчикам дає сама земля
+    const WHITE: &[Herb] = &[
+        herb(&[2, 3], 1100, (0.5, 0.9), (0.4, 0.8), (0.0, 0.2), ANY, Dry, 0.5),
+        herb(&[4, 5, 14], 460, (0.5, 0.8), (0.55, 1.0), (0.2, 0.6), ANY, Dry, 0.75),
+        herb(&[15, 11], 60, (0.4, 0.6), (0.3, 0.5), (0.0, 0.1), ANY, Dry, 1.0),
+    ];
+    const SILVER: &[Herb] = &[
+        herb(&[2, 3], 800, (0.5, 0.9), (0.34, 0.62), (0.0, 0.1), ANY, Dry, 0.55),
+        herb(&[10, 11, 15], 260, (0.45, 0.7), (0.36, 0.6), (0.0, 0.1), ANY, Dry, 0.9),
+        herb(&[8, 9], 90, (0.45, 0.65), (0.36, 0.55), (0.0, 0.1), ANY, Dry, 1.0),
+        herb(&[6, 7], 600, (0.6, 1.0), (0.7, 1.3), (0.0, 0.3), ANY, Wet, 0.7),
+    ];
+    const STEPPE: &[Herb] = &[
+        herb(&[2, 3, 13], 900, (0.5, 0.9), (0.4, 0.8), (0.5, 1.0), ANY, Dry, 0.6),
+        herb(&[4, 4, 5], 620, (0.5, 0.85), (0.6, 1.15), (0.6, 1.0), ANY, Dry, 0.65),
+        herb(&[9, 15], 40, (0.4, 0.6), (0.35, 0.55), (0.2, 0.6), ANY, Dry, 1.0),
+    ];
+    const DRY: &[Herb] = &[herb(&[13, 13, 14], 170, (0.4, 0.8), (0.24, 0.6), (0.7, 1.0), ANY, Dry, 0.85)];
+    const PATCH: &[Herb] = &[
+        herb(&[2, 3], 520, (0.45, 0.8), (0.24, 0.5), (0.0, 0.4), ANY, Dry, 1.05),
+        herb(&[8, 11, 15], 120, (0.4, 0.6), (0.28, 0.44), (0.0, 0.2), ANY, Dry, 1.1),
+    ];
+    const GLOW: &[Herb] = &[
+        herb(&[15, 11, 10], 260, (0.4, 0.7), (0.3, 0.6), (0.0, 0.0), ANY, Dry, 0.85),
+        herb(&[2, 3], 420, (0.45, 0.8), (0.24, 0.5), (0.0, 0.1), ANY, Dry, 0.7),
+        herb(&[7, 7], 500, (0.6, 1.0), (0.7, 1.3), (0.0, 0.2), ANY, Wet, 0.7),
+    ];
+    const COAST: &[Herb] = &[
+        herb(&[2, 3], 520, (0.5, 0.85), (0.34, 0.65), (0.2, 0.7), ANY, Dry, 0.75),
+        herb(&[4, 5], 300, (0.5, 0.8), (0.5, 0.95), (0.3, 0.8), ANY, Dry, 0.85),
+        herb(&[15, 8], 50, (0.4, 0.6), (0.3, 0.45), (0.0, 0.2), ANY, Dry, 1.0),
+    ];
+    const CLOUD: &[Herb] = &[
+        herb(&[2, 3], 600, (0.5, 0.85), (0.3, 0.55), (0.0, 0.15), ANY, Dry, 0.6),
+        herb(&[8, 9, 10, 11, 15], 420, (0.45, 0.7), (0.34, 0.58), (0.0, 0.1), ANY, Dry, 0.75),
+    ];
     match l {
         Land::Home => HOME,
         Land::City => CITY,
         Land::Snow => SNOW,
         Land::Sand => SAND,
         Land::Bog => BOG,
+        Land::Wild(_) => match wild::lawn(l).unwrap_or("none") {
+            "white" => WHITE,
+            "silver" => SILVER,
+            "steppe" => STEPPE,
+            "dry" => DRY,
+            "patch" => PATCH,
+            "glow" => GLOW,
+            "coast" => COAST,
+            "cloud" => CLOUD,
+            _ => &[],
+        },
         Land::Crypt => &[],
     }
 }
@@ -266,8 +322,13 @@ impl World {
         let mats = [0, 1].map(|_| {
             let mut m = shader("grass");
             m.set_shader_parameter("tex", &res::<Texture2D>("res://assets/nature/Turf.png").to_variant());
-            for k in ["noise", "paved", "snow", "bog", "sand"] {
-                m.set_shader_parameter(k, &self.t.ground.get_shader_parameter(k));
+            if self.land.wild() {
+                wild::blades(&mut m, self.land);
+                m.set_shader_parameter("noise", &self.t.ground.get_shader_parameter("noise"));
+            } else {
+                for k in ["noise", "paved", "snow", "bog", "sand"] {
+                    m.set_shader_parameter(k, &self.t.ground.get_shader_parameter(k));
+                }
             }
             m
         });
@@ -289,6 +350,8 @@ impl World {
             }
             Dry => {
                 let shore = match self.land {
+                    // під стінами й на урвищах трава рідшає
+                    Land::Wild(_) => (h - 0.35).min(9.0 - self.t.open(x, z)),
                     Land::Bog => h - 0.12,
                     Land::Home | Land::Sand => (h - 0.22).min((self.t.river(x, z) - 5.6) * 0.4),
                     Land::Snow => (self.t.river(x, z) - 8.5) * 0.4,
@@ -306,7 +369,7 @@ impl World {
             return None;
         }
         // у містечках утоптано
-        if x.abs().max(z.abs()) < 101.0 {
+        if x.abs().max(z.abs()) < 101.0 && !self.land.wild() {
             let (cx, cz, r) = match self.land {
                 Land::Home => (-30.0, 22.0, 16.0),
                 Land::Bog => (-26.0, 56.0, 14.0),
@@ -342,7 +405,7 @@ impl World {
                 let (turn, wide, tall, rnd, dry, chance) = (d.next() * TAU, d.range(h.w.0, h.w.1), d.range(h.h.0, h.h.1), d.next(), d.range(h.dry.0, h.dry.1), d.next());
                 let col = d.pick(h.cols);
                 let m = x.abs().max(z.abs());
-                if m > EDGE + 4.0 {
+                if m > edge() + 4.0 {
                     continue;
                 }
                 // кожен вид тримається своїх плям
@@ -350,7 +413,7 @@ impl World {
                 if chance > 1.0 - h.clump + h.clump * ss(0.3, 0.7, n) {
                     continue;
                 }
-                let zone = if m < 105.0 { "core" } else { self.t.zone(x, z) };
+                let zone = if self.land.wild() { "*" } else if m < 105.0 { "core" } else { self.t.zone(x, z) };
                 if !h.zones.contains(&zone) {
                     // оаза довкола криниць у піщаному селищі
                     if !(self.land == Land::Sand && zone == "core" && h.zones[0] == "oasis" && h.at == Dry && crate::sand::PALMS.iter().any(|q| dist2(x, z, q[0], q[1]) < 5.5 + rnd)) {
@@ -419,7 +482,10 @@ impl World {
             }
         }
         if let Some(mut m) = self.t.water.clone() {
-            m.set_shader(&res::<Shader>(&format!("res://shaders/{}.gdshader", if q == 0 { "water_lite" } else { "water" })));
+            let own = self.def.wild.as_ref().map_or("water", |d| d.liquid.as_str());
+            if own == "water" {
+                m.set_shader(&res::<Shader>(&format!("res://shaders/{}.gdshader", if q == 0 { "water_lite" } else { "water" })));
+            }
         }
     }
     /// Де героїня: трава розступається, вода розходиться колами.

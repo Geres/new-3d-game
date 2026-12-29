@@ -101,7 +101,7 @@ pub fn input(e: &Gd<InputEvent>) -> bool {
         let mut l = vec![];
         buttons(&top.upcast(), &mut l);
         let text = |b: &Gd<Button>| b.get_text().to_string();
-        if let Some(b) = l.last_mut().filter(|b| ["Готово", "Ще подумаю", "Закрити", "Далі", "Відступити", "Вийти", "Бувай", "Назад", "Мандрувати далі"].contains(&text(b).as_str())) {
+        if let Some(b) = l.last_mut().filter(|b| ["Готово", "Ще подумаю", "Закрити", "Далі", "Відступити", "Вийти", "Бувай", "Назад", "Мандрувати далі", "Відійти", "Лишитися тут", "Ще побуду тут"].contains(&text(b).as_str())) {
             b.emit_signal("pressed", &[]);
         } else if let Some(b) = l.first_mut().filter(|b| text(b) == "Продовжити") {
             b.emit_signal("pressed", &[]);
@@ -150,6 +150,58 @@ pub(crate) async fn talk_pics(who: &str, text: &str, opts: &[&str], pics: &[Stri
 }
 pub async fn say(who: &str, text: &str) {
     talk(who, text, &["Далі"]).await;
+}
+
+/// Слова на темному тлі: повороти історії й титри.
+pub async fn dark(text: &str) {
+    let mut w = Win::open(0.96);
+    w.root.set_modulate(rgba(1.0, 1.0, 1.0, 0.0));
+    slide(&w.root, "modulate:a", 1.0, 0.5);
+    let ch: Chan<()> = Chan::new();
+    let mut cc = CenterContainer::new_alloc();
+    w.root.add_child(&cc);
+    fill(&cc);
+    let mut v = vb(34);
+    cc.add_child(&v);
+    let mut t = wrap(text, 820.0, 34, GOLD);
+    t.add_theme_font_override("font", &head());
+    center(&mut t);
+    v.add_child(&t);
+    let c = ch.clone();
+    let b = button("Далі", 0.0, move || c.send(()));
+    shrink(&b, true);
+    v.add_child(&b);
+    focus(&v);
+    ch.recv().await;
+    w.close();
+}
+/// «Новий загін!»: модель, показники й історія того, хто тепер піде за тобою.
+pub async fn new_unit(id: Id) {
+    let mut w = Win::open(0.7);
+    let mut v = w.center(700.0);
+    let ch: Chan<()> = Chan::new();
+    let mut t = title("Новий загін!", 38, GOLD);
+    center(&mut t);
+    v.add_child(&t);
+    let mut h = hb(18);
+    v.add_child(&h);
+    let mut c = HireCard::new(GOLD);
+    c.show((id, 0, 0), "тепер можна найняти", None);
+    h.add_child(&c.node);
+    let mut q = vb(12);
+    h.add_child(&q);
+    let (lore, tip) = db::about(&id).unwrap_or(("", ""));
+    for (t, s, k) in [(lore, 21, TEXT), (unit(&id).trait_text.as_str(), 19, rgb(0.75, 0.9, 1.0)), (tip, 19, DIM)] {
+        if !t.is_empty() {
+            q.add_child(&wrap(t, 330.0, s, k));
+        }
+    }
+    q.add_child(&wrap("Наймають у таборах і осередках земель, які ти вже {пройшла~пройшов}.", 330.0, 17, DIM));
+    let c = ch.clone();
+    v.add_child(&button("Далі", 0.0, move || c.send(())));
+    focus(&v);
+    ch.recv().await;
+    w.close();
 }
 
 // ---------- спільні частини ----------
@@ -250,6 +302,12 @@ enum Hire {
 /// Вікно найму: ліворуч своє військо, праворуч новобранці, посередині дві картки поруч.
 pub async fn recruit(who: &str, ids: &'static [Id]) {
     let mut l = crate::far::mine(ids);
+    // історія ще не всіх привела під твій стяг
+    l.retain(|i| crate::tale::hired(i));
+    if l.is_empty() {
+        say(who, "Поки що нікого. Люди прийдуть, коли побачать, що ти {зробила~зробив}.").await;
+        return;
+    }
     l.sort_by_key(|i| (unit(i).tier, unit(i).cost));
     let ids: &'static [Id] = Box::leak(l.into_boxed_slice());
     crate::teach::first("hire").await;
@@ -287,7 +345,22 @@ pub async fn recruit(who: &str, ids: &'static [Id]) {
     h.add_child(&shop);
     shop.add_child(&strong("Наймають", 20, GOLD));
     let mut goods = grid(4, 5, 5);
-    scroll(&mut shop, 322.0, 530.0).add_child(&goods);
+    let ahead = crate::tale::next_unit();
+    scroll(&mut shop, 322.0, if ahead.is_some() { 424.0 } else { 530.0 }).add_child(&goods);
+    // кого ще немає і що для нього зробити
+    if let Some((id, how)) = ahead {
+        shop.add_child(&strong("Наступний загін", 18, GOLD));
+        let mut q = hb(8);
+        min_size(&q, 322.0, 74.0);
+        shop.add_child(&q);
+        let mut p = pic(&id, 66.0);
+        p.set_modulate(rgba(0.34, 0.33, 0.38, 1.0));
+        q.add_child(&p);
+        let mut t = vb(0);
+        q.add_child(&t);
+        t.add_child(&strong(&unit(&id).name, 18, tier_col(unit(&id).tier)));
+        t.add_child(&wrap(&how, 244.0, 15, DIM));
+    }
     // клацання мишею по іншому загону лише обирає його, по обраному наймає
     let fresh: Rc<Cell<bool>> = Rc::default();
     let mut upd = vec![];
@@ -527,6 +600,7 @@ pub async fn army() {
         if std::mem::take(&mut rebuild) {
             clear_kids(&body);
             let lists = [g().army.clone(), g().reserve.clone()];
+            let kin = crate::views::kin_row();
             let mut focus_to: Option<Gd<Button>> = None;
             for k in 0..2 {
                 let l = &lists[k];
@@ -538,7 +612,7 @@ pub async fn army() {
                 } else {
                     // резерв на 40 загонів прокручується за виділенням
                     let r = grid(8, 5, 5);
-                    scroll(&mut body, 0.0, 144.0).add_child(&r);
+                    scroll(&mut body, 0.0, if kin.is_some() { 110.0 } else { 144.0 }).add_child(&r);
                     r
                 };
                 let first = 0;
@@ -553,6 +627,11 @@ pub async fn army() {
                         }
                     }
                     row.add_child(&b);
+                }
+                if k == 0
+                    && let Some(r) = &kin
+                {
+                    body.add_child(r);
                 }
             }
             match focus_to {
@@ -2341,19 +2420,20 @@ async fn choose_hero(again: bool) -> bool {
 }
 
 // ---------- карта ----------
-/// Скільки метрів видно на карті: уся земля або околиці.
-const VIEW: [f32; 2] = [1024.0, 330.0];
+/// Скільки метрів видно на карті околиць.
+const NEARBY: f32 = 330.0;
 fn paint_map(o: &mut Gd<Control>, sel: Option<usize>, near: bool, tex: &Gd<Texture2D>) {
     let w = world::w();
     let pl = player::p();
-    let span = VIEW[near as usize];
-    let lim = 512.0 - span * 0.5;
+    let half = crate::terrain::half();
+    let span = if near { NEARBY } else { half * 2.0 };
+    let lim = half - span * 0.5;
     let mid = if near { v2(pl.pos().x.clamp(-lim, lim), pl.pos().z.clamp(-lim, lim)) } else { Vector2::ZERO };
     let k = 640.0 / span;
     let pt = |x: f32, z: f32| (v2(x, z) - mid) * k + v2(320.0, 320.0);
     let inside = |p: Vector2| p.x > 6.0 && p.y > 6.0 && p.x < 634.0 && p.y < 634.0;
-    let from = v2(mid.x - span * 0.5 + 512.0, mid.y - span * 0.5 + 512.0);
-    o.draw_texture_rect_region(tex, Rect2::new(Vector2::ZERO, v2(640.0, 640.0)), Rect2::new(from, v2(span, span)));
+    let from = v2(mid.x - span * 0.5 + half, mid.y - span * 0.5 + half) * (512.0 / half);
+    o.draw_texture_rect_region(tex, Rect2::new(Vector2::ZERO, v2(640.0, 640.0)), Rect2::new(from, v2(span, span) * (512.0 / half)));
     let (fh, fb) = (head(), bold());
     let tag = |o: &mut Gd<Control>, p: Vector2, t: &str, c: Color, s: i32| {
         if !inside(p) {

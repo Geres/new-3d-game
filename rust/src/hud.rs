@@ -263,9 +263,10 @@ fn paint_disc(c: &mut Gd<Control>) {
     let k = r / 95.0; // метрів від центру до краю
     c.draw_circle(o, r + 8.0, rgb(0.1, 0.065, 0.045));
     if let Some(t) = w().chart() {
+        let half = crate::terrain::half();
         let ring = |z: f32| (0..48).map(move |i| Vector2::from_angle(i as f32 * TAU / 48.0) * z);
         let pts: PackedVector2Array = ring(r).map(|q| o + q).collect();
-        let uv: PackedVector2Array = ring(r / k).map(|q| (v2(me.x, me.z) + q + v2(512.0, 512.0)) / 1024.0).collect();
+        let uv: PackedVector2Array = ring(r / k).map(|q| (v2(me.x, me.z) + q + v2(half, half)) / (half * 2.0)).collect();
         c.draw_polygon_ex(&pts, &PackedColorArray::from([Color::WHITE])).uvs(&uv).texture(&t).done();
     }
     let put = |c: &mut Gd<Control>, q: Vector3, z: f32, col: Color, edge: bool| {

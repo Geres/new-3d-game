@@ -3,15 +3,13 @@ use crate::art::{self, Part, merged, part};
 use crate::db::{Id, Look, Poi, db};
 use crate::flora::Dice;
 use crate::g::{self, g, toast};
-use crate::terrain::{CHUNKS, EDGE, Land, Terrain, on, y};
+use crate::terrain::{Land, edge, on, y};
 use crate::util::*;
 use crate::world::{Act, World, folk, noble};
 use godot::classes::*;
 use godot::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-/// Далі від середини землі рослини садить цей модуль, а ближче — модуль самої землі.
-const INNER: f32 = 122.0;
 const CELL: f32 = crate::flora::CELL;
 const NEAR: f32 = 165.0;
 
@@ -35,45 +33,6 @@ struct Sprout {
 fn cell(x: f32, z: f32) -> (i32, i32) {
     ((x / CELL).floor() as i32, (z / CELL).floor() as i32)
 }
-type Tree = (&'static [&'static str], (f32, f32), [f32; 3], f32);
-/// Що росте в краю: породи, розмір, відтінок листя, густота.
-fn trees_of(land: Land, zone: &str) -> Option<Tree> {
-    Some(match (land, zone) {
-        (Land::Sand, "oasis") => (&["@Palm"], (0.8, 1.3), [0.75, 1.0, 0.5], 0.62),
-        (Land::Sand, "burnt") => (&["DeadTree_1", "DeadTree_3"], (0.5, 0.9), [1.0, 1.0, 1.0], 0.3),
-        (Land::Sand, "glass") => (&["@Glass"], (0.6, 2.0), [1.0, 1.0, 1.0], 0.42),
-        (Land::Sand, "stones") => (&["@Cactus", "DeadTree_5"], (0.7, 1.2), [1.0, 1.0, 1.0], 0.16),
-        (Land::Sand, "salt") => return None,
-        (Land::Sand, _) => (&["@Cactus"], (0.6, 1.35), [1.0, 1.0, 1.0], 0.2),
-        (_, "autumn") => (&["CommonTree_3", "CommonTree_1", "CommonTree_2"], (0.85, 1.4), [1.35, 0.68, 0.3], 0.75),
-        (_, "birch") => (&["CommonTree_4", "CommonTree_2"], (0.8, 1.25), [1.25, 1.2, 0.55], 0.7),
-        (Land::City, "pine") => (&["Pine_2", "Pine_4"], (0.9, 1.6), [0.5, 0.65, 0.75], 0.65),
-        (_, "pine") => (&["Pine_1", "Pine_3", "Pine_4", "Pine_5"], (1.0, 1.9), [0.72, 0.9, 0.75], 0.95),
-        (_, "flowers") => (&["CommonTree_5", "CommonTree_1"], (0.8, 1.2), [1.1, 0.95, 0.8], 0.12),
-        (Land::City, "meadow") => (&["DeadTree_2", "Pine_2"], (0.6, 1.0), [0.5, 0.62, 0.7], 0.15),
-        (_, "meadow") => (&["CommonTree_1", "CommonTree_5"], (0.9, 1.5), [0.95, 0.95, 0.7], 0.14),
-        (_, "burnt") => (&["DeadTree_1", "DeadTree_3", "DeadTree_4"], (0.6, 1.0), [1.0, 1.0, 1.0], 0.5),
-        (Land::Snow, "stones") => (&["Pine_2"], (0.6, 1.0), [0.7, 0.85, 0.95], 0.12),
-        (_, "stones") => (&["Pine_2", "DeadTree_5"], (0.6, 1.0), [0.8, 0.85, 0.65], 0.16),
-        (Land::Bog, "lake") => (&["DeadTree_2", "TwistedTree_3"], (0.5, 0.8), [0.5, 0.66, 0.42], 0.25),
-        (Land::Snow, "lake") => (&["Pine_1", "Pine_2"], (0.8, 1.3), [0.75, 0.9, 0.95], 0.3),
-        (_, "lake") => (&["CommonTree_4", "CommonTree_2"], (0.8, 1.2), [0.8, 1.0, 0.7], 0.35),
-        (_, "orchard") => (&["CommonTree_5"], (0.65, 0.85), [0.8, 0.85, 1.1], 0.5),
-        (_, "quarter") => (&["DeadTree_1", "DeadTree_4"], (0.5, 0.85), [0.6, 0.6, 0.6], 0.12),
-        (_, "dead") => (&["DeadTree_1", "DeadTree_2", "DeadTree_3", "DeadTree_5"], (0.6, 1.1), [1.0, 1.0, 1.0], 0.8),
-        (_, "taiga") => (&["Pine_1", "Pine_3", "Pine_5"], (1.0, 2.0), [0.72, 0.88, 0.95], 1.0),
-        (_, "spring") => (&["CommonTree_2", "Pine_1"], (0.8, 1.2), [0.9, 1.1, 0.7], 0.3),
-        (_, "ice") => return None,
-        (_, "shroom") => (&["@Mushroom_Common"], (2.5, 8.5), [0.85, 0.8, 1.15], 0.8),
-        (_, "reeds") => (&["DeadTree_2"], (0.4, 0.7), [1.0, 1.0, 1.0], 0.1),
-        (_, "moss") => (&["TwistedTree_2", "TwistedTree_4", "TwistedTree_5"], (0.6, 1.1), [0.45, 0.7, 0.35], 0.6),
-        (Land::City, _) => (&["DeadTree_1", "Pine_2", "DeadTree_3"], (0.55, 0.95), [0.5, 0.62, 0.72], 0.3),
-        (Land::Snow, _) => (&["Pine_1", "Pine_3", "Pine_2"], (0.9, 1.7), [0.75, 0.9, 0.95], 0.6),
-        (Land::Bog, _) => (&["DeadTree_1", "DeadTree_3", "TwistedTree_2"], (0.6, 1.0), [0.5, 0.66, 0.42], 0.5),
-        _ => (&["CommonTree_1", "CommonTree_3", "Pine_3"], (0.85, 1.35), [0.95, 0.95, 0.75], 0.5),
-    })
-}
-
 /// Відбитки осель для пошуку найму: назва списку -> кого наймати.
 /// Зі списку лишає спільних і тих, хто служить саме цьому героєві.
 pub fn mine(l: &[Id]) -> Vec<Id> {
@@ -89,7 +48,8 @@ pub fn recruits(k: &str) -> &'static [Id] {
         "recruits_bog" => &u.recruits_bog,
         "recruits_sand" => &u.recruits_sand,
         "recruits_camp" => &u.recruits_camp,
-        _ => &u.recruits,
+        // «recruits_salt» і решта нових земель
+        k => k.strip_prefix("recruits_").and_then(|l| u.recruits_far.get(l)).unwrap_or(if k == "recruits" { &u.recruits } else { &u.recruits_camp }),
     }
 }
 pub fn poi_key(land: Land, i: usize) -> Id {
@@ -103,6 +63,8 @@ impl World {
         }
         for (i, p) in self.def.pois.iter().enumerate() {
             match p.kind.s() {
+                "hamlet" if self.land.wild() => self.wild_hamlet(i, p),
+                "well" | "view" if self.land.wild() => self.wild_poi(i, p),
                 "hamlet" => self.hamlet(i, p),
                 "shrine" => self.shrine(i, p),
                 "well" => self.well(i, p),
@@ -116,111 +78,17 @@ impl World {
             let (a, b) = cols[i % 3];
             self.camp(c.x, c.z, c.yaw, a, b);
         }
-        if self.land == Land::City {
-            self.quarters();
-        }
-    }
-    /// Чи вільне місце від доріг, води, майданчиків і речей.
-    pub fn far_free(&self, x: f32, z: f32, road: f32) -> bool {
-        let h = y(x, z);
-        self.t.road(x, z) > road && (self.land == Land::City || self.t.river(x, z) > 10.5 || (self.land == Land::Bog && h > 0.2)) && self.t.normal(x, z).y > 0.74 && self.def.flats.iter().all(|f| (x - f[0]).abs() > f[2] || (z - f[1]).abs() > f[2] || dist2(x, z, f[0], f[1]) > f[2] + 1.0) && self.quiet(x, z) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) > 3.5) && self.def.stones.iter().all(|b| dist2(x, z, b.x, b.z) > 4.0) && self.def.finds.iter().all(|b| dist2(x, z, b.x, b.z) > 1.6)
     }
     /// Колізія, що з'являється лише поруч із героїнею.
-    fn lazy(&mut self, x: f32, z: f32, r: f32, h: f32) {
+    pub(crate) fn lazy(&mut self, x: f32, z: f32, r: f32, h: f32) {
         self.stream.solids.entry(cell(x, z)).or_default().push([x, z, r, h]);
         self.blockers.push([x, z, r]);
     }
-    /// Ліси, каміння й гриби далеких теренів.
+    /// Підлісок перших земель; решту розсипає `wild.rs` за списками з даних.
     pub fn far_wood(&mut self) {
-        if self.land == Land::Crypt {
-            return;
+        if self.land != Land::Crypt && !self.land.wild() && !crate::wild::turn_of(self.land).is_some_and(|t| t.burnt) {
+            self.sprouts();
         }
-        // за туманом Кряжа й Драговини дерев однаково не видно
-        let seen = match self.land {
-            Land::Snow => 215.0,
-            Land::Bog => 200.0,
-            _ => 260.0,
-        };
-        let mut d = Dice(0x9E37_79B9_7F4A_7C15 ^ (self.land as u64 + 3) * 7_919);
-        let mut dens = FastNoiseLite::new_gd();
-        dens.set_seed(61);
-        dens.set_frequency(0.02);
-        let mut used: HashSet<(i32, i32)> = HashSet::new();
-        let mut sets: indexmap::IndexMap<(&'static str, [u32; 3]), Vec<Transform3D>> = indexmap::IndexMap::new();
-        let lim = EDGE + 6.0;
-        for _ in 0..62000 {
-            let (x, z) = (d.range(-lim, lim), d.range(-lim, lim));
-            if x.abs().max(z.abs()) < INNER || (self.land == Land::City && x.abs() < 62.0 && (-108.0..92.0).contains(&z)) {
-                continue;
-            }
-            let zone = self.t.zone(x, z);
-            let Some((names, size, tint, thick)) = trees_of(self.land, zone) else { continue };
-            // сади стоять рядами
-            let (x, z) = if zone == "orchard" { ((x / 6.0).round() * 6.0, (z / 6.0).round() * 6.0) } else { (x, z) };
-            let step = if zone == "orchard" { 6.0 } else { 4.2 };
-            let key = ((x / step).round() as i32, (z / step).round() as i32);
-            if used.contains(&key) || dens.get_noise_2d(x, z) * 0.9 + 0.32 > thick + d.next() * 0.25 || !self.far_free(x, z, 4.6) {
-                continue;
-            }
-            used.insert(key);
-            let n = d.pick(names);
-            let s = d.range(size.0, size.1);
-            let b = Basis::from_axis_angle(Vector3::UP, d.next() * TAU).scaled(Vector3::ONE * s);
-            sets.entry((n, tint.map(|c| c.to_bits()))).or_default().push(xform(b, v3(x, y(x, z) - 0.1, z)));
-            if self.land == Land::Sand && n.starts_with('@') {
-                self.lazy(x, z, if n == "@Glass" { 0.5 * s } else { 0.3 }, 3.0);
-            } else if n.starts_with('@') {
-                if s > 4.0 {
-                    self.lazy(x, z, 0.09 * s, 2.5);
-                }
-            } else {
-                self.lazy(x, z, if n.starts_with("Tw") { 0.7 } else { 0.38 }, 4.0);
-            }
-        }
-        for ((n, tint), l) in sets {
-            let t = tint.map(f32::from_bits);
-            if self.land == Land::Sand && n.starts_with('@') {
-                let m = self.own_mesh(n);
-                self.scatter(&m, &l, 64.0, seen, true, false);
-                continue;
-            }
-            let m = self.mesh_of(n.trim_start_matches('@'), 7.0, if self.land == Land::Home { 0.14 } else { 0.05 }, rgb(t[0], t[1], t[2]), 0.33);
-            if self.land == Land::Snow && t[2] > 0.9 {
-                for i in 0..m.0.get_surface_count() {
-                    if let Some(mut s) = m.0.surface_get_material(i).and_then(|x| x.try_cast::<ShaderMaterial>().ok()) {
-                        s.set_shader_parameter("snow", &0.85.to_variant());
-                    }
-                }
-            }
-            self.scatter(&m, &l, 64.0, seen, true, false);
-        }
-        // каміння: на кам'яних полях його багато й воно більше
-        let mut rocks: HashMap<&'static str, Vec<Transform3D>> = HashMap::new();
-        for _ in 0..5200 {
-            let (x, z) = (d.range(-lim, lim), d.range(-lim, lim));
-            if x.abs().max(z.abs()) < INNER || (self.land == Land::City && x.abs() < 62.0) {
-                continue;
-            }
-            let field = self.t.zone(x, z) == "stones";
-            if (!field && d.next() < 0.72) || !self.far_free(x, z, 4.0) {
-                continue;
-            }
-            let s = if field { d.range(0.5, 2.6) } else { d.range(0.35, 1.1) };
-            let b = Basis::from_axis_angle(Vector3::UP, d.next() * TAU).scaled(v3(s, s * d.range(0.8, 1.5), s));
-            rocks.entry(d.pick(&["Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3"])).or_default().push(xform(b, v3(x, y(x, z) - 0.25 * s, z)));
-            self.lazy(x, z, 1.3 * s, 3.0);
-        }
-        for (n, l) in rocks {
-            let m = self.mesh_of(n, 1.0, 0.0, if self.land == Land::City { rgb(0.6, 0.66, 0.78) } else { Color::WHITE }, 0.0);
-            if self.land == Land::Sand {
-                crate::sand::warm(&m);
-            }
-            let out = self.scatter(&m, &l, 64.0, seen, true, false);
-            if self.land == Land::Snow {
-                self.cap_all(out);
-            }
-        }
-        self.sprouts();
     }
     /// Папороть, гриби й кущики, що довантажуються; траву сіє `flora.rs`.
     fn sprouts(&mut self) {
@@ -231,7 +99,7 @@ impl World {
                 ("Bush_Common", 9, (0.5, 0.9), [0.6, 0.7, 0.45], &["autumn"]),
                 ("Mushroom_Common", 14, (0.5, 1.1), [1.0, 1.0, 1.0], &["pine", "autumn"]),
             ],
-            Land::City => &[],
+            Land::City | Land::Wild(_) => &[],
             Land::Snow => &[
                 ("Fern_1", 40, (0.5, 0.9), [0.7, 1.0, 0.6], &["spring"]),
             ],
@@ -263,7 +131,7 @@ impl World {
             for _ in 0..s.n {
                 let (x, z) = ((c.0 as f32 + d.next()) * CELL, (c.1 as f32 + d.next()) * CELL);
                 let (turn, size) = (d.next(), d.range(s.size.0, s.size.1));
-                if x.abs().max(z.abs()) < 101.0 || x.abs().max(z.abs()) > EDGE + 4.0 || !s.zones.contains(&self.t.zone(x, z)) || self.t.road(x, z) < 2.5 {
+                if x.abs().max(z.abs()) < 101.0 || x.abs().max(z.abs()) > edge() + 4.0 || !s.zones.contains(&self.t.zone(x, z)) || self.t.road(x, z) < 2.5 || self.t.open(x, z) > 7.0 {
                     continue;
                 }
                 let h = y(x, z);
@@ -295,13 +163,14 @@ impl World {
             return;
         }
         if self.stream.chunks.is_empty() {
-            for i in 0..CHUNKS * CHUNKS {
+            let side = self.t.chunks();
+            for i in 0..side * side {
                 // під землею потрібен лише клаптик довкола
-                let (mx, mz) = Terrain::middle(i % CHUNKS, i / CHUNKS);
+                let (mx, mz) = self.t.middle(i % side, i / side);
                 if self.land == Land::Crypt && mx.abs().max(mz.abs()) > 200.0 {
                     continue;
                 }
-                let m = self.t.chunk(i % CHUNKS, i / CHUNKS, if self.land == Land::Crypt { 1 } else { 4 });
+                let m = self.t.chunk(i % side, i / side, if self.land == Land::Crypt { 1 } else { 4 });
                 self.root.add_child(&m);
                 self.stream.chunks.push((m.upcast(), None));
             }
@@ -310,10 +179,11 @@ impl World {
                 return;
             }
         }
+        let side = self.t.chunks();
         let mut budget = if all { usize::MAX } else { 1 };
         for i in 0..self.stream.chunks.len() {
-            let (cx, cz) = (i % CHUNKS, i / CHUNKS);
-            let (mx, mz) = Terrain::middle(cx, cz);
+            let (cx, cz) = (i % side, i / side);
+            let (mx, mz) = self.t.middle(cx, cz);
             let d = (mx - p.x).abs().max((mz - p.z).abs());
             let q = &mut self.stream.chunks[i];
             if q.1.is_none() && d < 128.0 && budget > 0 {
@@ -471,20 +341,47 @@ impl World {
         self.npc(&Look { tint: Some(tone), ..folk(if she { "Female_Peasant" } else { "Male_Peasant" }, if she { "Hair_Long" } else { "Hair_Buzzed" }, rgb(0.35, 0.22, 0.12)) }, x, z, p.yaw + 200.0, ["Idle", "Fixing_Kneeling", "Idle_FoldArms"][i % 3]);
         self.crowd(on(p.x, p.z), 9.0, 2, tone);
     }
+    /// Зливає однотонні речі, додані після `from`, в одну сітку: кожна окремо коштувала б кілька викликів малювання.
+    pub(crate) fn fuse_since(&mut self, from: i32) {
+        let l: Vec<Gd<MeshInstance3D>> = (from..self.root.get_child_count()).filter_map(|i| self.root.get_child(i)?.try_cast::<MeshInstance3D>().ok()).filter(|m| m.get_visibility_range_end() == 0.0).collect();
+        let Some(c) = l.first().map(|m| m.get_position()) else { return };
+        if l.len() < 3 {
+            return;
+        }
+        let mut n = node3();
+        n.set_position(c);
+        self.add(&n);
+        for mut m in l {
+            let p = m.get_position();
+            self.root.remove_child(&m);
+            n.add_child(&m);
+            m.set_position(p - c);
+        }
+        art::fuse(&n, "");
+    }
+    /// Стоячі камені однією сіткою: зерно, місце відносно `c`, поворот і розмір.
+    fn menhirs(&mut self, c: Vector3, l: &[(usize, Vector3, f32, f32)]) {
+        let kind = format!("hu_menhir{}", crate::monument::stone_of(self.land));
+        let parts: Vec<Part> = l.iter().flat_map(|(k, o, a, s)| {
+            let t = Transform3D::new(Basis::from_axis_angle(Vector3::UP, *a).scaled(Vector3::ONE * *s), *o);
+            crate::monument::build(&kind, *k as u64).parts.into_iter().map(move |(n, q)| (n, t * q))
+        }).collect();
+        let mut m = merged(&parts, Color::WHITE);
+        m.set_position(c);
+        self.add(&m);
+    }
     /// Святилище: коло каменів і світло, що чекає одного дотику.
     pub fn shrine(&mut self, i: usize, p: &'static Poi) {
         let c = on(p.x, p.z);
-        let g_ = mat(rgb(0.42, 0.44, 0.48), 0.95, 0.0, 0.0);
+        let mut l = vec![];
         for k in 0..6 {
             let a = TAU * k as f32 / 6.0 + p.yaw;
             let o = on(p.x + a.cos() * 4.6, p.z + a.sin() * 4.6);
-            let h = 2.0 + (k % 3) as f32 * 0.7;
-            let mut m = mi_at(&boxed(v3(0.8, h, 0.5), &g_), o + v3(0.0, h * 0.45, 0.0));
-            m.set_rotation(v3(0.06 * (k as f32 - 2.5), -a, 0.05));
-            self.add(&m);
-            self.solid(o.x, o.z, 0.5, 2.5);
+            l.push((k, o - c, PI / 2.0 - a, 0.8 + (k % 3) as f32 * 0.14));
+            self.solid(o.x, o.z, 0.6, 2.5);
         }
-        let mut m = art::monolith();
+        self.menhirs(c, &l);
+        let mut m = art::monolith(self.land);
         m.set_position(c);
         m.set_scale(Vector3::ONE * 0.62);
         self.add(&m);
@@ -501,46 +398,40 @@ impl World {
     fn altar(&mut self, i: usize, p: &'static Poi) {
         let c = on(p.x, p.z);
         let turn = Basis::from_axis_angle(Vector3::UP, p.yaw.to_radians());
-        let (stone, trim) = match self.land {
-            Land::Home => (rgb(0.5, 0.48, 0.44), rgb(1.0, 0.72, 0.3)),
-            Land::City => (rgb(0.36, 0.36, 0.42), rgb(0.7, 0.55, 1.0)),
-            Land::Snow => (rgb(0.62, 0.7, 0.78), rgb(0.4, 0.75, 1.0)),
-            Land::Bog => (rgb(0.34, 0.4, 0.32), rgb(0.45, 1.0, 0.6)),
-            _ => (rgb(0.7, 0.52, 0.36), rgb(1.0, 0.5, 0.25)),
+        let trim = match self.land {
+            Land::Home => rgb(1.0, 0.72, 0.3),
+            Land::City => rgb(0.7, 0.55, 1.0),
+            Land::Snow => rgb(0.4, 0.75, 1.0),
+            Land::Bog => rgb(0.45, 1.0, 0.6),
+            Land::Wild(_) => {
+                let t = crate::wild::tone(self.land).unwrap();
+                if t.liq == [0.0; 3] { rgb(1.0, 0.78, 0.4) } else { rgb(t.liq[0], t.liq[1], t.liq[2]).lerp(rgb(1.0, 0.8, 0.5), 0.35) }
+            }
+            _ => rgb(1.0, 0.5, 0.25),
         };
-        let s = mat(stone, 0.95, 0.0, 0.0);
-        let dark = mat(stone.darkened(0.35), 0.9, 0.0, 0.0);
         let gem = mat(trim, 0.3, 0.0, 2.2);
+        let mut m = crate::monument::node(&format!("hu_altar{}", crate::monument::stone_of(self.land)), 0);
+        m.set_position(c);
+        m.set_basis(turn);
+        self.add(&m);
         let mut n = node3();
         n.set_position(c);
         n.set_basis(turn);
         self.add(&n);
-        cyl(&mut n, 5.6, 5.9, 0.24, 0.02, &s);
-        cyl(&mut n, 3.3, 3.6, 0.2, 0.2, &dark);
-        // стовпи з капітелями; два з них давно впали
-        for k in 0..8 {
+        for (k, tall) in [true, true, false, true, true, true, false, true].into_iter().enumerate() {
             let a = TAU * (k as f32 + 0.5) / 8.0;
             let o = v3(a.sin() * 4.9, 0.0, a.cos() * 4.9);
-            let h = [3.6, 3.4, 1.2, 3.5, 3.6, 3.3, 0.9, 3.5][k];
-            cyl(&mut n, 0.34, 0.42, h, h * 0.5, &s).set_position(o + v3(0.0, h * 0.5, 0.0));
-            cyl(&mut n, 0.55, 0.55, 0.24, 0.2, &dark).set_position(o + v3(0.0, 0.2, 0.0));
-            if h > 2.0 {
-                n.add_child(&mi_at(&boxed(v3(0.95, 0.24, 0.95), &dark), o + v3(0.0, h + 0.1, 0.0)));
-                n.add_child(&mi_at(&boxed(v3(0.12, 0.5, 0.12), &gem), o * 0.925 + v3(0.0, 1.9, 0.0)));
-            } else {
-                let mut m = mi_at(&boxed(v3(0.62, 0.62, 2.1), &s), o * 1.28 + v3(0.0, 0.2, 0.0));
-                m.set_rotation(v3(0.1, a + 0.7, 0.3));
-                n.add_child(&m);
+            if tall {
+                let mut q = mi_at(&boxed(v3(0.1, 0.46, 0.1), &gem), o * 0.915 + v3(0.0, 1.9, 0.0));
+                q.set_rotation(v3(0.0, a, 0.0));
+                n.add_child(&q);
             }
             let g = c + turn * o;
             self.solid(g.x, g.z, 0.5, 3.0);
         }
-        // плита й чаша
-        n.add_child(&mi_at(&boxed(v3(1.5, 0.8, 0.8), &dark), v3(0.0, 0.7, 0.0)));
-        n.add_child(&mi_at(&boxed(v3(2.3, 0.22, 1.3), &s), v3(0.0, 1.2, 0.0)));
-        n.add_child(&mi_at(&boxed(v3(1.6, 0.1, 0.06), &gem), v3(0.0, 0.8, 0.41)));
-        cyl(&mut n, 0.5, 0.22, 0.3, 1.45, &dark);
+        n.add_child(&mi_at(&boxed(v3(0.8, 0.08, 0.06), &gem), v3(0.0, 0.8, 0.24)));
         self.solid(c.x, c.z, 1.1, 1.4);
+        art::fuse(&n, "");
         let key = poi_key(self.land, i);
         if !g::found(&key) {
             let mut b = mi_at(&ball(0.26, &gem), v3(0.0, 2.05, 0.0));
@@ -567,7 +458,7 @@ impl World {
             // спереду коло відкрите, щоб зайти
             let a = p.yaw.to_radians() + PI * 0.5 + TAU * (k as f32 + 1.0) / 6.0;
             let o = on(p.x + a.cos() * 4.4, p.z + a.sin() * 4.4);
-            let mut m = art::monolith();
+            let mut m = art::monolith(self.land);
             m.set_position(o);
             m.set_rotation(v3(0.0, -a, 0.0));
             m.set_scale(Vector3::ONE * [0.72, 0.9, 1.1, 0.9, 0.72][k]);
@@ -610,6 +501,7 @@ impl World {
         let mut r = mi_at(&prism(v3(1.9, 0.7, 2.6), &w), v3(0.0, 2.65, 0.0));
         r.set_rotation(v3(0.0, PI / 2.0, 0.0));
         n.add_child(&r);
+        art::fuse(&n, "");
         self.solid(c.x, c.z, 1.0, 1.4);
         self.spot(Act::Well(i), p.x, p.z, 3.0, &format!("{}: набрати трав і води", p.name));
     }
@@ -640,17 +532,14 @@ impl World {
                 }
             }
             "circle" => {
-                let g_ = mat(rgb(0.4, 0.42, 0.45), 0.95, 0.0, 0.0);
+                let mut l = vec![];
                 for k in 0..9 {
                     let a = TAU * k as f32 / 9.0;
                     let o = on(p.x + a.cos() * 7.0, p.z + a.sin() * 7.0);
-                    let h = d.range(2.2, 4.0);
-                    let fall = k == 4;
-                    let mut m = mi_at(&boxed(v3(1.3, h, 0.7), &g_), o + v3(0.0, if fall { 0.4 } else { h * 0.44 }, 0.0));
-                    m.set_rotation(v3(if fall { 1.5 } else { d.range(-0.1, 0.1) }, -a + PI / 2.0, d.range(-0.08, 0.08)));
-                    self.add(&m);
-                    self.solid(o.x, o.z, 0.7, 3.0);
+                    l.push((k, o - c, PI / 2.0 - a, d.range(0.9, 1.3)));
+                    self.solid(o.x, o.z, 0.8, 3.0);
                 }
+                self.menhirs(c, &l);
                 self.fire(c, 0.7, false);
             }
             "tree" => {
@@ -675,17 +564,16 @@ impl World {
                 }
             }
             "graves" => {
-                let s = mat(rgb(0.44, 0.45, 0.48), 0.95, 0.0, 0.0);
-                let e = paint(if self.land == Land::Snow { rgb(0.7, 0.74, 0.8) } else { rgb(0.2, 0.17, 0.13) });
+                let kind = format!("hu_grave{}", crate::monument::stone_of(self.land));
+                let mut l: Vec<Part> = vec![];
                 for k in 0..12 {
                     let (x, z) = (p.x + ((k % 4) as f32 - 1.5) * 3.0 + d.range(-0.3, 0.3), p.z + ((k / 4) as f32 - 1.0) * 3.6);
-                    let o = on(x, z);
-                    let h = d.range(0.8, 1.4);
-                    let mut m = mi_at(&boxed(v3(0.75, h, 0.18), &s), o + v3(0.0, h * 0.42, 0.0));
-                    m.set_rotation(v3(d.range(-0.18, 0.12), d.range(-0.15, 0.15), d.range(-0.1, 0.1)));
-                    self.add(&m);
-                    self.add(&mi_at(&boxed(v3(0.9, 0.22, 1.7), &e), o + v3(0.0, 0.05, 1.0)));
+                    let t = mv(on(x, z).x - c.x, on(x, z).y - c.y, z - c.z);
+                    l.extend(crate::monument::build(&kind, k as u64).parts.into_iter().map(|(n, q)| (n, t * q)));
                 }
+                let mut m = merged(&l, Color::WHITE);
+                m.set_position(c);
+                self.add(&m);
             }
             "arch" => {
                 let l: Vec<Part> = (0..5).flat_map(|k| [part("village/Wall_UnevenBrick_Door_Round", mv(0.0, 0.0, k as f32 * 3.2 - 6.4)), part("village/Corner_Exterior_Brick", mv(1.0, 0.0, k as f32 * 3.2 - 6.4)), part("village/Corner_Exterior_Brick", mv(-1.0, 0.0, k as f32 * 3.2 - 6.4))]).collect();
@@ -718,8 +606,14 @@ impl World {
                 self.far_lamp(rgb(0.7, 0.6, 1.0), 2.2, 12.0, c + v3(0.0, 2.5, 0.0), 60.0);
             }
         }
-        if self.land == Land::Snow && !matches!(p.key.as_str(), "shards" | "graves") {
+        if self.land == Land::Snow && !matches!(p.key.as_str(), "shards" | "graves" | "circle") {
             self.snow_since(from);
+        }
+        if matches!(p.key.as_str(), "shards") {
+            self.fuse_since(from);
+        }
+        if !p.text.is_empty() {
+            self.spot(Act::Sign(p.name.as_str(), p.text.as_str()), p.x, p.z, 5.0, &format!("Оглянути: {}", p.name));
         }
     }
     /// Колір кристалів цієї землі.
@@ -737,26 +631,6 @@ impl World {
             let mut i = mi_at(&prism(v3(0.4 * h * 0.5, h * (1.0 - k as f32 * 0.25), 0.4 * h * 0.5), &m), p + v3((k as f32 - 1.0) * 0.28 * h * 0.5, h * 0.42, (k % 2) as f32 * 0.4));
             i.set_rotation(v3((k as f32 - 1.0) * 0.2, k as f32 * 1.3, (k as f32 - 1.0) * -0.22));
             self.add(&i);
-        }
-    }
-    /// Мертві квартали передмість Сутіні.
-    fn quarters(&mut self) {
-        let mut d = Dice(777_123);
-        for q in self.def.zones.iter().filter(|q| q.kind == "quarter") {
-            let mut n = 0;
-            for _ in 0..140 {
-                if n >= 7 {
-                    break;
-                }
-                let (x, z) = (((q.x + d.range(-62.0, 62.0)) / 15.0).round() * 15.0, ((q.z + d.range(-62.0, 62.0)) / 17.0).round() * 17.0);
-                if x.abs().max(z.abs()) > 450.0 || !self.far_free(x, z, 9.5) || self.blockers.iter().any(|b| dist2(b[0], b[1], x, z) < b[2] + 7.5) {
-                    continue;
-                }
-                let (w, dd) = d.pick(&[(6, 8), (6, 6), (4, 6), (6, 10)]);
-                let (ry, fl, open) = (d.pick(&[0.0, 90.0, 180.0, 270.0]), d.pick(&[1, 2, 2]), d.next() < 0.55);
-                self.house(x, z, ry, w, dd, fl, true, rgb(0.5, 0.55, 0.68), open);
-                n += 1;
-            }
         }
     }
 }

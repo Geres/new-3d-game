@@ -131,7 +131,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       matrix:
-        checks: ['troops', 'grow camp mates', 'first quest quest3 quest4 quest5 deeds saves', 'hunts side magic pad reach tips weather sounds signs bag', 'grid aim start hire', 'pet altars loot gear lead goals']
+        checks: ['troops', 'grow camp mates', 'first quest quest3 quest4 quest5 deeds saves', 'hunts side magic pad reach tips weather sounds signs bag', 'grid aim start hire', 'pet altars loot gear lead goals', 'races files givers sizes', 'L=home,salt,city,pale tale_play', 'L=snow,deep,drown,bog tale_play', 'L=silver,under,steppe,dump tale_play', 'L=sand,ashsea,cloud,rift,fin tale_play']
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -139,8 +139,9 @@ jobs:
       - run: |
           tar -xf linux.tar && cd linux
           for c in ${{ matrix.checks }}; do
+            case $c in *=*) export "$c"; continue;; esac
             s=$SECONDS
-            timeout 400 ./PopilIPrysiaha.x86_64 --headless -- --check=$c > /tmp/$c.log 2>&1 || true
+            timeout 900 ./PopilIPrysiaha.x86_64 --headless -- --check=$c > /tmp/$c.log 2>&1 || true
             tail -30 /tmp/$c.log | cut -c1-200
             echo "час $c: $((SECONDS - s)) с"
             grep -q "CHECK DONE" /tmp/$c.log

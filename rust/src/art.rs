@@ -38,6 +38,8 @@ pub fn drop_cache() {
     crate::snow::thaw();
     A.with(|a| *a.borrow_mut() = Cache::default());
     crate::moves::drop_all();
+    crate::monument::drop_cache();
+    crate::folk::drop_all();
 }
 
 pub fn scene(p: &str) -> Gd<PackedScene> {
@@ -103,7 +105,7 @@ pub fn lib() -> Gd<AnimationLibrary> {
     l
 }
 
-fn adopt(sk: &mut Gd<Skeleton3D>, m: &mut Gd<MeshInstance3D>) {
+pub fn adopt(sk: &mut Gd<Skeleton3D>, m: &mut Gd<MeshInstance3D>) {
     if let Some(mut p) = m.get_parent() {
         p.remove_child(&*m);
     }
@@ -132,7 +134,7 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
     for m in sk.get_children().iter_shared() {
         let Ok(m) = m.try_cast::<MeshInstance3D>() else { continue };
         let nm = m.get_name().to_string();
-        let show = own_body && (d.parts.is_empty() || d.parts.iter().any(|p| nm.contains(p.s()))) && !d.hide.iter().any(|h| nm.contains(h.s()));
+        let show = own_body && !d.naked && (d.parts.is_empty() || d.parts.iter().any(|p| nm.contains(p.s()))) && !d.hide.iter().any(|h| nm.contains(h.s()));
         if !show {
             sk.remove_child(&m);
             m.free();
@@ -143,11 +145,16 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
         own_head(&mut sk, k.s(), d.hair.is_empty());
     }
     // люди довкола теж мають обличчя, а привиди й попільники лишаються безликими
-    let folk = d.face.is_none() && !(d.ash || d.fog || d.frost || d.dark);
+    let folk = d.face.is_none() && d.frame.is_none() && d.head.is_none_or(|h| h != "none") && !(d.ash || d.fog || d.frost || d.dark);
     if folk {
         folk_head(&mut sk, d, body.starts_with("Female"), own_body);
     }
-    let plain: Vec<&str> = if d.face.is_some() || folk { vec![] } else { std::iter::once(head).chain(d.hair.iter().map(|h| h.s())).collect() };
+    crate::folk::strip(&mut sk, d, body.starts_with("Female"));
+    if let Some(f) = d.frame {
+        let c = d.frame_col.unwrap_or([1.0; 4]);
+        crate::folk::frame(&mut sk, f.s(), rgb(c[0], c[1], c[2]), c[3], &d.hide);
+    }
+    let plain: Vec<&str> = if d.face.is_some() || folk || d.frame.is_some() || d.head.is_some() { vec![] } else { std::iter::once(head).chain(d.hair.iter().map(|h| h.s())).collect() };
     for e in plain {
         let es = inst(&format!("res://assets/chars/{e}.gltf"));
         for mut m in meshes(&es) {
@@ -159,6 +166,9 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
             }
         }
         es.free();
+    }
+    if let Some(k) = d.folk {
+        crate::folk::reshape(&mut sk, k.s());
     }
     let mut ap = AnimationPlayer::new_alloc();
     ap.set_name("AP");
@@ -187,6 +197,9 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
         let who = d.trim.join(" ");
         fuse_trim(&sk, &format!("{:?} {who}", d.body));
     }
+    if d.lift > 0.0 {
+        crate::folk::hover(&mut root, &mut sk, d.lift / d.size());
+    }
     root.set_scale(Vector3::ONE * d.size());
     if let Some(k) = crate::grip::kind(d) {
         root.set_meta("grip", &k.to_variant());
@@ -196,7 +209,7 @@ fn build_human(d: &Look, own_body: bool) -> Gd<Node3D> {
         if g.len() > 600 {
             g.retain(|i, _| Gd::<Node3D>::try_from_instance_id(*i).is_ok());
         }
-        g.insert(root.instance_id(), Look { body: d.body, right: d.right.clone(), left: d.left.clone(), ..Look::default() });
+        g.insert(root.instance_id(), Look { body: d.body, right: d.right.clone(), left: d.left.clone(), folk: d.folk, ..Look::default() });
     });
     root
 }
@@ -235,9 +248,16 @@ fn folk_head(sk: &mut Gd<Skeleton3D>, d: &Look, girl: bool, body: bool) {
     // сиве волосся носять старші
     let grey = col.r.min(col.b) > 0.4 && col.r - col.b < 0.2;
     let k = format!("{}{}", if girl { "f" } else { "m" }, if grey { 3 } else { 1 + (h >> 3) % 2 });
+    let own = d.head.map(|n| n.s());
+    if let Some(n) = own {
+        crate::folk::head(sk, d, n, &k, &format!("{:.2},{:.2},{:.2}", col.r, col.g, col.b));
+    }
     let src = inst(&format!("res://assets/heroes/{k}.glb"));
     let tone = format!("{:.2},{:.2},{:.2}", col.r, col.g, col.b);
     for mut m in meshes(&src) {
+        if own.is_some() {
+            break;
+        }
         adopt(sk, &mut m);
         if !m.get_name().to_string().contains("Head") {
             // очі й вії здалеку не видно, зайвих малювань не треба
@@ -264,13 +284,15 @@ fn folk_head(sk: &mut Gd<Skeleton3D>, d: &Look, girl: bool, body: bool) {
         for mut m in meshes(sk) {
             for i in 0..m.get_mesh().unwrap().get_surface_count() {
                 if m.get_active_material(i).is_some_and(|x| x.get_name().to_string().contains("Regular")) {
-                    m.set_surface_override_material(i, &face_mat(&k, "Arm"));
+                    let arm = face_mat(&k, "Arm");
+                    let q = d.skin.map_or(arm.clone(), |c| crate::folk::hide(&arm, rgb(c.r, c.g, c.b), c.a));
+                    m.set_surface_override_material(i, &q);
                 }
             }
         }
     }
 }
-fn face_mat(k: &str, n: &str) -> Gd<Material> {
+pub fn face_mat(k: &str, n: &str) -> Gd<Material> {
     let key = format!("face {k} {n}");
     if let Some(m) = A.with(|a| a.borrow().mats.get(&key).cloned()) {
         return m;
@@ -411,6 +433,7 @@ pub fn weapon(m: &str) -> Gd<Node3D> {
         "@crossbow" => crossbow(),
         "@torch" => torch(),
         "@sling" => sling(),
+        m if m.starts_with('+') => crate::folk::piece(&m[1..], Color::WHITE, 1.0, 0.0, 0.0),
         m if m.starts_with('!') => forged(&m[1..]),
         _ => prop(m),
     }
@@ -588,7 +611,7 @@ pub fn fuse(host: &Gd<Node3D>, key: &str) {
             let k = format!("{:?} {:.1} {:.1} {:?} {:?} {}", b.get_transparency(), b.get_roughness(), b.get_metallic(), b.get_cull_mode(), b.get_shading_mode(), if glow { format!("{:?} {}", b.get_emission(), b.get_emission_energy_multiplier()) } else { String::new() });
             let a = m.get_mesh().unwrap().surface_get_arrays(0);
             let (Ok(v), Ok(n)) = (a.at(0).try_to::<PackedVector3Array>(), a.at(1).try_to::<PackedVector3Array>()) else { continue };
-            let idx: Vec<i32> = a.at(12).try_to::<PackedInt32Array>().map_or_else(|_| (0..v.len() as i32).collect(), |x| x.to_vec());
+            let idx: Vec<i32> = a.at(12).try_to::<PackedInt32Array>().ok().filter(|x| !x.is_empty()).map_or_else(|| (0..v.len() as i32).collect(), |x| x.to_vec());
             let at = heaps.iter().position(|q| q.0 == k).unwrap_or_else(|| {
                 let mut m: Gd<BaseMaterial3D> = b.duplicate_resource().cast();
                 m.set_albedo(Color::WHITE);
@@ -677,14 +700,19 @@ pub fn tint(m: &mut Gd<MeshInstance3D>, c: Color, cloth: bool, metal: bool) {
             continue;
         }
         // яскравість буває більшою за 1, тому ключ — біти кольору
-        let k = (mt.instance_id(), c.r.to_bits() ^ c.g.to_bits().rotate_left(11), c.b.to_bits(), metal);
+        let k = (mt.instance_id(), c.r.to_bits() ^ c.g.to_bits().rotate_left(11) ^ c.a.to_bits().rotate_left(5), c.b.to_bits(), metal);
         let new = A.with(|a| {
             a.borrow_mut()
                 .tints
                 .entry(k)
                 .or_insert_with(|| {
                     let mut n: Gd<BaseMaterial3D> = mt.duplicate_resource().cast();
-                    n.set_albedo(c);
+                    n.set_albedo(rgb(c.r, c.g, c.b));
+                    // нульова прозорість відтінку: сукно спершу вибілене, тож барва лягає чиста
+                    let pale = format!("res://assets/chars/T_{}_Pale.jpg", nm.trim_start_matches("MI_"));
+                    if cloth && c.a < 0.5 && ResourceLoader::singleton().exists(&pale) {
+                        n.set_texture(TextureParam::ALBEDO, &res::<Texture2D>(&pale));
+                    }
                     if metal {
                         n.set_metallic(0.75);
                         n.set_roughness(0.38);
@@ -835,12 +863,25 @@ pub fn shape(d: &Look) -> Gd<Node3D> {
         crate::hero::mount(&a, &mut h, "RideArms");
         return root;
     }
-    let mut a = shape(&Look { beast: Some(m.file), scale: Some(m.scale), tint: m.paint.first().map(|c| rgb(c[0], c[1], c[2])), ..Look::default() });
+    let mut a = shape(&Look { beast: Some(m.file), scale: Some(m.scale), tint: m.paint.first().map(|c| rgba(c[0], c[1], c[2], c[3])), trim: m.trim.clone(), ..Look::default() });
     a.set_name("A");
     let mut hold = a.get_node_as::<Node3D>("M");
     root.add_child(&a);
     hold.add_child(&h);
     crate::hero::sit(&mut h, m.seat, "RideArms");
+    // решта залоги сидить, куди посадили, й сама не б'є
+    for (i, c) in m.crew.iter().enumerate() {
+        let mut q = shape(&c.look);
+        q.set_name(&format!("Rider{}", i + 2));
+        hold.add_child(&q);
+        crate::hero::sit(&mut q, [c.at[1], c.at[2]], "RideArms");
+        let mut p = q.get_position();
+        p.x = c.at[0];
+        q.set_position(p);
+        let k = q.get_scale();
+        q.set_rotation_degrees(v3(0.0, c.yaw, 0.0));
+        q.set_scale(k);
+    }
     root
 }
 
@@ -859,6 +900,9 @@ pub fn player_of(n: &Gd<Node3D>) -> Option<Gd<AnimationPlayer>> {
     go(&n.clone().upcast(), true)
 }
 pub fn play(n: &Gd<Node3D>, nm: &str, blend: f32, speed: f32) {
+    if nm.starts_with("Die_") || nm.contains("Death") {
+        crate::folk::fall(n);
+    }
     // удар вершника: махає він, а кінь лише робить крок
     if n.get_name().to_string().starts_with("Mount")
         && let Some(r) = n.find_child_ex("Rider").owned(false).done()
@@ -866,7 +910,7 @@ pub fn play(n: &Gd<Node3D>, nm: &str, blend: f32, speed: f32) {
         let r: Gd<Node3D> = r.cast();
         play(&r, if nm == "Attack" { "RideHit" } else if nm.starts_with("Hurt") || nm == "Cheer" { nm } else { "RideArms" }, 0.1, speed.max(1.0));
     }
-    crate::trim::drape(n, Some(if nm.contains("Sprint") { 1.0 } else if nm.contains("Jog") { 0.7 } else if nm.contains("Walk") { 0.25 } else if nm == "RideFast" { 0.8 } else { 0.0 }), Some(if nm.starts_with("Ride") { 1.0 } else { 0.0 }));
+    crate::trim::drape(n, Some(if nm.contains("Sprint") { 1.0 } else if nm.contains("Jog") { 0.7 } else if nm.contains("Walk") { 0.25 } else if nm == "RideFast" { 0.8 } else { 0.0 }), Some(if nm.starts_with("Ride") { 1.0 } else { 0.0 }), ["Idle", "Guard", "Talking"].iter().any(|k| nm.contains(k)));
     let Some(mut ap) = player_of(n) else { return };
     let mut name = nm.to_owned();
     if let Some(d) = armed(n)
@@ -962,6 +1006,10 @@ fn boulder(m: &mut Gd<Mesh>) {
 pub fn parts_of(key: &str) -> Vec<(Gd<Mesh>, Transform3D)> {
     if let Some(l) = A.with(|a| a.borrow().parts.get(key).cloned()) {
         return l;
+    }
+    if key.starts_with("mon/") {
+        // пам'ятники будує код, а не файл
+        return vec![(crate::monument::part_mesh(key).upcast(), Transform3D::IDENTITY)];
     }
     let n = inst(&format!("res://assets/{key}.gltf"));
     let mut l = vec![];
@@ -1300,32 +1348,8 @@ pub fn hay() -> Gd<Node3D> {
     n
 }
 /// Камінь мандрів: гранований моноліт із рунами.
-pub fn monolith() -> Gd<Node3D> {
-    let mut n = node3();
-    let g = mat(rgb(0.36, 0.38, 0.42), 0.95, 0.0, 0.0);
-    for (b, t, h, y) in [(0.62, 0.5, 0.45, 0.2), (0.42, 0.3, 2.3, 1.4), (0.3, 0.1, 0.25, 2.67)] {
-        let mut c = CylinderMesh::new_gd();
-        c.set_bottom_radius(b);
-        c.set_top_radius(t);
-        c.set_height(h);
-        c.set_radial_segments(5);
-        c.set_rings(1);
-        c.set_material(&g);
-        n.add_child(&mi_at(&c, v3(0.0, y, 0.0)));
-    }
-    let rune = mat(rgb(0.35, 0.8, 1.0), 0.4, 0.0, 1.8);
-    for i in 0..5 {
-        for j in 0..3 {
-            let k = (i + j) % 3;
-            let mut h = node3();
-            h.set_rotation(v3(0.0, TAU * (i as f32 + 0.5) / 5.0, 0.0));
-            n.add_child(&h);
-            let mut m = mi_at(&boxed(v3([0.18, 0.05, 0.13][k], [0.04, 0.2, 0.04][k], 0.05), &rune), v3(0.0, 0.85 + j as f32 * 0.45, 0.325 - j as f32 * 0.02));
-            m.set_rotation(v3(0.0, 0.0, 0.4 * (j as f32 - 1.0)));
-            h.add_child(&m);
-        }
-    }
-    n
+pub fn monolith(land: crate::terrain::Land) -> Gd<Node3D> {
+    crate::monument::node(&format!("hu_post{}", crate::monument::stone_of(land)), 0).upcast()
 }
 /// Намет у смужку: шатро з невисокими стінками та прапорцем.
 pub fn tent(c1: Color, c2: Color, s: f32) -> Gd<Node3D> {

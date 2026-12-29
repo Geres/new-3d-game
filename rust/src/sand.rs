@@ -132,11 +132,11 @@ impl World {
         self.stones();
         self.finds();
         self.camp(36.0, 62.0, 215.0, rgb(0.72, 0.3, 0.12), rgb(0.95, 0.82, 0.55));
-        self.portal(on(0.0, 97.0), rgb(1.0, 0.6, 0.25), 1.25, true);
-        self.spot(Act::Gate("bog"), 0.0, 97.0, 3.0, "Увійти в портал: Тиха Драговина");
+        self.way_in("bog", rgb(1.0, 0.6, 0.25), "Увійти в портал: Тиха Драговина");
+        self.way_out("ashsea", rgb(0.85, 0.45, 0.35), g().sand >= 6, "Увійти в портал: Попільне Море");
     }
     fn sand_clear(&self, x: f32, z: f32, road: f32) -> bool {
-        SAND_FLATS.iter().all(|f| dist2(x, z, f[0], f[1]) >= f[2] + 1.0) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) >= 3.5) && self.t.road(x, z) > road && self.quiet(x, z)
+        self.t.open(x, z) < -0.6 && SAND_FLATS.iter().all(|f| dist2(x, z, f[0], f[1]) >= f[2] + 1.0) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) >= 3.5) && self.t.road(x, z) > road && self.quiet(x, z)
     }
     fn sand_wood(&mut self) {
         let mut k: Map<Vec<Transform3D>> = Map::new();
@@ -162,7 +162,7 @@ impl World {
         }
         for (n, l) in k {
             let m = if n.starts_with('@') { self.own_mesh(&n) } else { self.mesh_of(&n, 7.0, 0.0, Color::WHITE, 0.0) };
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
         let mut rocks: Map<Vec<Transform3D>> = Map::new();
         for _ in 0..170 {
@@ -179,7 +179,7 @@ impl World {
         for (n, l) in rocks {
             let m = self.mesh_of(&n, 1.0, 0.0, Color::WHITE, 0.0);
             warm(&m);
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
         for (n, cnt, a, b, tint, town) in [("Fern_1", 160, 0.5, 0.9, rgb(0.75, 1.0, 0.5), true)] {
             let mut l = vec![];
@@ -237,6 +237,7 @@ impl World {
         let s = mat(rgb(0.62, 0.48, 0.33), 0.95, 0.0, 0.0);
         cyl(&mut n, 0.85, 0.8, 0.8, 0.4, &s);
         cyl(&mut n, 0.64, 0.64, 0.04, 0.8, &mat(rgb(0.08, 0.3, 0.36), 0.08, 0.0, 0.1));
+        art::fuse(&n, "");
         self.solid(x, z, 0.85, 1.3);
     }
 
@@ -244,6 +245,9 @@ impl World {
     fn fire_bowls(&mut self) {
         let stone = mat(rgb(0.45, 0.32, 0.24), 0.95, 0.0, 0.0);
         let iron = mat(rgb(0.16, 0.13, 0.12), 0.5, 0.7, 0.0);
+        let mut pebbles = node3();
+        pebbles.set_position(on(O.x, O.y));
+        self.add(&pebbles);
         for i in 0..BOWLS {
             let a = TAU * i as f32 / BOWLS as f32 - PI / 2.0;
             let p = on(O.x + a.cos() * 7.0, O.y + a.sin() * 7.0);
@@ -256,7 +260,7 @@ impl World {
             let b = TAU * (i as f32 + 0.5) / BOWLS as f32 - PI / 2.0;
             for k in -2..=2 {
                 let (r, t) = (5.8, b + k as f32 * 0.16);
-                self.add(&mi_at(&ball(0.13, &mat(rgb(1.0, 0.55, 0.2), 0.4, 0.0, 1.2)), on(O.x + t.cos() * r, O.y + t.sin() * r)));
+                pebbles.add_child(&mi_at(&ball(0.13, &mat(rgb(1.0, 0.55, 0.2), 0.4, 0.0, 1.2)), on(O.x + t.cos() * r, O.y + t.sin() * r) - on(O.x, O.y)));
             }
             let q = p + v3(0.0, 1.65, 0.0);
             let mut f = blaze(1.25, 26);
@@ -268,9 +272,10 @@ impl World {
             self.solid(p.x, p.z, 0.75, 2.2);
             self.spot(Act::Bowl(i), p.x, p.z, 2.6, "Торкнутися чаші");
         }
+        art::fuse(&pebbles, "");
         self.bowl_state();
         let p = on(O.x, O.y);
-        let mut m = art::monolith();
+        let mut m = art::monolith(self.land);
         m.set_position(p);
         m.set_scale(Vector3::ONE * 0.75);
         self.add(&m);

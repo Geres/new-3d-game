@@ -16,6 +16,9 @@
 | Сокири, молоти, меч, ніж, лук: Medieval Weapons Pack | Quaternius | github.com/trebeljahr/quaternius-showcase |
 | Основа живих дерев («Forest Monster») | OpenGameArt.org, CC0 | github.com/oosawak/cc0-monsters |
 | Грифон, виверна, дракони, гідра, фенікс, мамут, шаблезуб, духовий олень, кам'яний ґолем, перевертень, сніголюд, страховисько | Grab3D (grab3d.com/models/creatures), CC0 | github.com/oosawak/cc0-monsters |
+| Єдиноріг, довгий змій (загони ельфів і орків) | Grab3D (grab3d.com/models/creatures), CC0; спрощено програмою | github.com/oosawak/cc0-monsters |
+| Чоловіче вбрання мисливця: Modular Character Outfits - Fantasy | Quaternius, CC0 | github.com/Mesh2Motion/mesh2motion-assets |
+| Тіла без одягу: Universal Base Characters | Quaternius, CC0 | github.com/kirbycope/godot-3d-player-controller-v2 |
 | Будинки: Medieval Village MegaKit | Quaternius | github.com/J-Ponzo/gltf-medieval-village-megakit |
 | Кінь: Horse Rigged All Gaits | fdoss001 (blendswap.com/blend/28627) | github.com/DeivityAndrade/ultimo-feudo |
 | Звуки: RPG Audio, Impact Sounds, Interface Sounds, UI Audio | Kenney (kenney.nl) | github.com/series-ai/jam-ready-assets |
@@ -33,12 +36,16 @@
 
 Картинки вмінь, заклять, класів, гілок, будівель застави, дій загонів, супутників і помічників, кнопок бою, медалей, досягнень і рун намальовано програмою `art/skills.py` зі знімків самих моделей гри, перелічених вище; книга, пісочний годинник, рунні камені та ободи медалей намальовані нею з нуля, а карбовані знаки (`e:` у програмі) виліплено з піктограм гри, частина яких із набору Board Game Icons (Kenney, CC0).
 
+Народи (`game/assets/races`): голови ельфів, гномів, орків, гоблінів, огрів, тролів, демонів, мертвих і небожителів виліплено програмою `art/folk.py` на основі голів Quaternius (CC0); кістяки, роги, вінці, крила, зброю, щити й лати пораховано з нуля програмою `art/gear.py`, павуків, слона, вовка, барана, щура, лева, сову, коня-кістяка, кістяного дракона, кротохід, твердиню, хату, жука й трон програмою `art/beasts.py`, парового голема, Матір Пущі, дубового старійшину, бика й вежника програмою `art/frames.py` (спільна бібліотека форм `art/sdf.py`). Вибілені карти одягу `T_*_Pale.jpg` пораховано програмою `art/pale.py` з карт Quaternius (CC0). Усе це власна робота проєкту, CC0 1.0.
+
 Матеріали вікон, карток, кнопок, повідомлень і підказок (`game/assets/ui`) намальовано з нуля програмою `art/windows.py`.
 
 Небо, хмари, зорі, місяць, дощ, сніг, пил і туман намальовано шейдерами гри; шум для хмар `game/assets/sky/clouds.png` і грім `game/assets/sfx/thunder.ogg` пораховано програмою `art/sky.py` без чужих матеріалів (CC0).
 
 Поверхні землі, води, скель, кори, листя, трави, стін, дахів і полотна наметів намальовано програмами `art/ground.py` та `art/world.py`; розкладка стін лишилась від набору Medieval Village MegaKit (Quaternius, CC0).
 Купки листя для крон і кущів (`Crown.png`), трава, квіти й очерет (`Turf.png`) намальовано програмою `art/flora.py`; власна робота, без чужих матеріалів.
+
+Будівлі, пам'ятники, скелі й речі восьми рас, Соляного Берега, Затопленої Столиці й Попільного Моря створено кодом гри з нуля (`rust/src/monument.rs` і `rust/src/monument/`, шейдери `mon`, `mon_leaf`); поверхні беруть уже перелічені текстури каменю, кори, мурів, черепиці й полотна.
 
 ## Бібліотеки коду
 

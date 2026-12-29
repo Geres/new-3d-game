@@ -15,7 +15,7 @@ use godot::prelude::*;
 
 const TONE: Color = Color::from_rgb(0.5, 0.55, 0.68);
 fn dawn() -> bool {
-    g::won("c_lady")
+    g::won("c_lady") || crate::wild::turn_of(crate::terrain::Land::City).is_some()
 }
 
 impl World {
@@ -34,6 +34,21 @@ impl World {
     }
     fn city_light(&mut self) {
         let (k, e, s) = (&mut self.sky, &mut self.env, &mut self.sun);
+        if let Some(t) = crate::wild::turn_of(self.land) {
+            // туман зник, і вперше видно все місто
+            let c = t.sun.unwrap_or([1.0, 0.95, 0.88, 1.0]);
+            let tone = Tone::day(self.land);
+            let fog = t.fog.unwrap_or(0.0035);
+            k.paint(&tone);
+            e.set_fog_density(fog);
+            e.set_fog_light_color(tone.haze);
+            s.set_color(rgb(c[0], c[1], c[2]));
+            s.set_param(Param::ENERGY, 1.35 * c[3]);
+            s.set_rotation_degrees(v3(-30.0, 58.0, 0.0));
+            k.sun = v4(-30.0, 58.0, 1.0);
+            k.fog = fog;
+            return;
+        }
         if dawn() {
             k.paint(&Tone::free());
             e.set_fog_density(0.007);
@@ -146,18 +161,20 @@ impl World {
             if x.abs() < 48.0 && z > -92.0 && z < 80.0 && self.rng.randf() < 0.93 {
                 continue;
             }
-            if x.abs() < 10.0 || self.t.road(x, z) < 4.0 || self.t.normal(x, z).y < 0.75 || self.blockers.iter().any(|b| dist2(b[0], b[1], x, z) < b[2] + 2.2) {
+            if self.t.open(x, z) > -0.6 || self.def.finds.iter().any(|f| dist2(f.x, f.z, x, z) < 1.6) || x.abs() < 10.0 || self.t.road(x, z) < 4.0 || self.t.normal(x, z).y < 0.75 || self.blockers.iter().any(|b| dist2(b[0], b[1], x, z) < b[2] + 2.2) {
                 continue;
             }
             let n = ["DeadTree_1", "DeadTree_3", "DeadTree_2", "Pine_2"][self.rng.randi() as usize % 4];
+            let n = crate::wild::breed(self.land, n);
             let s = self.rr(0.55, 0.95);
             let t = self.plant(x, z, s, 0.1, 0.1);
             k.entry(n.into()).or_default().push(t);
             self.solid(x, z, 0.4, 4.0);
         }
         for (n, l) in k {
-            let m = self.mesh_of(&n, 7.0, 0.05, rgb(0.5, 0.62, 0.72), 0.3);
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            let leaf = crate::wild::turn_of(self.land).and_then(|t| t.leaf).map_or(rgb(0.5, 0.62, 0.72), |c| rgb(c[0], c[1], c[2]));
+            let m = self.mesh_of(&n, 7.0, 0.05, leaf, 0.3);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
         self.quality();
     }
@@ -231,10 +248,8 @@ impl World {
                 art::play(&n, a, 0.0, 1.0);
             }
         }
-        self.portal(on(10.0, -74.0), rgb(0.75, 0.92, 1.0), 1.25, g().city >= 6);
-        self.spot(Act::Gate("snow"), 10.0, -74.0, 3.0, "Увійти в портал: Білий Кряж");
-        self.portal(on(3.0, 77.0), rgb(0.4, 0.95, 0.55), 1.2, true);
-        self.spot(Act::Gate("home"), 3.0, 77.0, 3.0, "Увійти в портал: Вільшанське прикордоння");
+        self.way_out("snow", rgb(0.75, 0.92, 1.0), g().city >= 6, "Увійти в портал: Білий Кряж");
+        self.way_in("home", rgb(0.4, 0.95, 0.55), "Увійти в портал: Вільшанське прикордоння");
         // вхід у підземелля
         let c = on(31.0, -32.0);
         let wall = "village/Wall_UnevenBrick_Straight";

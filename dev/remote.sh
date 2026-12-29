@@ -12,7 +12,7 @@ python3 - "$G" "$J" "$(r out/vista.json)" "$(r out/snaps.json)" "$C" > /tmp/$RAN
 import json,sys; print(json.dumps(dict(ref='main',inputs=dict(ref=sys.argv[5],tag=sys.argv[1],jobs=sys.argv[2],vista=sys.argv[3],snaps=sys.argv[4]))))
 Y
 F=$(ls -t /tmp/*$$.json | head -1); gh api -X POST repos/$P/actions/workflows/work.yml/dispatches --input $F || exit 1; rm -f $F
-id=; for i in $(seq 30); do sleep 3; id=$(gh api "repos/$P/actions/workflows/work.yml/runs?per_page=20" --jq ".workflow_runs[]|select(.name==\"$G\" or .display_title==\"$G\")|.id" | head -1); [ -n "$id" ] && break; done
+id=; for i in $(seq 90); do sleep 4; id=$(gh api "repos/$P/actions/workflows/work.yml/runs?per_page=20" --jq ".workflow_runs[]|select(.name==\"$G\" or .display_title==\"$G\")|.id" 2>/dev/null | grep -E "^[0-9]+$" | head -1); [ -n "$id" ] && break; done
 echo "запуск $id"; :> /tmp/a.$$
 got(){ for a in $(gh api "repos/$P/actions/runs/$id/artifacts?per_page=100" --jq '.artifacts[]|select(.name|startswith("out-"))|.id' 2>/dev/null); do grep -qx $a /tmp/a.$$ && continue; gh api repos/$P/actions/artifacts/$a/zip > /tmp/z.$$ && unzip -qo /tmp/z.$$ -d out && echo $a >> /tmp/a.$$ && echo "готово: $(unzip -Z1 /tmp/z.$$ | tr '\n' ' ' | cut -c1-300)"; done; }
 # Наслідки кожного завдання з'являються в out/ одразу, щойно його сервер закінчив, інших чекати не треба.
