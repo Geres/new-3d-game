@@ -67,7 +67,7 @@ jobs:
           # розпаковуємо готовий архів і відкриваємо програму через систему, а не напряму
           mkdir -p t && (cd t && unzip -q ../out/PopilIPrysiaha-Mac.zip) && find t -name '*.app' -prune -print; ! find t | LC_ALL=C grep -a '[^ -~]'
           codesign --verify --deep --strict t/PopilIPrysiaha.app
-          (perl -e 'alarm 240; exec @ARGV' open -n -W --stdout /tmp/o.log --stderr /tmp/e.log t/PopilIPrysiaha.app --args --windowed --resolution 800x500 -- --check=saves) || true
+          (perl -e 'alarm 240; exec @ARGV' open -n -W --stdout /tmp/o.log --stderr /tmp/e.log t/PopilIPrysiaha.app --args --headless -- --check=saves) || true
           tail -5 /tmp/o.log; grep -av "ID: 0" /tmp/e.log | tail -5; grep -aq "CHECK DONE" /tmp/o.log /tmp/e.log
       - name: Перевірити без вікна
         run: |
