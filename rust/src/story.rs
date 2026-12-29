@@ -957,6 +957,7 @@ fn count(left: &[(i32, i32)]) -> (Squads, Squads) {
 async fn assault(ids: [&'static str; 3], words: [&'static str; 2]) {
     let was = g().army.clone();
     let mut fell: Map<i32> = Map::new();
+    let mut sick = vec![];
     p().store();
     SIEGE.set(None);
     let list: [Id; 3] = ids.map(Id::new);
@@ -985,8 +986,14 @@ async fn assault(ids: [&'static str; 3], words: [&'static str; 2]) {
         SIEGE.set(Some(r.mana));
         if i < 2 {
             let (army, lost) = count(&r.left);
-            for Squad(q, n, ..) in lost {
-                *fell.entry(q).or_insert(0) += n;
+            // на легкій складності всі втрати штурму теж лише поранені
+            let part = g::WOUNDED[g().diff.clamp(0, 2) as usize];
+            for Squad(q, n, x, way) in lost {
+                if part >= 1.0 {
+                    sick.push((q, n, x, way, g::now() + g::REST));
+                } else {
+                    *fell.entry(q).or_insert(0) += n;
+                }
             }
             gm().army = army;
             changed();
@@ -1007,6 +1014,7 @@ async fn assault(ids: [&'static str; 3], words: [&'static str; 2]) {
     for (id, n) in fell {
         *gm().fallen.entry(id).or_insert(0) += n;
     }
+    gm().hurt.extend(sick);
     wm().gate_state();
     wm().fire_gate();
     save_soft();
