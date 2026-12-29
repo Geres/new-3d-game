@@ -82,7 +82,7 @@ fn build(right: Option<Held>) -> Gd<Node3D> {
     let (mut l, mut trim): (Vec<Wear>, Vec<String>) = (vec![], vec![]);
     for (k, first, plain) in [("body", "b_leather", &["_Body", "_Legs", "Pauldrons"][..]), ("hands", "", &["_Arms"]), ("feet", "f_boots", &["_Feet"]), ("head", "", &[])] {
         // перше вбрання в кожного своє; чого немає, те замінює воно ж
-        match eq(k).filter(|i| *i != first) {
+        match eq(k).filter(|i| *i != first && (k != "head" || crate::g::cfg().helm)) {
             Some(i) => {
                 if let Some(w) = &item(&i).wear {
                     trim.extend(w.trim.iter().cloned());
@@ -99,10 +99,15 @@ fn build(right: Option<Held>) -> Gd<Node3D> {
         "furcape" | "cape" | "rags" => "cape".to_owned(),
         x => x.to_owned(),
     };
-    let crown = eq("head").is_some();
-    let taken: Vec<String> = trim.iter().map(kind).collect();
+    let crown = eq("head").is_some() && crate::g::cfg().helm;
+    let mut taken: Vec<String> = trim.iter().map(kind).collect();
+    if eq("regalia").is_some_and(|q| q == "q_mant") {
+        trim.retain(|t| kind(t) != "cape" && kind(t) != "furcollar");
+        taken.extend(["cape".to_owned(), "furcollar".to_owned()]);
+    }
     trim.extend(me.trim.iter().filter(|t| !taken.contains(&kind(t)) && !(crown && t.starts_with("circlet"))).cloned());
     let mut n = art::dressed((if me.man { "Male_Peasant" } else { "Female_Ranger" }).into(), g().hero, me.garb, &l, covered, right, &trim);
+    crate::jewel::adorn(&n);
     n.set_scale(Vector3::ONE * me.size.unwrap_or(1.0));
     n
 }

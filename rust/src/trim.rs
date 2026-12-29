@@ -33,6 +33,8 @@ pub fn put(sk: &mut Gd<Skeleton3D>, s: &str) {
         "furcollar" => collar(sk, col(rgb(0.4, 0.28, 0.18))),
         "circlet" => circlet(sk, col(rgb(0.9, 0.7, 0.3)), col(rgb(0.8, 0.1, 0.1))),
         "wreath" => wreath(sk),
+        "jester" => jester(sk, col(rgb(0.6, 0.1, 0.35)), col(rgb(0.85, 0.65, 0.15))),
+        "kettle" => kettle(sk, col(rgb(0.16, 0.15, 0.15))),
         "runes" => runes(sk, col(rgb(0.4, 0.75, 1.0))),
         "pads" => pads(sk, col(rgb(0.7, 0.72, 0.76)), col(rgb(0.8, 0.6, 0.25))),
         "tusks" => tusks(sk),
@@ -290,6 +292,49 @@ fn circlet(sk: &mut Gd<Skeleton3D>, gold: Color, gem: Color) {
         let mut r = mi_at(&ball(0.0135 * s, &m), p - v3(a.sin(), 0.0, a.cos()) * 0.003);
         r.set_scale(v3(0.95, 1.35, 0.5));
         n.add_child(&r);
+    }
+    hold_node(sk, "Head", &n);
+}
+/// Блазенський ковпак: три роги, на кожному дзвоник.
+fn jester(sk: &mut Gd<Skeleton3D>, a: Color, b: Color) {
+    let (m, k) = ([mat(a, 0.9, 0.0, 0.0), mat(b, 0.9, 0.0, 0.0)], mat(rgb(0.9, 0.7, 0.3), 0.25, 0.85, 0.0));
+    let mut n = node3();
+    let mut cap = mi_at(&ball(0.1, &m[0]), v3(0.0, 0.165, -0.004));
+    cap.set_scale(v3(1.02, 0.78, 1.24));
+    n.add_child(&cap);
+    for (i, (yaw, tip)) in [(90.0f32, 0.0f32), (-90.0, 0.0), (180.0, 0.03)].into_iter().enumerate() {
+        let d = v3(rad(yaw).sin(), 0.0, rad(yaw).cos());
+        let p = |t: f32| v3(0.0, 0.2, 0.0) + d * (0.02 + t * 0.2) + v3(0.0, (t * PI * 0.8).sin() * 0.1 - t * t * 0.12 + tip, 0.0);
+        for q in 0..9 {
+            let (s, e) = (q as f32 / 9.0, (q + 1) as f32 / 9.0);
+            let mut o = rod(p(s), p(e), 0.064 * (1.0 - s * 0.82), &m[(i + 1) % 2]);
+            let mut c: Gd<CylinderMesh> = o.get_mesh().unwrap().cast();
+            c.set_top_radius(0.064 * (1.0 - e * 0.82));
+            o.set_mesh(&c);
+            n.add_child(&o);
+        }
+        n.add_child(&mi_at(&ball(0.02, &k), p(1.0) - v3(0.0, 0.012, 0.0)));
+    }
+    hold_node(sk, "Head", &n);
+}
+/// Казанок замість шолома: вінця, дужка й вушка.
+fn kettle(sk: &mut Gd<Skeleton3D>, c: Color) {
+    let m = mat(c, 0.5, 0.7, 0.0);
+    let mut n = node3();
+    n.set_position(v3(0.0, 0.135, 0.004));
+    let mut pot = mi_at(&ball(0.108, &m), v3(0.0, 0.03, 0.0));
+    pot.set_scale(v3(1.0, 0.95, 1.2));
+    n.add_child(&pot);
+    let mut t = TorusMesh::new_gd();
+    t.set_inner_radius(0.1);
+    t.set_outer_radius(0.12);
+    t.set_material(&m);
+    let mut r = mi_at(&t, v3(0.0, 0.015, 0.0));
+    r.set_scale(v3(1.0, 0.9, 1.2));
+    n.add_child(&r);
+    let p = |t: f32| v3((t * PI).cos() * 0.118, 0.03 - (t * PI).sin() * 0.0, (t * PI).sin() * -0.17);
+    for k in 0..12 {
+        n.add_child(&rod(p(k as f32 / 12.0), p((k + 1) as f32 / 12.0), 0.004, &m));
     }
     hold_node(sk, "Head", &n);
 }
