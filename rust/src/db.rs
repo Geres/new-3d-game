@@ -676,6 +676,11 @@ pub struct Item {
     pub col: Option<Color>,
 }
 
+impl Item {
+    pub fn rarity_col(&self) -> Color {
+        db().i.rarity[self.rar].col
+    }
+}
 #[derive(Deserialize, Debug)]
 pub struct Set {
     pub name: String,
@@ -1443,6 +1448,10 @@ pub struct Db {
     pub side: Vec<Side>,
     /// Велика історія.
     pub tale: crate::tale::Tale,
+    /// Що кажуть люди на вулиці.
+    pub gossip: crate::gossip::Gossip,
+    /// Гравці в «Жар»: хто сидить у кожній землі.
+    pub dice: Map<crate::dice::Rival>,
 }
 
 thread_local! {
@@ -1499,7 +1508,7 @@ fn tables(open: bool) -> Db {
             t.tone = Some(q.tone.turned(t));
         }
     }
-    Db { faces, tale, c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), gr: t!("growth"), aw: t!("awards"), guide: t!("guide"), lands: w.lands, notes: w.notes, side: w.side }
+    Db { faces, tale, c: t!("camp"), u, m: t!("magic"), battles: b.battles, i: t!("items"), gr: t!("growth"), aw: t!("awards"), guide: t!("guide"), gossip: t!("gossip"), dice: t!("dice"), lands: w.lands, notes: w.notes, side: w.side }
 }
 impl Db {
     /// Чи сходяться посилання між таблицями. Повертає першу розбіжність.

@@ -148,6 +148,7 @@ impl Fx {
     }
     pub fn tremble(&self, a: f32) {
         self.shake.set(self.shake.get().max(a));
+        crate::inp::rumble(a, a * 1.6, 0.18 + a * 0.6);
     }
     /// Веде `f` від 0 до 1 за `t` секунд бою; потім, якщо не `stay`, прибирає вузол.
     fn drive(&self, n: &Gd<impl Inherits<Node> + GodotClass>, t: f32, stay: bool, mut f: impl FnMut(f32) + 'static) {

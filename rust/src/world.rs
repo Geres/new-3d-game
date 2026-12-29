@@ -48,6 +48,8 @@ pub enum Act {
     Tune,
     /// Дошка полювань.
     Board,
+    /// Стіл для гри в кості.
+    Dice,
     /// Гніздо з малятами: вибір помічника.
     Nest,
     /// Вівтар: дар на вибір.
@@ -144,6 +146,8 @@ pub struct World {
     pub souls: Vec<crate::life::Soul>,
     pub hosts: Vec<crate::life::Host>,
     pub hour: f32,
+    /// Скільки ще мовчать перехожі.
+    pub gab: f32,
     pub night: crate::night::Night,
     pub critters: crate::critters::Critters,
     /// Кому вже призначено межу видимості й скільки було вузлів.
@@ -348,6 +352,7 @@ impl World {
             souls: vec![],
             hosts: vec![],
             hour: -1.0,
+            gab: 4.0,
             night: Default::default(),
             critters: Default::default(),
             tamed: Default::default(),
@@ -397,6 +402,7 @@ impl World {
             w.site(s.id, s.x, s.z, s.yaw);
         }
         w.board();
+        w.gamer();
         w.nest();
         w.side_state();
         w.signs();
@@ -710,6 +716,29 @@ impl World {
         }
         self.solid(p.x, p.z, 0.8, 2.2);
         self.uses.push(Use { act: Act::Board, pos: p, r: 3.0, label: "Дошка полювань".into() });
+    }
+    /// Гравець у кості: бочка з костями й двоє ослінчиків неподалік головного поселення.
+    fn gamer(&mut self) {
+        let id = self.land.id();
+        let Some(r) = crate::dice::rival(id).filter(|_| !crate::tale::changed(id)) else { return };
+        let at = self.gap(self.def.town.x + 7.0, self.def.town.z + 6.0);
+        let p = on(at.0, at.1);
+        let face = (self.def.town.x - at.0).atan2(self.def.town.z - at.1);
+        let mut o = merged(&[part("props/Barrel", xf(0.0, 0.0, 0.0, 0.0, 1.0)), part("props/Stool", xf(0.15, 0.0, 1.05, 30.0, 1.0))], Color::WHITE);
+        o.set_position(p);
+        o.set_rotation(v3(0.0, face, 0.0));
+        self.add(&o);
+        let high = art::bounds(&o.clone().upcast()).size.y.clamp(0.6, 1.3);
+        let ivory = mat(rgb(0.92, 0.87, 0.74), 0.5, 0.0, 0.0);
+        for (x, z, t) in [(-0.12f32, 0.05f32, 20.0f32), (0.08, 0.12, 55.0), (0.1, -0.1, 5.0), (-0.05, -0.14, 70.0)] {
+            let mut d = mi_at(&boxed(Vector3::ONE * 0.065, &ivory), v3(x, high + 0.033, z));
+            d.set_rotation_degrees(v3(0.0, t, 0.0));
+            o.add_child(&d);
+        }
+        self.solid(p.x, p.z, 0.45, 1.0);
+        let q = p - v3(face.sin(), 0.0, face.cos()) * 0.95;
+        self.person(&r.look, q.x, q.z, face.to_degrees(), "Idle_Talking");
+        self.uses.push(Use { act: Act::Dice, pos: p, r: 3.0, label: format!("{}: зіграти в «Жар»", r.name) });
     }
     /// Показує або ховає мешканця із завданням.
     pub fn folk_show(&mut self, i: usize, on: bool) {

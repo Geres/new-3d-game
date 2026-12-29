@@ -151,3 +151,22 @@ pub fn key(a: &str) -> &'static str {
     };
     if pad() { p } else { k }
 }
+
+/// Вібрація геймпада: слабкий і сильний мотори, секунди. Мовчить, коли грають мишею або її вимкнено.
+pub fn rumble(weak: f32, strong: f32, sec: f32) {
+    if !pad() || !crate::g::cfg().rumble {
+        return;
+    }
+    let mut i = Input::singleton();
+    // слабший поштовх не перебиває сильнішого, що ще триває
+    let now = crate::rt::now();
+    let (end, was) = SHAKE.get();
+    if now < end && weak.max(strong) < was {
+        return;
+    }
+    SHAKE.set((now + sec as f64, weak.max(strong)));
+    for d in i.get_connected_joypads().iter_shared() {
+        i.start_joy_vibration_ex(d as i32, weak.clamp(0.0, 1.0), strong.clamp(0.0, 1.0)).duration(sec).done();
+    }
+}
+thread_local!(static SHAKE: Cell<(f64, f32)> = const { Cell::new((0.0, 0.0)) });
