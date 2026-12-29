@@ -420,11 +420,11 @@ def load(path):
         if q.get('bits'):
             s.append(f'\n## {i+1}. {q["goal"]} (знахідки)'); s+= [f'- `{key}.{q["id"]}.bit{n}` **ГЕРОЙ**: {t}' for n,t in enumerate(q['bits'])]
         talk(f'{i+1}. {q["goal"]}',q['lines'],f'{key}.{q["id"]}')
-    talk('Кінець землі',L['end'],f'{key}.end')
+    talk('Кінець землі',L['end'],f'{key}.'+('end' if key.startswith('fin_') else 'fin'))
     if any(n['idle'] for n in L['npcs']):
         s.append('\n## Поза завданням')
         for n in L['npcs']: s+=[f'- `{key}.{n["id"]}.idle{i}` **{n["name"]}**: {t}' for i,t in enumerate(n['idle'])]
-    if L['road']: s.append('\n## У дорозі'); s+=[f'- `{key}.road.{i}` **{MATES.get(q[0],q[0])}**: {q[2]}' for i,q in enumerate(L['road'])]
+    if L['road']: s.append('\n## У дорозі'); s+=[f'- `{key}.way.{i}` **{MATES.get(q[0],q[0])}**: {q[2]}' for i,q in enumerate(L['road'])]
     mine=[q for q in out['side'] if q['land']==land] if key==land else []
     if mine:
         s.append('\n## Побічні завдання')

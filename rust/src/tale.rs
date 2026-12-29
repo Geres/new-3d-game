@@ -899,7 +899,7 @@ async fn land_end(key: Id) {
         return;
     }
     let Some(l) = t.lands.get(&key) else { return };
-    play(&format!("{key}.end"), &l.end).await;
+    play(&format!("{key}.fin"), &l.end).await;
     if key == "rift" {
         // правда відкрита: світ показує справжнє обличчя
         gm().dawn = 1;
@@ -1016,7 +1016,7 @@ pub fn chatter(dt: f32) {
     let q = t.road.iter().enumerate().find(|(i, r)| r.0 == m && r.1 <= step && !found(&format!("say_{key}_{i}")));
     if let Some((i, r)) = q {
         gm().found.push(Id::new(&format!("say_{key}_{i}")));
-        snd::speak(&format!("{key}.road.{i}"));
+        snd::speak(&format!("{key}.way.{i}"));
         toast(format!("{}: «{}»", db().c.mates[&m].name, r.2));
     }
 }
