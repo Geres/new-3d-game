@@ -1,0 +1,16 @@
+name: Замінити файл для Mac
+on:
+  push:
+    branches: [mac-put]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  put:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          gh run download 52489666126 -R ${{ github.repository }} -n mac -D .
+          gh release upload latest PopilIPrysiaha-Mac.zip --clobber -R ${{ github.repository }}
