@@ -4519,6 +4519,9 @@ async fn tale_spots() {
                 return;
             }
             *bad += 1;
+            let wall: Vec<String> = w().blockers.iter().filter(|q| dist2(q[0], q[1], *x, *z) < q[2] + 4.0).map(|q| format!("{:.1},{:.1} r{:.1}", q[0], q[1], q[2])).collect();
+            let far = (3..30).find(|r| walk.hits(*x, *z, *r as f32));
+            godot_print!("WHY {l} {n}: найближча стежка за {far:?} м, висота {:.1}, схил {:.2}, край {:.1}, перешкоди {wall:?}", w().t.height(*x, *z), w().t.normal(*x, *z).y, w().t.open(*x, *z));
             // найближче досяжне й вільне місце
             let q = (1..6000).map(|k| (k as f32 * 2.4, 1.1 * (k as f32).sqrt())).map(|(a, r)| (x + r * a.cos(), z + r * a.sin())).find(|q| {
                 walk.hits(q.0, q.1, 1.2) && w().def.sites.iter().all(|s| dist2(s.x, s.z, q.0, q.1) > 17.5) && w().uses.iter().all(|u| dist2(u.pos.x, u.pos.z, q.0, q.1) > 4.0)
