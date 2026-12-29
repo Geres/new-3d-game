@@ -1,4 +1,4 @@
-name: Збірка гри (Windows і Steam Deck)
+name: Збірка гри (Windows, Mac і Steam Deck)
 on:
   push:
     branches: [main]
@@ -179,14 +179,22 @@ jobs:
             ! grep -qi "panic" $c.log
           done
 
+  mac:
+    name: Mac
+    uses: ./.github/workflows/mac.yml
+
   publish:
     name: Опублікувати
-    needs: [build, linux, windows]
+    needs: [build, linux, windows, mac]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: release
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
           path: out
       - name: Прибрати файли старої розкладки
         env:
@@ -199,6 +207,7 @@ jobs:
           name: Попіл і Присяга ${{ needs.build.outputs.ver }}
           body: |
             **Windows:** завантажте **PopilIPrysiaha-Windows.zip**, розпакуйте всю папку й запустіть PopilIPrysiaha.exe. Далі гра оновлюється частинами: запустіть Onovyty-hru.cmd.
+            **Mac (M1 і новіші, macOS 12+):** завантажте **PopilIPrysiaha-Mac.zip**, розпакуйте й перетягніть програму в «Програми». Перший запуск описано у файлі поруч із нею.
             **Файли part-…zip** — розділи гри, їх завантажує оновлення, вручну вони не потрібні.
             **Steam Deck:** у режимі робочого стола завантажте **Install-PopilIPrysiaha.desktop**, двічі натисніть і підтвердьте запуск. Гра з'явиться в бібліотеці Steam, у розділі «Не зі Steam», і далі оновлюватиметься сама.
           files: out/*

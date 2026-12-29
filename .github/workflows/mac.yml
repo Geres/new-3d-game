@@ -54,7 +54,7 @@ jobs:
           X=$(ls out/app/PopilIPrysiaha.app/Contents/MacOS/*); lipo "$X" -thin arm64 -output /tmp/x && cat /tmp/x > "$X"
           codesign --force --deep --sign - out/app/PopilIPrysiaha.app
           codesign --verify --deep --strict --verbose=2 out/app/PopilIPrysiaha.app
-          (cd out/app && ditto -c -k --keepParent PopilIPrysiaha.app ../PopilIPrysiaha-Mac.zip); ls -la out
+          cp dist/Pershyi-zapusk-na-Mac.txt CREDITS.md out/app/; ditto -c -k out/app out/PopilIPrysiaha-Mac.zip; ls -la out
       - name: Перевірити без вікна
         run: |
           X=$(ls out/app/PopilIPrysiaha.app/Contents/MacOS/*); file "$X"
@@ -63,6 +63,7 @@ jobs:
             tail -15 /tmp/$c.log | cut -c1-220; grep -q "CHECK DONE" /tmp/$c.log; ! grep -qi panic /tmp/$c.log
           done
       - name: Знімки з вікном
+        if: github.ref_name == 'mac'
         continue-on-error: true
         run: |
           X=$(ls out/app/PopilIPrysiaha.app/Contents/MacOS/*); mkdir -p shots

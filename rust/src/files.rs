@@ -134,7 +134,7 @@ pub fn sound(dir: &str, n: &str) -> Gd<AudioStreamOggVorbis> {
 /// На Windows меню саме питає, чи є новіша збірка; на Steam Deck це робить лаунчер.
 pub fn ask_update(host: &Gd<Node>, found: impl FnOnce(String) + 'static) {
     let tool = home().join("Onovyty-hru.cmd");
-    if !cfg!(windows) || !tool.exists() {
+    if !cfg!(target_os = "macos") && (!cfg!(windows) || !tool.exists()) {
         return;
     }
     let mut h = HttpRequest::new_alloc();
@@ -160,6 +160,11 @@ fn newer(a: &str, b: &str) -> bool {
 }
 /// Запускає оновлення окремим вікном; гра має після цього закритися.
 pub fn start_update() {
+    if cfg!(target_os = "macos") {
+        // на Mac гра цілком в одному файлі: відкриваємо завантаження у браузері
+        Os::singleton().shell_open("https://github.com/Geres/new-3d-game/releases/download/latest/PopilIPrysiaha-Mac.zip");
+        return;
+    }
     Os::singleton().shell_open(&*home().join("Onovyty-hru.cmd").to_string_lossy());
 }
 
