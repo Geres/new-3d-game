@@ -163,7 +163,7 @@ pub async fn run() {
         gear().await;
     }
     if has("battle") {
-        shots("bridge", &[("militia", 10), ("swords", 6), ("archers", 8), ("wolves", 5), ("runists", 4)], "b").await;
+        shots("bridge", &[("militia", 10), ("swords", 6), ("archers", 8), ("wolves", 5), ("healers", 6)], "b").await;
     }
     if has("look") {
         look().await;
