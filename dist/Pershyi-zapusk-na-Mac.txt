@@ -7,4 +7,6 @@
    Так треба зробити лише один раз.
 
 Якщо рухи повільні: Налаштування → Графіка «Швидка», Частота кадрів 30.
+Якщо замість світу порожнє тло: відкрийте «Термінал» і вставте рядок
+   open -a PopilIPrysiaha --args --rendering-driver opengl3 --rendering-method gl_compatibility
 Грати найзручніше з геймпадом або мишею. Збереження: ~/Library/Application Support/PopilIPrysiaha
