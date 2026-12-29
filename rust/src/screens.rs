@@ -48,6 +48,8 @@ impl Win {
         fill(&r);
         STACK.with(|s| s.borrow_mut().push(r.clone()));
         Input::singleton().set_mouse_mode(input::MouseMode::VISIBLE);
+        let q = r.clone();
+        crate::rt::spawn(snug(q));
         let under = (ALT.with(|a| a.borrow_mut().take()), KEYS.with(|a| std::mem::take(&mut *a.borrow_mut())));
         Win { root: r, under }
     }
@@ -76,6 +78,32 @@ impl Win {
     }
 }
 
+/// Стежить, щоб вікно вміщалося на екрані: завелике стискається цілим, нічого не обрізаючи.
+async fn snug(r: Gd<ColorRect>) {
+    while r.is_instance_valid() && !r.is_queued_for_deletion() {
+        let room = r.get_size();
+        for mut c in r.get_children().iter_shared().filter_map(|c| c.try_cast::<Control>().ok()) {
+            let ask = c.get_combined_minimum_size();
+            if ask.x < 2.0 || ask.y < 2.0 || room.x < 2.0 {
+                continue;
+            }
+            let k = ((room.x - 6.0) / ask.x).min((room.y - 6.0) / ask.y).min(1.0);
+            if (c.get_scale().x - k).abs() < 0.002 {
+                continue;
+            }
+            // росте й стискається довкола того місця, до якого прикріплене
+            let at = v2((c.get_anchor(Side::LEFT) + c.get_anchor(Side::RIGHT)) * 0.5, (c.get_anchor(Side::TOP) + c.get_anchor(Side::BOTTOM)) * 0.5);
+            if c.get_anchor(Side::LEFT) == 0.0 && c.get_anchor(Side::RIGHT) == 1.0 {
+                c.set_h_grow_direction(GrowDirection::BOTH);
+                c.set_v_grow_direction(GrowDirection::BOTH);
+            }
+            let size = c.get_size().coord_max(ask);
+            c.set_pivot_offset(v2(size.x * at.x, size.y * at.y));
+            c.set_scale(v2(k, k));
+        }
+        crate::rt::next_frame().await;
+    }
+}
 fn buttons(n: &Gd<Node>, out: &mut Vec<Gd<Button>>) {
     if let Ok(b) = n.clone().try_cast::<Button>() {
         out.push(b);
@@ -1252,7 +1280,7 @@ pub async fn find_in_bag(now: &str) -> String {
     let mut e = LineEdit::new_alloc();
     e.set_text(now);
     e.set_placeholder("Назва, властивість, набір або рідкість");
-    e.add_theme_font_size_override("font_size", 24);
+    font_size(&e, 24);
     e.set_caret_blink_enabled(true);
     e.add_theme_stylebox_override("normal", &board(GOLD, rgba(0.08, 0.05, 0.035, 0.95), 10.0));
     e.add_theme_stylebox_override("focus", &board(GOLD, rgba(0.08, 0.05, 0.035, 0.95), 10.0));
@@ -1398,7 +1426,7 @@ pub async fn gear() {
     for (b, w) in [(&mut find, 92.0), (&mut sort, 158.0)] {
         min_size(b, w, 34.0);
         b.set_focus_mode(FocusMode::NONE);
-        b.add_theme_font_size_override("font_size", 17);
+        font_size(&b, 17);
     }
     line.add_child(&hint("b_auto", "", 16).0);
     line.add_child(&find);
@@ -2554,6 +2582,9 @@ fn paint_map(o: &mut Gd<Control>, sel: Option<usize>, near: bool, tex: &Gd<Textu
     }
     // скрині, які бачила, але не відкрила
     for u in &w.uses {
+        if near && matches!(u.act, world::Act::Dice) && inside(pt(u.pos.x, u.pos.z)) {
+            badge(o, pt(u.pos.x, u.pos.z), 10.0, "Ж", rgb(0.95, 0.88, 0.7));
+        }
         if let world::Act::Box { key, .. } = &u.act {
             let p = pt(u.pos.x, u.pos.z);
             if !g::found(key) && inside(p) && seen(&crate::far::box_seen(key)) {
@@ -2656,7 +2687,7 @@ pub async fn map() {
         s.add_child(&wrap(&format!("{t}{back}"), 390.0, 17, DIM));
     }
     let n = (0..def.finds.len()).filter(|i| g::found(&format!("{}{i}", def.pref)) && !world::loot(&def.finds[*i].kind)).count();
-    s.add_child(&wrap("! взяти завдання, зелена галочка здати, тьмяна галочка здати потім. Колір × каже, чи ворог по силі: зелений легкий, червоний смертельний. Х хутір, Ш школа чарів, В вівтар, + святилище, о криниця, квадрат скриня", 390.0, 16, DIM));
+    s.add_child(&wrap("! взяти завдання, зелена галочка здати, тьмяна галочка здати потім. Колір × каже, чи ворог по силі: зелений легкий, червоний смертельний. Х хутір, Ж гра в кості, Ш школа чарів, В вівтар, + святилище, о криниця, квадрат скриня", 390.0, 16, DIM));
     s.add_child(&label(&format!("Каменів знайдено: {lit} із {}    Записок: {n} із {}", def.stones.len(), def.finds.iter().filter(|f| !world::loot(&f.kind)).count()), 18, GOLD));
     s.add_child(&space_down());
     let c = ch.clone();
@@ -2919,7 +2950,7 @@ pub async fn settings_free() -> bool {
     let mut v = w.center(1150.0);
     let ch: Chan<bool> = Chan::new();
     v.add_child(&title("Налаштування", 34, GOLD));
-    let mut gr = grid(4, 20, 13);
+    let mut gr = grid(4, 20, 8);
     v.add_child(&gr);
     type Get = fn(&mut g::Cfg) -> &mut f32;
     let sl: [(&str, Get, f32, f32); 4] = [("Музика", |c| &mut c.music, 0.0, 1.0), ("Звуки", |c| &mut c.sfx, 0.0, 1.0), ("Голоси", |c| &mut c.voice, 0.0, 1.0), ("Чутливість камери", |c| &mut c.sens, 0.4, 2.0)];
@@ -2958,13 +2989,17 @@ pub async fn settings_free() -> bool {
             9 => yes(cfg().cine).into(),
             10 => yes(cfg().auto).into(),
             11 => yes(cfg().meter).into(),
+            12 => ["Звичайний", "Більший", "Великий"][cfg().text.clamp(0, 2) as usize].into(),
+            13 => ["Звичайні", "Червоно-зелені 1", "Червоно-зелені 2", "Синьо-жовті"][cfg().hues.clamp(0, 3) as usize].into(),
+            14 => yes(cfg().rumble).into(),
+            15 => yes(cfg().helm).into(),
             _ => db::HARD[g().diff.clamp(0, 2) as usize].0.into(),
         }
     };
     // складність змінюється лише в самій грі
     let play = crate::player::ready();
     // графіка стоїть поруч: загальна, тіні, текстури
-    for (k, t) in [(0, "Графіка"), (5, "Тіні"), (6, "Текстури"), (8, "Погода"), (1, "На весь екран"), (2, "Частота кадрів"), (3, "Інвертувати камеру"), (4, "Підказки"), (9, "Кіно в бою"), (10, "Автографіка"), (11, "Показник кадрів"), (7, "Складність боїв")].into_iter().filter(|q| q.0 != 7 || play) {
+    for (k, t) in [(0, "Графіка"), (5, "Тіні"), (6, "Текстури"), (8, "Погода"), (1, "На весь екран"), (2, "Частота кадрів"), (3, "Інвертувати камеру"), (4, "Підказки"), (9, "Кіно в бою"), (10, "Автографіка"), (11, "Показник кадрів"), (12, "Розмір тексту"), (13, "Кольори для зору"), (14, "Вібрація геймпада"), (15, "Показувати шолом"), (7, "Складність боїв")].into_iter().filter(|q| q.0 != 7 || play) {
         gr.add_child(&label(t, 22, TEXT));
         let me: Rc<RefCell<Option<Gd<Button>>>> = Rc::default();
         let m = me.clone();
@@ -2992,6 +3027,10 @@ pub async fn settings_free() -> bool {
                     9 => c.cine = !c.cine,
                     10 => c.auto = !c.auto,
                     11 => c.meter = !c.meter,
+                    12 => c.text = (c.text + 1) % 3,
+                    13 => c.hues = (c.hues + 1) % 4,
+                    14 => c.rumble = !c.rumble,
+                    15 => c.helm = !c.helm,
                     _ => c.tips = !c.tips,
                 }
             }
@@ -3001,6 +3040,13 @@ pub async fn settings_free() -> bool {
             }
             if [0, 5, 6, 10].contains(&k) && world::ready() {
                 world::wm().quality();
+            }
+            match k {
+                12 => resize_all(),
+                13 => game::apply_hues(),
+                14 => crate::inp::rumble(0.6, 0.8, 0.35),
+                15 => g::dressed(),
+                _ => {}
             }
             if k == 1 {
                 game::apply_window();

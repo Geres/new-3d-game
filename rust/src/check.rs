@@ -69,6 +69,16 @@ fn act(e: Gd<InputEvent>) {
 pub async fn run() {
     let what: Vec<&str> = game::auto().unwrap_or("").split(',').collect();
     let has = |k: &str| what.contains(&k);
+    // TEXT=2 HUES=1: вікна з великим текстом і зсувом барв
+    let num = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<i32>().ok());
+    if let Some(k) = num("TEXT") {
+        gs::cfg_mut().text = k;
+        crate::ui::resize_all();
+    }
+    if let Some(k) = num("HUES") {
+        gs::cfg_mut().hues = k;
+        game::apply_hues();
+    }
     if has("menu") {
         game::show_menu();
         rt::sleep(0.5).await;
@@ -660,6 +670,38 @@ pub async fn run() {
     }
     if has("stuck") {
         stuck().await;
+    }
+    if has("folk34") {
+        folk34().await;
+    }
+    if has("vill") {
+        for (land, n) in [("home", "v_home"), ("steppe", "v_steppe"), ("dump", "v_dump")] {
+            if g().land != land {
+                gm().dawn = 3;
+                go_land(land).await;
+            }
+            gm().won.push("farm".into());
+            gm().clock = 0.45;
+            let (q, t) = {
+                let x = w();
+                (x.uses.iter().find(|u| matches!(u.act, Act::Dice)).unwrap().pos, if land == "home" { v2(-31.0, 25.0) } else { v2(x.def.town.x, x.def.town.z) })
+            };
+            // камера дивиться з боку поселення на стіл
+            let d = (t - v2(q.x, q.z)).normalized() * 3.4;
+            at(q.x + d.x, q.z + d.y, d.x.atan2(d.y), n).await;
+            let who = w().soul_near(on(t.x, t.y));
+            if let Some(p) = who {
+                pm().place(p + v3(0.0, 0.1, 2.2));
+                {
+                    let mut x = wm();
+                    x.gab = 0.0;
+                    for _ in 0..4 {
+                        x.tick(0.05, p + v3(0.0, 0.0, 2.2));
+                    }
+                }
+                at(p.x + 0.7, p.z + 2.6, 0.0, &format!("{n}_say")).await;
+            }
+        }
     }
     if has("reels") {
         reels().await;
@@ -4126,6 +4168,16 @@ async fn looks() {
         }, "l_talk").await;
         kill(Some(p));
     }
+    if on("dice") {
+        rt::spawn(crate::dice::table_only());
+        rt::sleep(2.6).await;
+        snap("l_dice").await;
+        press("Здатися").await;
+        rt::sleep(6.0).await;
+        while screens::busy() {
+            rt::frames(3).await;
+        }
+    }
     if on("shop") { window(screens::shop("Оляна", "olana"), "l_shop").await; }
     if on("map") { window(screens::map(), "l_map").await; }
     if on("settings") {
@@ -5357,4 +5409,79 @@ async fn reels() {
     rt::frames(5).await;
     assert!(done.get(), "ролики не закрилися");
     godot_print!("РОЛИКИ гаразд");
+}
+
+/// 3.4: очки й суперники «Жару», репліки мешканців, поміст за столом у кожній землі, вбрання з кожної речі.
+async fn folk34() {
+    use crate::dice::{duel, score};
+    for (l, s) in [(&[1][..], Some(100)), (&[5, 5], Some(100)), (&[1, 1, 1], Some(1000)), (&[2, 2, 2, 2], Some(400)), (&[1, 2, 3, 4, 5, 6], Some(1500)), (&[3, 3, 4, 4, 6, 6], Some(750)), (&[2, 5], None), (&[6, 6, 6, 1, 5], Some(750))] {
+        assert_eq!(score(l), s, "{l:?}");
+    }
+    let r: Vec<String> = [0.35f32, 0.5, 0.65, 0.8, 0.95].iter().map(|b| format!("{b}: {}", (0..400).filter(|_| duel(*b, 0.5) == 0).count() / 4)).collect();
+    godot_print!("ЖАР: перший виграє з 0.5, % за сміливістю: {}", r.join(", "));
+    // кожна річ голови, рук, пояса, амулета й регалії одягається без помилок
+    for h in db().m.heroes.keys().copied().collect::<Vec<_>>() {
+        gs::start_as(h.s(), "warrior");
+        for (id, i) in &db().i.items {
+            if ["head", "hands", "feet", "belt", "amulet", "regalia", "relic"].contains(&i.slot.s()) {
+                let k = if i.slot == "relic" { "relic1" } else { i.slot.s() };
+                gm().eq.insert(k.into(), *id);
+                crate::hero::make_hero().free();
+            }
+        }
+    }
+    godot_print!("ВБРАННЯ гаразд");
+    late().await;
+    // розмови прибуття гортає окрема рука
+    let hand = std::rc::Rc::new(std::cell::Cell::new(true));
+    let h2 = hand.clone();
+    rt::spawn(async move {
+        while h2.get() {
+            rt::frames(1).await;
+            if let Some(top) = screens::top() {
+                let mut l = vec![];
+                all_buttons(&top, &mut l);
+                if let Some(b) = l.first_mut() {
+                    b.emit_signal("pressed", &[]);
+                }
+            }
+        }
+    });
+    for land in crate::tale::ORDER {
+        if g().land != land {
+            crate::game::go_land(land).await;
+            rt::frames(2).await;
+        }
+        assert!(w().uses.iter().any(|u| matches!(u.act, Act::Dice)), "{land}: немає столу");
+        let l: Vec<String> = (0..40).filter_map(|k| crate::gossip::line(land, k % 2 == 0, 0.0)).collect();
+        assert!(l.len() > 25 && l.iter().all(|t| !t.contains('{') && !t.contains(':') || !t.starts_with("f:")), "{land}: {l:?}");
+        godot_print!("ЛЮДИ {land}: {} | {}", l[0], l[1]);
+    }
+    // подяку дають один раз
+    crate::game::go_land("home").await;
+    hand.set(false);
+    rt::frames(3).await;
+    let was = g().gold;
+    if crate::gossip::thanks("home").is_some() {
+        assert!(g().gold > was && crate::gossip::thanks("home").is_none());
+        godot_print!("ПОДЯКА гаразд");
+    }
+    // партія у вікні: беремо перше, що дає очки, доки хтось не виграє
+    gm().gold = 5000;
+    let done = std::rc::Rc::new(std::cell::Cell::new(false));
+    let d = done.clone();
+    rt::spawn(async move {
+        crate::dice::sit("home").await;
+        d.set(true);
+    });
+    press("Ставлю").await;
+    let t = rt::now();
+    while screens::top().is_some_and(|w| { let mut l = vec![]; all_buttons(&w, &mut l); l.iter().any(|b| b.get_text().to_string().starts_with("Забрати")) }) && rt::now() - t < 240.0 {
+        crate::dice::auto();
+        rt::sleep(0.15).await;
+    }
+    godot_print!("ПАРТІЯ за {:.0} с, золото {}", rt::now() - t, g().gold);
+    press("Відійти").await;
+    rt::frames(5).await;
+    assert!(done.get());
 }

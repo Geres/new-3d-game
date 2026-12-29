@@ -294,6 +294,14 @@ pub struct Cfg {
     pub auto: bool,
     /// Показник кадрів у кутку.
     pub meter: bool,
+    /// Розмір тексту: 0 звичайний, 1 більший, 2 великий.
+    pub text: i32,
+    /// Кольори для тих, хто погано їх розрізняє: 0 звичайні, 1 і 2 червоно-зелені, 3 синьо-жовті.
+    pub hues: i32,
+    /// Вібрація геймпада.
+    pub rumble: bool,
+    /// Показувати на героєві те, що на голові.
+    pub helm: bool,
 }
 thread_local!(static EASE: Cell<i32> = const { Cell::new(0) });
 /// На скільки сходинок автографіка зараз спростила картинку.
@@ -316,7 +324,7 @@ impl Cfg {
 
 thread_local! {
     static S: &'static RefCell<State> = Box::leak(Box::new(RefCell::new(State::default())));
-    static C: &'static RefCell<Cfg> = Box::leak(Box::new(RefCell::new(Cfg { music: 0.6, sfx: 0.8, voice: 1.0, quality: 1, shadows: if crate::inp::deck() || cfg!(target_os = "macos") { 1 } else { 2 }, tex: if crate::inp::deck() { 1 } else { 2 }, full: true, sens: 1.0, invert: false, bspeed: 1, fps: 0, tips: true, weather: true, cine: true, auto: true, meter: false })));
+    static C: &'static RefCell<Cfg> = Box::leak(Box::new(RefCell::new(Cfg { music: 0.6, sfx: 0.8, voice: 1.0, quality: 1, shadows: if crate::inp::deck() || cfg!(target_os = "macos") { 1 } else { 2 }, tex: if crate::inp::deck() { 1 } else { 2 }, full: true, sens: 1.0, invert: false, bspeed: 1, fps: 0, tips: true, weather: true, cine: true, auto: true, meter: false, text: 0, hues: 0, rumble: true, helm: true })));
     static REV: Cell<u64> = const { Cell::new(1) };
     static WEAR: Cell<u64> = const { Cell::new(1) };
     static TOASTS: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
@@ -367,12 +375,12 @@ pub fn load_cfg() {
     let f = |k: &str, d: f32| c.get_value_ex("main", k).default(&d.to_variant()).done().try_to_relaxed::<f32>().unwrap_or(d);
     let b = |k: &str, d: bool| c.get_value_ex("main", k).default(&d.to_variant()).done().try_to_relaxed::<bool>().unwrap_or(d);
     let o = cfg().clone();
-    *cfg_mut() = Cfg { music: f("music", o.music), sfx: f("sfx", o.sfx), voice: f("voice", o.voice), quality: f("quality", o.quality as f32) as i32, shadows: f("shadows", o.shadows as f32) as i32, tex: f("tex", o.tex as f32) as i32, full: b("full", o.full), sens: f("sens", o.sens), invert: b("invert", o.invert), bspeed: f("bspeed", o.bspeed as f32) as i32, fps: f("fps", o.fps as f32) as i32, tips: b("tips", o.tips), weather: b("weather", o.weather), cine: b("cine", o.cine), auto: b("auto", o.auto), meter: b("meter", o.meter) };
+    *cfg_mut() = Cfg { music: f("music", o.music), sfx: f("sfx", o.sfx), voice: f("voice", o.voice), quality: f("quality", o.quality as f32) as i32, shadows: f("shadows", o.shadows as f32) as i32, tex: f("tex", o.tex as f32) as i32, full: b("full", o.full), sens: f("sens", o.sens), invert: b("invert", o.invert), bspeed: f("bspeed", o.bspeed as f32) as i32, fps: f("fps", o.fps as f32) as i32, tips: b("tips", o.tips), weather: b("weather", o.weather), cine: b("cine", o.cine), auto: b("auto", o.auto), meter: b("meter", o.meter), text: f("text", o.text as f32) as i32, hues: f("hues", o.hues as f32) as i32, rumble: b("rumble", o.rumble), helm: b("helm", o.helm) };
 }
 pub fn save_cfg() {
     let mut c = ConfigFile::new_gd();
     let o = cfg().clone();
-    for (k, v) in [("music", o.music.to_variant()), ("sfx", o.sfx.to_variant()), ("voice", o.voice.to_variant()), ("quality", o.quality.to_variant()), ("shadows", o.shadows.to_variant()), ("tex", o.tex.to_variant()), ("full", o.full.to_variant()), ("sens", o.sens.to_variant()), ("invert", o.invert.to_variant()), ("bspeed", o.bspeed.to_variant()), ("fps", o.fps.to_variant()), ("tips", o.tips.to_variant()), ("weather", o.weather.to_variant()), ("cine", o.cine.to_variant()), ("auto", o.auto.to_variant()), ("meter", o.meter.to_variant())] {
+    for (k, v) in [("music", o.music.to_variant()), ("sfx", o.sfx.to_variant()), ("voice", o.voice.to_variant()), ("quality", o.quality.to_variant()), ("shadows", o.shadows.to_variant()), ("tex", o.tex.to_variant()), ("full", o.full.to_variant()), ("sens", o.sens.to_variant()), ("invert", o.invert.to_variant()), ("bspeed", o.bspeed.to_variant()), ("fps", o.fps.to_variant()), ("tips", o.tips.to_variant()), ("weather", o.weather.to_variant()), ("cine", o.cine.to_variant()), ("auto", o.auto.to_variant()), ("meter", o.meter.to_variant()), ("text", o.text.to_variant()), ("hues", o.hues.to_variant()), ("rumble", o.rumble.to_variant()), ("helm", o.helm.to_variant())] {
         c.set_value("main", k, &v);
     }
     c.save(CFG);

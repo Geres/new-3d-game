@@ -1493,9 +1493,16 @@ impl Battle {
             crate::moves::hurt(f, s.u.react.map_or("Idle_HitReact1", |r| r.s()), part, self.fast);
         }
         let (side, dead) = (s.side, s.n <= 0);
+        let s_boss = s.u.boss;
         let (man, huge) = (!s.u.beast, s.u.big > 0 || s.u.boss);
         if k > 0 {
             self.show_fx(|f| f.fell(p, dead, man, huge));
+        }
+        // удар чути й у долонях: легкий поштовх, важкий, а смерть ватажка довга й сильна
+        if !fast {
+            let boss = dead && s_boss;
+            let (a, b, t) = if boss { (1.0, 1.0, 0.9) } else if dead { (0.5, 0.7, 0.3) } else { (0.12 + part * 0.4, part * 0.7, 0.12 + part * 0.12) };
+            crate::inp::rumble(a, b, t);
         }
         self.finale(d);
         self.mourn(d);
@@ -1690,7 +1697,7 @@ impl Battle {
         self.settle_ground();
     }
     /// Ватажок бою з двома фазами: перший загін у списку ворогів.
-    fn chief(&self) -> Option<usize> {
+    pub(crate) fn chief(&self) -> Option<usize> {
         self.def.phase2.as_ref()?;
         self.stacks.iter().position(|s| s.side == 1 && !s.guest)
     }

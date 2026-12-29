@@ -163,7 +163,7 @@ impl UnitView {
             line.add_child(&tier_tag(u.tier, 17 - k));
             line.add_child(&strong(&format!("{} ранг", db::TIERS[u.tier as usize].1), 17 - k, tier_col(u.tier)));
         }
-        line.add_child(&label(kind_of(u), 17 - k, DIM));
+        line.add_child(&kind_tag(u, 17 - k));
         let rank = db::rank(now.xp);
         if !foe && !hero {
             let next = db::RANKS.get(rank as usize + 1).map_or(String::new(), |q| format!(", досвід {}/{}", now.xp, q.1));
@@ -245,10 +245,18 @@ fn more_button(now: Shown) -> Gd<HBoxContainer> {
     });
     b
 }
+/// Знак і напис: ближній бій чи дальній.
+fn kind_tag(u: &db::Unit, size: i32) -> Gd<godot::classes::HBoxContainer> {
+    let c = if u.shots > 0 { rgb(0.65, 0.88, 1.0) } else { rgb(1.0, 0.78, 0.5) };
+    let mut h = hb(4);
+    h.add_child(&icon(if u.shots > 0 { "bow2" } else { "sword" }, size as f32 + 2.0, c));
+    h.add_child(&strong(kind_of(u), size, c));
+    h
+}
 /// Як загін б'ється, одним-двома словами.
 pub fn kind_of(u: &db::Unit) -> &'static str {
     match u {
-        u if u.shots > 0 && u.magic => "чари здалеку",
+        u if u.shots > 0 && u.magic => "дальній бій, чари",
         u if u.shots > 0 => "дальній бій",
         u if u.is("fly") => "ближній бій, літає",
         _ => "ближній бій",
@@ -449,7 +457,7 @@ impl HireCard {
         v.add_child(&tg);
         tg.add_child(&tier_tag(u.tier, 16 - k));
         tg.add_child(&strong(&format!("{} ранг", db::TIERS[u.tier.clamp(0, 5) as usize].1), 16 - k, tier_col(u.tier)));
-        tg.add_child(&label(kind_of(&u), 16 - k, DIM));
+        tg.add_child(&kind_tag(&u, 16 - k));
         let mut h = hb(10);
         v.add_child(&h);
         h.add_child(&starred(db::rank(xp), db::RANKS[db::rank(xp) as usize].0, 17 - k, if db::rank(xp) > 0 { GOLD } else { DIM }));
