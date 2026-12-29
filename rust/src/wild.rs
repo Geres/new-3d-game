@@ -1185,7 +1185,7 @@ impl World {
             .map(|k| {
                 if nature {
                     let path = &kind[7..];
-                    let tall = if path.contains("Tree") || path.contains("Pine") { 7.0 } else { 1.5 };
+                    let tall = if path.contains("Tree") || path.contains("Pine") { 7.0 } else if path.contains("Flower_") && !path.contains("Bush") { 0.6 } else { 1.5 };
                     let m = self.mesh_of(path, tall, if tall > 2.0 { 0.08 } else { 0.1 }, tint, 0.35);
                     self.season(&m, path);
                     let w = if path.contains("Rock") { 1.3 } else if path.starts_with("Tw") { 0.7 } else if tall > 2.0 { 0.38 } else { 0.0 };
@@ -1405,6 +1405,8 @@ impl Walk {
         let h = t.h;
         let m = h * 2 + 1;
         let layers = 1 + t.decks.len();
+        // EDGE=1: шлях тиснеться до країв, як гравець, що зрізає кути
+        let shy = std::env::var("EDGE").is_err();
         let steep = if w.def.wild.as_ref().is_some_and(|q| q.heart.is_some()) { 0.8 } else { 0.74 };
         let mut free = vec![vec![false; (m * m) as usize]; layers];
         let mut alt = vec![vec![0.0f32; (m * m) as usize]; layers];
@@ -1422,14 +1424,14 @@ impl Walk {
                 if t.land == Land::Home && (x - 18.0).abs() < 3.5 && (-33.0..=-8.0).contains(&z) {
                     (ok, alt[0][k]) = ((x - 18.0).abs() < 1.2, 1.5_f32.max(g));
                 }
-                if ok && t.land.wild() {
+                if ok && shy && t.land.wild() {
                     // понад самим краєм кручі ніхто не ходить: там збоку сповзають
                     ok = [(2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0)].iter().all(|q| (t.height(x + q.0, z + q.1) - g).abs() < 1.9);
                 }
                 for (e, d) in t.decks.iter().enumerate().filter(|q| q.1.open.get()) {
                     // уздовж поручнів, де настил уже вищий за землю, не протиснутися
                     let (u, side) = d.local(x, z);
-                    if (0.0..=1.0).contains(&u) && (d.w * 0.5 - 0.75..d.w * 0.5 + 0.9).contains(&side.abs()) && (0.14..2.3).contains(&(d.at(u) - g)) {
+                    if shy && (0.0..=1.0).contains(&u) && (d.w * 0.5 - 0.75..d.w * 0.5 + 0.9).contains(&side.abs()) && (0.14..2.3).contains(&(d.at(u) - g)) {
                         ok = false;
                     }
                     if let Some(y) = d.over(x, z, 0.4).filter(|_| d.local(x, z).1.abs() < d.w * 0.5 - 0.75) {
@@ -1456,7 +1458,7 @@ impl Walk {
         }
         for q in &w.blockers {
             // колони й стіни однаково займають землю, а поміст лише коли стоять поруч за висотою
-            let r = q[2].min(14.0) + 0.62;
+            let r = q[2].min(14.0) + if t.land.wild() { 0.62 } else { 0.5 };
             for j in (q[1] - r).ceil() as i32..=(q[1] + r).floor() as i32 {
                 for i in (q[0] - r).ceil() as i32..=(q[0] + r).floor() as i32 {
                     if dist2(i as f32, j as f32, q[0], q[1]) < r && i.abs() < h && j.abs() < h {
