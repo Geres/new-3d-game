@@ -23,6 +23,8 @@ use powers::{Plus, Trap};
 pub const COLS: i32 = 7;
 pub const ROWS: i32 = 11;
 const R: f32 = 1.42;
+/// Найбільша довжина й ширина постаті на клітинці, м.
+const WIDE: [f32; 2] = [5.2, 3.1];
 /// Кут камери: вузький, щоб поле лишалося прямокутником.
 const FOV: f32 = 30.0;
 /// Перешкоди: літера на карті бою, назва й висота. Дорогу заступають усі, стрілу не спиняє жодна, лише прикриває ціль.
@@ -367,20 +369,8 @@ pub fn grow(u: &Unit) -> f32 {
     };
     // велетні вищі за людей, але не заступають сусідніх клітинок; мамут довгий, тож іще нижчий
     let long = u.looks[0].beast.is_some_and(|b| b == "mammoth") || u.looks[0].mount.as_ref().is_some_and(|m| m.file == "mammoth");
-    // довжина звіра проти його зросту: щурі, павуки й машини не вилазять на сусідні клітинки
-    let l = &u.looks[0];
-    let far = l.mount.as_ref().map(|m| (m.file, m.scale)).or(l.beast.map(|b| (b, l.size()))).map_or(0.0, |(f, h)| {
-        h * match f.s() {
-            "b_rat" => 2.8,
-            "b_spider" | "b_spider_young" | "b_drider" => 2.1,
-            "b_beetle" => 2.0,
-            "b_spider_queen" | "b_mole" | "b_lion" => 1.75,
-            "b_wolf" => 1.7,
-            "b_bone_dragon" => 1.6,
-            _ => 0.0,
-        }
-    });
-    let k = if far > 0.0 { k.min(if u.big > 0 { 7.0 } else { 6.0 } / far) } else { k };
+    // завширшки не більше за клітинку з чвертю, завдовжки не більше двох: сусіди не перекриваються
+    let k = u.span.map_or(k, |q| k.min(WIDE[0] / q[0]).min(WIDE[1] / q[1]));
     k.min(if u.boss { 6.8 } else if long { 3.9 } else { 5.0 } / u.height())
 }
 fn spot_of(u: &Unit, i: usize, f: usize) -> Vector3 {

@@ -4,6 +4,8 @@
 import json, math, os, sys
 R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from looks import LOOKS
+# довжина й ширина постатей у спокої, зняті зі знімків перевіркою troupe
+SPAN = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'span.json'))) if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'span.json')) else {}
 P = os.path.join(R, 'rust/data/units.json'); D = json.load(open(P)); U = D['units']; AB = D['abil']
 
 RACES = {
@@ -321,6 +323,7 @@ for a in A:
     for q in ('magic', 'beast', 'big', 'tall', 'regen', 'tend', 'ghost', 'stone_shot'):
         if q in a['k']: x[q] = a['k'][q]
     if 'tall' in L: x['tall'] = L['tall']
+    if a['id'] in SPAN: x['span'] = SPAN[a['id']]
     if a['shots'] and 'shoot' not in x: x['shoot'] = 'Spell_Simple_Shoot' if a['k'].get('magic') else 'OverhandThrow'
     x['ways'] = [{('def' if q == 'df' else q): v for q, v in z.items()} for z in a['ways']]
     U[a['id']] = x; AB[a['id']] = {q: v for q, v in a['abil'].items()}

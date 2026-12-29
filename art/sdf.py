@@ -155,6 +155,7 @@ def field(L, p, color=False):
     return (d, C) if color else d
 
 
+THIN = .60   # частка трикутників від задуманого: на екрані різниці не видно, а файли вдвічі легші
 def mesh(L, lo, hi, step, tri=0, ao=.05, dirt=.12, seed=0):
     """Обходить поле сіткою: спершу грубо, далі дрібно лише біля поверхні."""
     lo, hi = A(*lo), A(*hi); n = np.maximum(np.ceil((hi - lo) / step).astype(int) + 1, 4)
@@ -171,6 +172,7 @@ def mesh(L, lo, hi, step, tri=0, ao=.05, dirt=.12, seed=0):
     ix = np.argwhere(mask); P = lo + ix * step; v = np.concatenate([field(L, P[i:i + 200000]) for i in range(0, len(P), 200000)]) if len(P) else np.zeros(0)
     F[mask] = v; coarse = np.repeat(np.repeat(np.repeat(D, big, 0), big, 1), big, 2)[:N[0], :N[1], :N[2]]; F = np.where(np.isnan(F), coarse, F)
     V, T, _, _ = marching_cubes(F, 0.); V = V * step + lo; T = T[:, ::-1]
+    tri = int(tri * THIN) if tri > 1200 else int(tri * .85)
     if tri and len(T) > tri:
         import fast_simplification as fs
         V, T = fs.simplify(V.astype(np.float32), T.astype(np.int32), target_reduction=1 - tri / len(T), agg=3); V = V.astype(np.float64)
@@ -189,6 +191,14 @@ def mesh(L, lo, hi, step, tri=0, ao=.05, dirt=.12, seed=0):
     return dict(v=V, n=q, c=np.clip(C, 0, 1), f=T)
 
 
+def leaves(Q, size, cols, r, out=None, droop=.35):
+    """Листя картками: кожен листок із чотирьох трикутників, зігнутий уздовж жилки. Q: точки; out: центр крони, від нього світло."""
+    v, n, c, f = [], [], [], []
+    for q in Q:
+        s = size * r.uniform(.7, 1.3); d = np.asarray(q) - out if out is not None else r.normal(0, 1, 3); d = d / max(np.linalg.norm(d), 1e-6); t = r.normal(0, 1, 3) + d * .7 - V_ * droop; t /= np.linalg.norm(t); b = np.cross(t, r.normal(0, 1, 3)); b /= np.linalg.norm(b); m = np.cross(b, t); k = np.asarray(cols[r.integers(len(cols))]) * r.uniform(.7, 1.3); o = len(v)
+        v += [q, q + t * s * .5 + b * s * .30 - m * s * .06, q + t * s, q + t * s * .5 - b * s * .30 - m * s * .06, q + t * s * .5 + m * s * .05]; g = d * .75 + m * .4 * np.sign(m @ d or 1); g /= np.linalg.norm(g); n += [g] * 5; sh = np.clip(.55 + .6 * d[1], .35, 1.1); c += [np.append(k * sh * w, 1.) for w in (.55, 1., 1.15, 1., .8)]; f += [[o, o + 1, o + 4], [o + 1, o + 2, o + 4], [o + 2, o + 3, o + 4], [o + 3, o, o + 4]]
+    return dict(v=np.array(v), n=np.array(n), c=np.clip(np.array(c), 0, 1), f=np.array(f))
+V_ = np.array([0, 1., 0])
 def join(*l):
     o = 0; v, n, c, f = [], [], [], []
     for m in l: v.append(m['v']); n.append(m['n']); c.append(m['c']); f.append(m['f'] + o); o += len(m['v'])

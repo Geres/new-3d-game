@@ -152,6 +152,8 @@ pub struct Look {
     pub fog: bool,
     pub frost: bool,
     pub dark: bool,
+    /// Грозова луска змія.
+    pub storm: bool,
     /// Істота, збудована кодом: clay, iron, bronze, first, stone, fire, ice, wind, light, dark.
     pub build: Option<Id>,
     /// Істота з теки beasts; `scale` тоді — її висота в метрах.
@@ -255,6 +257,9 @@ pub struct Unit {
     /// Велика істота.
     #[serde(default)]
     pub big: i32,
+    /// Довжина й ширина постаті в спокої, м (без побільшення в бою): за ними постать вміщується на клітинку.
+    #[serde(default)]
+    pub span: Option<[f32; 2]>,
     #[serde(default)]
     pub stone_shot: bool,
     #[serde(default)]

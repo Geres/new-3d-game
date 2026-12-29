@@ -3230,7 +3230,7 @@ async fn poster() {
             let mut f = crate::art::figure("hero", 0);
             vp.add_child(&f);
             pose(&f, &u.idle, 0.2);
-            crate::trim::drape(&f, Some(0.75), Some(0.0));
+            crate::trim::drape(&f, Some(0.75), Some(0.0), false);
             f.set_rotation_degrees(v3(0.0, yaw, 0.0));
             c.look_at_from_position(v3(-0.1, 0.8, 6.0), v3(-0.1, 1.08, 0.0));
             rt::frames(9).await;
@@ -3688,17 +3688,17 @@ async fn five() {
         (s.stage, s.city, s.snow, s.bog, s.sand) = (4, 3, 2, 2, 2);
     }
     for (land, id, level, l) in [
-        ("home", "farm", 1, ["militia", "slingers", "healers", "", ""]),
-        ("home", "bridge", 2, ["militia", "archers", "healers", "axemen", ""]),
-        ("home", "fort", 4, ["swords", "archers", "healers", "axemen", "wolves"]),
-        ("city", "c_gate", 5, ["swords", "archers", "healers", "halberds", "monks"]),
-        ("city", "c_lady", 7, ["swords", "archers", "healers", "halberds", "hammers"]),
-        ("snow", "s_wall", 9, ["swords", "siege_bows", "healers", "berserks", "bulls"]),
-        ("snow", "s_throne", 10, ["knights", "siege_bows", "healers", "berserks", "bulls"]),
-        ("bog", "b_nest", 11, ["dawnguard", "crossbows", "molfars", "berserks", "elder_wolves"]),
-        ("bog", "b_heart", 12, ["dawnguard", "crossbows", "molfars", "berserks", "elder_wolves"]),
-        ("sand", "d_salt", 13, ["dawnguard", "firebirds", "molfars", "berserks", "drakes"]),
-        ("sand", "d_queen", 15, ["dawnguard", "firebirds", "molfars", "black_knight", "drakes"]),
+        ("home", "farm", 1, ["militia", "reapers", "healers", "", ""]),
+        ("home", "bridge", 2, ["militia", "archers", "healers", "reapers", ""]),
+        ("home", "fort", 4, ["swords", "archers", "healers", "reapers", "wolves"]),
+        ("city", "c_gate", 5, ["swords", "archers", "healers", "halberds", "ember_archers"]),
+        ("city", "c_lady", 7, ["swords", "ember_archers", "healers", "halberds", "clay_golems"]),
+        ("snow", "s_wall", 9, ["knights", "molfars", "halberds", "great_eagles", "yetis"]),
+        ("snow", "s_throne", 10, ["knights", "molfars", "aurochs_riders", "elder_wolves", "yetis"]),
+        ("bog", "b_nest", 11, ["knights", "bronze_guards", "molfars", "ice_elementals", "elder_wolves"]),
+        ("bog", "b_heart", 12, ["knights", "bronze_guards", "molfars", "ice_elementals", "elder_wolves"]),
+        ("sand", "d_salt", 13, ["bronze_guards", "dawnspears", "molfars", "great_fire", "cavalry"]),
+        ("sand", "d_queen", 15, ["black_knight", "siege_bows", "dawnspears", "great_fire", "t_glass"]),
     ] {
         if g().land != land {
             go_land(Id::new(land).s()).await;
@@ -4105,6 +4105,7 @@ async fn snaps() {
         o.add_child(&n);
         vp.add_child(&o);
         let bare = src.starts_with("w:") || src.starts_with("p:");
+        crate::trim::spread(&n);
         if !anim.is_empty() {
             crate::art::play(&n, &anim, 0.0, 1.0);
             if let Some(mut p) = crate::art::player_of(&n) {
@@ -4884,6 +4885,8 @@ async fn troupe() {
         list: Vec<(String, String, f32, f32)>,
         #[serde(default)]
         same: f32,
+        #[serde(default)]
+        open: bool,
     }
     let raw = std::env::var("TROUPE").unwrap_or("/tmp/troupe.json".into());
     let p: Plan = serde_json::from_str(&std::fs::read_to_string(raw).unwrap()).unwrap();
@@ -4901,7 +4904,12 @@ async fn troupe() {
     vp.add_child(&c);
     for (i, (id, anim, t, yaw)) in p.list.iter().enumerate() {
         let (id, form) = id.split_once('#').map_or((id.as_str(), 0), |q| (q.0, q.1.parse().unwrap()));
+        let since = std::time::Instant::now();
         let mut n = crate::art::figure(id, form);
+        let took = since.elapsed().as_secs_f32() * 1000.0;
+        if p.open {
+            crate::trim::spread(&n);
+        }
         let u = db::unit(id);
         let mut o = node3();
         let mut turn = node3();
@@ -4925,7 +4933,7 @@ async fn troupe() {
         o.set_scale(Vector3::ONE * s);
         let (cx, cy) = ((i as i32 % p.cols) as f32, (i as i32 / p.cols) as f32);
         o.set_position(v3(cx + 0.5 - p.cols as f32 * 0.5, rows as f32 * 0.5 - cy - 0.94, 0.0));
-        godot_print!("TROUPE {id} {tall:.2} {:.2}x{:.2}x{:.2}", b.size.x * k, b.size.y * k, b.size.z * k);
+        godot_print!("TROUPE {id} {took:.0} мс {tall:.2} {:.2}x{:.2}x{:.2}", b.size.x * k, b.size.y * k, b.size.z * k);
     }
     c.set_orthogonal(rows as f32, 0.05, 40.0);
     c.look_at_from_position(v3(0.0, 1.4, 12.0), Vector3::ZERO);

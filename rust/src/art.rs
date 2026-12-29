@@ -910,7 +910,7 @@ pub fn play(n: &Gd<Node3D>, nm: &str, blend: f32, speed: f32) {
         let r: Gd<Node3D> = r.cast();
         play(&r, if nm == "Attack" { "RideHit" } else if nm.starts_with("Hurt") || nm == "Cheer" { nm } else { "RideArms" }, 0.1, speed.max(1.0));
     }
-    crate::trim::drape(n, Some(if nm.contains("Sprint") { 1.0 } else if nm.contains("Jog") { 0.7 } else if nm.contains("Walk") { 0.25 } else if nm == "RideFast" { 0.8 } else { 0.0 }), Some(if nm.starts_with("Ride") { 1.0 } else { 0.0 }));
+    crate::trim::drape(n, Some(if nm.contains("Sprint") { 1.0 } else if nm.contains("Jog") { 0.7 } else if nm.contains("Walk") { 0.25 } else if nm == "RideFast" { 0.8 } else { 0.0 }), Some(if nm.starts_with("Ride") { 1.0 } else { 0.0 }), ["Idle", "Guard", "Talking"].iter().any(|k| nm.contains(k)));
     let Some(mut ap) = player_of(n) else { return };
     let mut name = nm.to_owned();
     if let Some(d) = armed(n)
