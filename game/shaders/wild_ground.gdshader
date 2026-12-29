@@ -42,7 +42,7 @@ void fragment(){
 	float slope = 1.0 - nn.y;
 	vec3 col = mix(low, high, smoothstep(0.3, 0.72, a * 0.6 + b * 0.4)) * (0.8 + 0.4 * c);
 	vec3 tint = vec3(UV, UV2.x);
-	col = mix(col, tint * (0.72 + 0.56 * (b * 0.6 + c * 0.4)), UV2.y * smoothstep(0.25, 0.6, a * 0.5 + b * 0.5 + 0.12));
+	col = mix(col, tint * (0.72 + 0.56 * (b * 0.6 + c * 0.4)), UV2.y * max(smoothstep(0.25, 0.6, a * 0.5 + b * 0.5 + 0.12), smoothstep(0.75, 0.92, UV2.y)));
 	// верхівки стін мають свою шапку
 	col = mix(col, cap.rgb * (0.78 + 0.44 * c), cap.a * smoothstep(0.3, 0.7, COLOR.g + edge * 0.4));
 	vec3 dirt = mix(path_a, path_b, b * 0.75 + a * 0.35) * (0.85 + 0.3 * smoothstep(0.3, 0.75, c));

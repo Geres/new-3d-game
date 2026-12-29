@@ -186,6 +186,8 @@ impl Swarm {
 pub struct Sky {
     land: Land,
     mat: Gd<ShaderMaterial>,
+    /// 0..1: наскільки героїня під склепінням, де не сніжить.
+    roofed: f32,
     fall: Option<Swarm>,
     mist: Option<Swarm>,
     pub sun: Vector4,
@@ -246,7 +248,7 @@ impl Sky {
         self.field
     }
     pub fn new(land: Land) -> Sky {
-        Sky { land, mat: shader("sky"), fall: None, mist: None, sun: v4(-33.0, 52.0, 1.0), moon: v4(-24.0, 28.0, 0.0), fog: 0.0062, now: 0.0, fresh: true, field: false, on: true, wet: 0.0, t: 0.0, drift: Vector4::ZERO, haze: Color::WHITE, amb: 0.85, bolt_in: 12.0, bolt: 9.0, boom: 0.0, bolts: 0 }
+        Sky { land, mat: shader("sky"), roofed: 0.0, fall: None, mist: None, sun: v4(-33.0, 52.0, 1.0), moon: v4(-24.0, 28.0, 0.0), fog: 0.0062, now: 0.0, fresh: true, field: false, on: true, wet: 0.0, t: 0.0, drift: Vector4::ZERO, haze: Color::WHITE, amb: 0.85, bolt_in: 12.0, bolt: 9.0, boom: 0.0, bolts: 0 }
     }
     /// Ставить небо в оточення й готує частки погоди для своєї землі.
     pub fn raise(&mut self, e: &mut Gd<Environment>, root: &mut Gd<Node3D>) {
@@ -487,6 +489,7 @@ impl World {
         share("sky_sun", s.sun);
         share("sky_moon", s.moon);
         share("land_wet", s.wet);
+        s.roofed = self.wild.as_ref().map_or(0.0, |w| w.cave);
         s.flow(dt, at, w, gust, dark);
         self.under_roof(dt, at, field, jump);
         boom
@@ -515,7 +518,7 @@ impl Sky {
                 Land::Sand => (v3(4.0 + 11.0 * w * gust, -0.25, 1.6 + 4.0 * w * gust), 0.16 + 0.84 * w, light(rgba(1.0, 0.84, 0.6, 0.4 + 0.3 * w), rgba(0.3, 0.27, 0.27, 0.3)), 0.25),
                 _ => (v3(1.6 + 2.4 * w * gust, -16.0, 0.8), ss(0.12, 0.95, w), light(rgba(0.84, 0.89, 0.95, 0.4), rgba(0.42, 0.5, 0.64, 0.38)), 0.0),
             };
-            f.show(share * on);
+            f.show(share * on * if own.is_none() { 1.0 - self.roofed } else { 1.0 });
             if f.shown > 0 {
                 f.blow(go * dt);
                 f.set("dir", go.normalized());
