@@ -50,6 +50,8 @@ jobs:
           $G --headless --path game --export-release "macOS" build/PopilIPrysiaha.zip 2>&1 | tail -30
           ls -la game/build; ditto -x -k game/build/PopilIPrysiaha.zip out/app; ls -la out/app out/app/*.app/Contents out/app/*.app/Contents/*
           APP=$(ls -d out/app/*.app); [ "$APP" = out/app/PopilIPrysiaha.app ] || mv "$APP" out/app/PopilIPrysiaha.app
+          # шаблон містить і половину для старих Intel, а код гри лише для чипів Apple
+          X=$(ls out/app/PopilIPrysiaha.app/Contents/MacOS/*); lipo "$X" -thin arm64 -output /tmp/x && cat /tmp/x > "$X"
           codesign --force --deep --sign - out/app/PopilIPrysiaha.app
           codesign --verify --deep --strict --verbose=2 out/app/PopilIPrysiaha.app
           (cd out/app && ditto -c -k --keepParent PopilIPrysiaha.app ../PopilIPrysiaha-Mac.zip); ls -la out
