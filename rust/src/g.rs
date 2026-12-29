@@ -1349,7 +1349,7 @@ pub fn need(id: &str) -> i32 {
     ((u.lead * (100 - k.min(60)) + 99) / 100).max(1)
 }
 /// Скільки лідерства займає військо. «Власна гвардія» здешевлює найдорожчий загін.
-fn weigh(l: impl Iterator<Item = (Id, i32)>) -> i32 {
+pub fn weigh(l: impl Iterator<Item = (Id, i32)>) -> i32 {
     let l: Vec<i32> = l.map(|(id, n)| need(&id) * n).collect();
     l.iter().sum::<i32>() - l.iter().max().copied().unwrap_or(0) * sk("d_elite") / 100
 }

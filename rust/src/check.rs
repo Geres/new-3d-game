@@ -3704,8 +3704,17 @@ async fn curve() {
             s.level = level;
             s.lead = 98 + 8 * (level - 1);
             // звичні речі й дари цього часу
-            (s.atk, s.def, s.magic, s.mana_max) = (level / 3, level / 3, 1 + level / 4, 14 + level);
+            (s.atk, s.def, s.magic, s.mana_max) = (level / 2, level / 2, 2 + level / 3, 14 + level);
             s.army.clear();
+            // помічник і супутник, які на цей час уже поруч
+            if level > 4 {
+                s.pet = db().c.pets.keys().next().copied();
+                s.mate = db().c.mates.keys().next().copied();
+                s.mates = s.mate.into_iter().collect();
+                if let Some(p) = s.pet {
+                    s.pets.insert(p, 100 * level);
+                }
+            }
         }
         gs::sync();
         spend_all();
@@ -3730,7 +3739,13 @@ async fn curve() {
                 team.push(q);
             }
         }
-        let army: Vec<Squad> = team.iter().map(|q| Squad(*q, (all / 5 / gs::need(q).max(1)).clamp(1, db::most(q)), 40 * level, 0)).collect();
+        let xp = if level >= 12 { 500 } else { 30 * level };
+        let way = if level >= 12 { 1 } else { 0 };
+        let mut army: Vec<Squad> = team.iter().map(|q| Squad(*q, (all / 5 / gs::need(q).max(1)).clamp(1, db::most(q)), xp, way)).collect();
+        // решту лідерства добираємо по воїну
+        while let Some(k) = (0..army.len()).filter(|k| army[*k].1 < db::most(&army[*k].0)).find(|k| gs::weigh(army.iter().enumerate().map(|(j, q)| (q.0, q.1 + (j == *k) as i32))) <= all) {
+            army[k].1 += 1;
+        }
         let text = army.iter().map(|q| format!("{} {}", db::unit(&q.0).name, q.1)).collect::<Vec<_>>().join(", ");
         gm().army = army;
         gs::sync();
@@ -3741,8 +3756,9 @@ async fn curve() {
         godot_print!("CURVE {land} рівень {level}, лідерство {all}, сила {a:.0}; {text}\n  історія: {}\n  околиці: {}", row(false), row(true));
         // кілька боїв рівномірно за силою, решту видно з чисел
         let mut out = vec![];
-        for k in 0..5 {
-            let (z, id) = ids[(ids.len() - 1) * k / 4];
+        for k in 0..7 {
+            let want = [0.6, 0.8, 0.95, 1.1, 1.25, 1.4, 1.6][k];
+            let (z, id) = *ids.iter().min_by(|a, b| (a.0 - want).abs().total_cmp(&(b.0 - want).abs())).unwrap();
             battle::start(id, None, 20.0, true);
             let r = battle::outcome().await;
             battle::close();
