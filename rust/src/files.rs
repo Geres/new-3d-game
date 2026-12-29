@@ -11,8 +11,11 @@ use std::path::PathBuf;
 
 thread_local!(static BAD: RefCell<Vec<String>> = const { RefCell::new(vec![]) });
 
-/// Тека гри.
+/// Тека гри. На Mac усе вбудовано в саму програму, а `mods` лежить у теці користувача: ~/Library/Application Support/PopilIPrysiaha.
 pub fn home() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        return PathBuf::from(Os::singleton().get_user_data_dir().to_string());
+    }
     std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default()
 }
 fn bad(t: String) {

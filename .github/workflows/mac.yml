@@ -1,0 +1,73 @@
+name: Збірка для Mac (Apple M1 і новіші)
+on:
+  workflow_call:
+  push:
+    branches: [mac]
+env:
+  GODOT: 4.7.1-stable
+jobs:
+  mac:
+    name: Mac
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: mac-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: mac-
+      - name: Скомпілювати
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          cd rust && cargo build --release --locked --target aarch64-apple-darwin
+          mkdir -p ../game/bin && cp target/aarch64-apple-darwin/release/libpopil.dylib ../game/bin/
+      - name: Завантажити Godot і шаблон
+        run: |
+          B=https://github.com/godotengine/godot/releases/download/${GODOT}
+          curl -fsSLO $B/Godot_v${GODOT}_macos.universal.zip && unzip -q Godot_v${GODOT}_macos.universal.zip
+          curl -fsSL -o t.tpz $B/Godot_v${GODOT}_export_templates.tpz
+          D="$HOME/Library/Application Support/Godot/export_templates/${GODOT/-/.}"; mkdir -p "$D"
+          unzip -q -j t.tpz templates/macos.zip templates/version.txt -d "$D"; rm t.tpz
+      - uses: actions/cache@v4
+        with:
+          path: game/.godot
+          key: macimport-${{ env.GODOT }}-${{ hashFiles('game/assets/**', 'game/shaders/**') }}
+          restore-keys: macimport-${{ env.GODOT }}-
+      - name: Імпорт і експорт
+        run: |
+          # чипи Apple беруть малюнки у форматі ASTC
+          perl -0pi -e 's/\[rendering\]\n/[rendering]\ntextures\/vram_compression\/import_etc2_astc=true\n/' game/project.godot
+          V=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2); perl -pi -e "s/^(application\/(short_)?version=).*/\$1\"$V\"/" game/export_presets.cfg
+          G=$PWD/Godot.app/Contents/MacOS/Godot
+          $G --headless --path game --import > import.log 2>&1 || true
+          grep -E -A3 'ERROR|panic' import.log | head -30 || true
+          mkdir -p game/build out
+          $G --headless --path game --export-release "macOS" build/PopilIPrysiaha.zip 2>&1 | tail -30
+          ls -la game/build; ditto -x -k game/build/PopilIPrysiaha.zip out/app; ls -la out/app out/app/*.app/Contents out/app/*.app/Contents/*
+          APP=$(ls -d out/app/*.app); [ "$APP" = out/app/PopilIPrysiaha.app ] || mv "$APP" out/app/PopilIPrysiaha.app
+          codesign --force --deep --sign - out/app/PopilIPrysiaha.app
+          codesign --verify --deep --strict --verbose=2 out/app/PopilIPrysiaha.app
+          (cd out/app && ditto -c -k --keepParent PopilIPrysiaha.app ../PopilIPrysiaha-Mac.zip); ls -la out
+      - name: Перевірити без вікна
+        run: |
+          X=$(ls out/app/PopilIPrysiaha.app/Contents/MacOS/*); file "$X"
+          for c in first saves quest; do
+            perl -e 'alarm 500; exec @ARGV' "$X" --headless -- --check=$c > /tmp/$c.log 2>&1 || true
+            tail -15 /tmp/$c.log | cut -c1-220; grep -q "CHECK DONE" /tmp/$c.log; ! grep -qi panic /tmp/$c.log
+          done
+      - name: Знімки з вікном
+        continue-on-error: true
+        run: |
+          X=$(ls out/app/PopilIPrysiaha.app/Contents/MacOS/*); mkdir -p shots
+          perl -e 'alarm 600; exec @ARGV' "$X" --windowed --resolution 1280x800 -- --check=battle > shots/battle.txt 2>&1 || true
+          cp /tmp/s_*.jpg shots/ || true; screencapture -x shots/screen.png || true; grep -aE "Metal|Vulkan|OpenGL|ERROR|panic" shots/battle.txt | sort | uniq -c | head -20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: mac-shots, path: shots, if-no-files-found: ignore}
+      - uses: actions/upload-artifact@v4
+        with: {name: mac, path: out/PopilIPrysiaha-Mac.zip, compression-level: 0, if-no-files-found: error}

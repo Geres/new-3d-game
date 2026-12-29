@@ -316,7 +316,7 @@ impl Cfg {
 
 thread_local! {
     static S: &'static RefCell<State> = Box::leak(Box::new(RefCell::new(State::default())));
-    static C: &'static RefCell<Cfg> = Box::leak(Box::new(RefCell::new(Cfg { music: 0.6, sfx: 0.8, voice: 1.0, quality: 1, shadows: if crate::inp::deck() { 1 } else { 2 }, tex: if crate::inp::deck() { 1 } else { 2 }, full: true, sens: 1.0, invert: false, bspeed: 1, fps: 0, tips: true, weather: true, cine: true, auto: true, meter: false })));
+    static C: &'static RefCell<Cfg> = Box::leak(Box::new(RefCell::new(Cfg { music: 0.6, sfx: 0.8, voice: 1.0, quality: 1, shadows: if crate::inp::deck() || cfg!(target_os = "macos") { 1 } else { 2 }, tex: if crate::inp::deck() { 1 } else { 2 }, full: true, sens: 1.0, invert: false, bspeed: 1, fps: 0, tips: true, weather: true, cine: true, auto: true, meter: false })));
     static REV: Cell<u64> = const { Cell::new(1) };
     static WEAR: Cell<u64> = const { Cell::new(1) };
     static TOASTS: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
