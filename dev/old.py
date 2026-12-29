@@ -115,8 +115,8 @@ def city():
     s.strew('un_ruin', 60, (.95, 1.25), (3.5, 9), gap=5, zones=['dead', 'orchard', 'meadow'], far=190, face=True); s.strew('un_rock', 40, (.9, 1.4), (1.5, 9), gap=6, zones=['stones', 'dead', 'pine'], sink=.4, far=190, face=True); s.strew('un_house', 26, (.95, 1.15), (6, 18), gap=8.5, zones=['dead', 'pine', 'orchard'], sink=.4, far=190, face=True)
     s.strew('@belfry:pale', 12, (1, 1.5), (12, 50), gap=24, lean=7, sink=1); s.strew('@chapel:pale', 14, (.95, 1.3), (9, 40), gap=16, lean=4, sink=.7); s.strew('un_fence', 70, (.95, 1.1), (-1.6, 1.2), gap=3, far=110); s.strew('@graves', 34, (.9, 1.2), (-4, 8), gap=6, far=110, zones=['dead', 'stones', 'meadow'])
     s.strew('@crag:dark', 40, (.8, 1.8), (1.5, 26), gap=6, zones=['stones', 'pine', 'dead'], sink=.3); s.strew('nature/Rock_Medium_2', 130, (.4, 1.3), (-3, 6), far=150, sink=.25, gap=2, tint=(.6, .66, .78)); s.strew('nature/Bush_Common', 90, (.5, .9), (-4, 6), far=90, tint=(.45, .55, .55)); s.strew('nature/DeadTree_1', 60, (.6, .9), (-6, -2), gap=5)
-    s.flank('@lantern', 34, 7.4, 1, 0, 1, 90, both=False)
-    for l in s.curves[2:8]: s.flank('@lantern', 62, 6.8, 1, .05, .95, 90, lane=l, both=False)
+    s.flank('@lantern', 25, 7.4, 1, 0, 1, 90, both=False)
+    for l in s.curves[2:]: s.flank('@lantern', 44, 6.8, 1, .05, .95, 90, lane=l, both=False)
     s.put('un_arch', -296, 322, heading(1, -.2), 1.2); s.put('un_arch', -318, -302, heading(-1, -1.4), 1.2); s.put('un_statue', *s.pick(-300, 306, 2, 5), 120, 1.1); s.put('un_big', -6, -196, 200, .8)
     return s
 

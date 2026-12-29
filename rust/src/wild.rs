@@ -1275,7 +1275,7 @@ impl World {
         for (k, l) in sets.into_iter().enumerate() {
             if !l.is_empty() {
                 let small = s.far > 0.0 && s.far < 60.0;
-                self.scatter(&shapes[k].0, &l, if small { 24.0 } else if old { 128.0 } else { 96.0 }, far, !small && !s.hang, false);
+                self.scatter(&shapes[k].0, &l, if small { 24.0 } else if old { 128.0 } else { 96.0 }, far, !small && !s.hang && !(old && s.far > 0.0 && s.far <= 150.0), false);
             }
         }
     }
