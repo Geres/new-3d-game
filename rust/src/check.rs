@@ -243,6 +243,9 @@ pub async fn run() {
     if has("sizes") {
         sizes().await;
     }
+    if has("curve") {
+        curve().await;
+    }
     if has("five") {
         five().await;
     }
@@ -3682,6 +3685,74 @@ thread_local! {
 }
 
 /// Короткий прогін: чи по силах сюжетні бої п'яти загонам без жодного вивченого вміння.
+/// Крива складності: у кожній землі військо, яке там справді можна зібрати, на рівні цієї землі, і сюжетні та дорожні бої автобоєм.
+/// Автобій грає гірше за людину, тож середній бій він має вигравати частіше, ніж ватажків.
+async fn curve() {
+    FAST.set(20.0);
+    gs::cfg_mut().tips = false;
+    let only = std::env::var("L").unwrap_or_default();
+    let lands = [("home", 3), ("salt", 5), ("city", 7), ("pale", 8), ("snow", 10), ("deep", 12), ("drown", 13), ("bog", 15), ("silver", 17), ("under", 18), ("steppe", 20), ("dump", 21), ("sand", 23), ("ashsea", 24), ("cloud", 26), ("rift", 27)];
+    for (land, level) in lands {
+        if !only.is_empty() && !only.split(',').any(|q| q == land) {
+            continue;
+        }
+        gs::start_as("yaryna", "general");
+        go_land(Id::new(land).s()).await;
+        {
+            let mut s = gm();
+            s.level = level;
+            s.lead = 98 + 8 * (level - 1);
+            // звичні речі й дари цього часу
+            (s.atk, s.def, s.magic, s.mana_max) = (level / 3, level / 3, 1 + level / 4, 14 + level);
+            s.army.clear();
+        }
+        gs::sync();
+        spend_all();
+        let u = &db().u;
+        let list: Vec<Id> = match land {
+            "home" => u.recruits.clone(),
+            "city" => u.recruits_city.clone(),
+            "snow" => u.recruits_snow.clone(),
+            "bog" => u.recruits_bog.clone(),
+            "sand" => u.recruits_sand.clone(),
+            _ => u.recruits_far[&Id::new(land)].clone(),
+        };
+        let mut l: Vec<Id> = list.into_iter().filter(|q| !db::unit(q).retired).collect();
+        l.sort_by_key(|q| -db::unit(q).tier);
+        l.dedup();
+        // цілителі, двоє стрільців і двоє в першу лаву, найкращі з тих, на кого стає лідерства
+        let all = gs::stat("lead");
+        let mut team: Vec<Id> = vec![];
+        for ranged in [false, true, false, true, false] {
+            let fit = |q: &&Id| !team.contains(q) && (db::unit(q).shots > 0) == ranged && gs::need(q) * db::most(q).min(4) <= all / 4;
+            if let Some(q) = l.iter().find(fit).copied().or_else(|| l.iter().find(|q| !team.contains(q)).copied()) {
+                team.push(q);
+            }
+        }
+        let army: Vec<Squad> = team.iter().map(|q| Squad(*q, (all / 5 / gs::need(q).max(1)).clamp(1, db::most(q)), 40 * level, 0)).collect();
+        let text = army.iter().map(|q| format!("{} {}", db::unit(&q.0).name, q.1)).collect::<Vec<_>>().join(", ");
+        gm().army = army;
+        gs::sync();
+        let mut out = vec![];
+        let ids: Vec<Id> = db().lands[land].sites.iter().map(|q| q.id).collect();
+        let (mut won, mut n) = (0, 0);
+        for id in ids {
+            let Some(d) = db().battles.get(&id) else { continue };
+            if d.enemies.iter().any(|e| e.0 == "dummies") {
+                continue;
+            }
+            battle::start(id, None, 20.0, true);
+            let r = battle::outcome().await;
+            battle::close();
+            n += 1;
+            won += r.win as i32;
+            let (a, z) = (gs::power(), d.enemies.iter().map(|e| db::might(db::unit(&e.0), e.1)).sum::<f32>());
+            out.push(format!("{id} {}{:.2}", if r.win { '+' } else { '-' }, z / a));
+            rt::frames(2).await;
+        }
+        godot_print!("CURVE {land} рівень {level}, лідерство {all}: {won}/{n}; {text}; {}", out.join(" "));
+    }
+}
 async fn five() {
     gs::cfg_mut().tips = false;
     {
