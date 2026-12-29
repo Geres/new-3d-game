@@ -437,7 +437,7 @@ impl Terrain {
                 }
                 // за крок далі обрив: спиняємося раніше, ніж нога поїде схилом під міст
                 let far = to + (to - from);
-                g < WATER - 0.2 || g < from.y - 1.05 || (self.height(far.x, far.z) < from.y - 1.75 && bare(far.x, far.z))
+                g < WATER - 0.2 || g < from.y - 1.05 || (self.height(far.x, far.z) < from.y - 2.2 && bare(far.x, far.z))
             }
             _ => false,
         }

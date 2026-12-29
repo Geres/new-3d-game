@@ -505,7 +505,7 @@ impl Terrain {
             }
         }
         // вузькі щілини між залами й дорогою засипано: у них нога застрягала б
-        for _ in 0..2 {
+        for _ in 0..if self.land.wild() { 2 } else { 0 } {
             let was = self.hm.clone();
             for j in 3..n - 3 {
                 for i in 3..n - 3 {
@@ -538,7 +538,8 @@ impl Terrain {
             };
             let deck = Deck { a: end(d.a, -1.0), b: end(d.b, 1.0), w: d.w, arc: d.arc, lap: d.lap, kind: d.kind.s(), need: d.need, open: std::cell::Cell::new(d.need.is_none_or(|b| past(&b))) };
             for (p, s) in [(deck.a, -1.0), (deck.b, 1.0)] {
-                let r = d.w * 0.5 + 3.5;
+                // перед мостом широкий рівний майданчик: повз поручні не зсунешся
+                let r = d.w * 0.5 + if self.land.wild() { 5.2 } else { 3.5 };
                 for j in range(p.z - r, p.z + r) {
                     for i in range(p.x - r, p.x + r) {
                         let (x, z) = (world(i), world(j));
@@ -1201,7 +1202,7 @@ impl World {
             .map(|k| {
                 if nature {
                     let path = &kind[7..];
-                    let tall = if path.contains("Tree") || path.contains("Pine") { 7.0 } else if path.contains("Flower_") && !path.contains("Bush") { 0.6 } else { 1.5 };
+                    let tall = if path.contains("Tree") || path.contains("Pine") { 7.0 } else { 1.5 };
                     let m = self.mesh_of(path, tall, if tall > 2.0 { 0.08 } else { 0.1 }, tint, 0.35);
                     self.season(&m, path);
                     let w = if path.contains("Rock") { 1.3 } else if path.starts_with("Tw") { 0.7 } else if tall > 2.0 { 0.38 } else { 0.0 };
@@ -1229,7 +1230,7 @@ impl World {
                 break;
             }
             let (x, z) = (d.range(-lim, lim), d.range(-lim, lim));
-            let (turn_, size, sink, a, lean, dy) = (d.next() * TAU, d.range(s.s[0], s.s[1]), d.next(), d.next() * TAU, d.next(), d.range(s.dy[0], s.dy[1].max(s.dy[0] + 0.0001)));
+            let (turn_, size, sink, a, lean, dy) = (d.next() * TAU, d.range(s.s[0], s.s[1]) * if kind.contains("/Flower_") { 0.36 } else { 1.0 }, d.next(), d.next() * TAU, d.next(), d.range(s.dy[0], s.dy[1].max(s.dy[0] + 0.0001)));
             let g = self.t.open(x, z);
             if g < s.band[0] || g > s.band[1] {
                 continue;
@@ -1447,7 +1448,7 @@ impl Walk {
                 for (e, d) in t.decks.iter().enumerate().filter(|q| q.1.open.get()) {
                     // уздовж поручнів, де настил уже вищий за землю, не протиснутися
                     let (u, side) = d.local(x, z);
-                    if shy && (0.0..=1.0).contains(&u) && (d.w * 0.5 - 0.75..d.w * 0.5 + 0.9).contains(&side.abs()) && (0.14..2.3).contains(&(d.at(u) - g)) {
+                    if shy && (0.0..=1.0).contains(&u) && (d.w * 0.5 - 0.75..d.w * 0.5 + 1.8).contains(&side.abs()) && (0.14..2.3).contains(&(d.at(u) - g)) {
                         ok = false;
                     }
                     if let Some(y) = d.over(x, z, 0.4).filter(|_| d.local(x, z).1.abs() < d.w * 0.5 - 0.75) {
