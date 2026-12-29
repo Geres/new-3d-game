@@ -1089,8 +1089,8 @@ impl World {
         for (i, d) in q.decor.iter().filter(|d| !gone(turned, &d.kind)).chain(turned.iter().flat_map(|t| &t.decor)).enumerate() {
             let seed = (i % 4) as u64 + 1;
             let o = made.entry((d.kind.to_string(), seed)).or_insert_with(|| thing(&d.kind, seed)).clone();
+            // судна й доми на дюні стоять на дюні, а те, що плавало, без води лягає на дно
             let ground = if d.hang { self.vault(d.x, d.z).unwrap_or(30.0) + 1.0 } else if d.float && !dry { WATER.max(self.t.height(d.x, d.z) - 0.4) } else { self.t.height(d.x, d.z) };
-            // те, що плавало, лягає на дно
             let p = v3(d.x, ground + if d.float && dry { (d.dy * 0.3).max(-1.2) } else { d.dy }, d.z);
             let b = turn(d.yaw) * Basis::from_axis_angle(v3(0.0, 0.0, 1.0), rad(d.lean));
             let t = xform(b.scaled(Vector3::ONE * d.s), p);
@@ -1199,8 +1199,8 @@ impl World {
             })
             .collect();
         let lim = self.t.h as f32 - 3.0;
-        let heart = self.def.wild.as_ref().and_then(|q| q.heart);
         let settle = ["_rock", "@stal", "@crag", "@rubble", "@salt", "@shard", "Rock_"].iter().any(|q| kind.contains(q));
+        let heart = self.def.wild.as_ref().and_then(|q| q.heart);
         let mut sets: Vec<Vec<Transform3D>> = vec![vec![]; many];
         let mut made = 0;
         let mut lamps = 0;
@@ -1243,9 +1243,8 @@ impl World {
                 }
                 v + 1.2
             } else if s.float && !dry {
-                // судна й доми на дюні стоять на дюні
                 WATER.max(h - 0.4)
-            } else if settle && g > -3.0 && g < 8.0 {
+            } else if settle && !s.float && g > -3.0 && g < 8.0 {
                 // камінь біля урвища лягає до його підніжжя, а не висить на схилі
                 let r = (shapes[k].1.solid * size * 0.8).max(1.4);
                 (0..8).map(|k| k as f32 * TAU / 8.0).map(|a| self.t.height(x + a.cos() * r, z + a.sin() * r)).fold(h, f32::min)
