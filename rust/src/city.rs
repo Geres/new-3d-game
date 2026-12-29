@@ -165,14 +165,16 @@ impl World {
                 continue;
             }
             let n = ["DeadTree_1", "DeadTree_3", "DeadTree_2", "Pine_2"][self.rng.randi() as usize % 4];
+            let n = crate::wild::breed(self.land, n);
             let s = self.rr(0.55, 0.95);
             let t = self.plant(x, z, s, 0.1, 0.1);
             k.entry(n.into()).or_default().push(t);
             self.solid(x, z, 0.4, 4.0);
         }
         for (n, l) in k {
-            let m = self.mesh_of(&n, 7.0, 0.05, rgb(0.5, 0.62, 0.72), 0.3);
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            let leaf = crate::wild::turn_of(self.land).and_then(|t| t.leaf).map_or(rgb(0.5, 0.62, 0.72), |c| rgb(c[0], c[1], c[2]));
+            let m = self.mesh_of(&n, 7.0, 0.05, leaf, 0.3);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
         self.quality();
     }

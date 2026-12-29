@@ -48,6 +48,10 @@ pub fn turn_of(l: Land) -> Option<&'static Turn> {
     let k = DAWN.get();
     if k < 1 { None } else { db().faces.get(l.id())?.get(k as usize - 1) }
 }
+/// Що росте на місці цієї породи, коли земля змінила обличчя.
+pub fn breed(l: Land, name: &'static str) -> &'static str {
+    turn_of(l).and_then(|t| t.swap.get(&crate::db::Id::new(&format!("nature/{name}")))).map_or(name, |n| n.s().trim_start_matches("nature/"))
+}
 /// Частки, що завжди в повітрі.
 pub fn fall(l: Land) -> Option<&'static crate::db::Fall> {
     if l.wild() { tone(l)?.fall.as_ref() } else { turn_of(l)?.fall.as_ref() }
