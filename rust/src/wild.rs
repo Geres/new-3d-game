@@ -1456,7 +1456,7 @@ impl Walk {
         }
         for q in &w.blockers {
             // колони й стіни однаково займають землю, а поміст лише коли стоять поруч за висотою
-            let r = q[2].min(14.0) + 0.62;
+            let r = q[2].min(14.0) + if t.land.wild() { 0.62 } else { 0.5 };
             for j in (q[1] - r).ceil() as i32..=(q[1] + r).floor() as i32 {
                 for i in (q[0] - r).ceil() as i32..=(q[0] + r).floor() as i32 {
                     if dist2(i as f32, j as f32, q[0], q[1]) < r && i.abs() < h && j.abs() < h {

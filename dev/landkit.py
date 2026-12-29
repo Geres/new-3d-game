@@ -270,7 +270,12 @@ class Land:
     def npcs(s, l):
         for i, (x, z) in enumerate(l): s.spot(f'npc{i+1}', x, z)
     # --- запис
+    # у скільки разів густіше дрібне наповнення залів там, де зали найбільші й лишалися порожніми
+    DENSE = dict(salt=3.0, cloud=3.4)
     def done(s):
+        k = s.DENSE.get(s.id, 1)
+        for q in s.w['scatter']:
+            if q['band'][0] <= -20 and q['band'][1] <= -1.4: q['n'] = round(q['n'] * (min(1.5, k) if q.get('gap', 0) >= 20 else k))
         # майданчик брами лежить на висоті дороги, що до неї веде (її могли додати й після брами)
         for i in s.doors:
             h = s.w['halls'][i]; q = min((q for c in s.curves for q in c), key=lambda q: math.dist(q[:2], h[:2]), default=None)
