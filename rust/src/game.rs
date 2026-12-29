@@ -530,9 +530,12 @@ pub async fn pause(can_save: bool) {
                 break;
             }
             Pause::Settings => {
-                screens::settings().await;
+                let free = screens::settings_free().await;
                 wm().quality();
                 snd::apply();
+                if free {
+                    break;
+                }
             }
             Pause::Help => screens::help().await,
             Pause::Deeds => crate::annals::open(0).await,
@@ -725,7 +728,8 @@ pub async fn load_land(first: bool) {
     let x = World::build(land, host().upcast(), &ld).await;
     let (r, def) = (x.root.clone(), x.def);
     // земля могла змінитися відтоді, як гру збережено: тоді стаємо біля каменя мандрів
-    if let Some(q) = x.shelter_from(g().pos) {
+    let at = g().pos;
+    if let Some(q) = x.shelter_from(at) {
         let mut s = gm();
         s.pos = q;
         s.horse = [q[0] + 2.2, q[1] + 1.2];

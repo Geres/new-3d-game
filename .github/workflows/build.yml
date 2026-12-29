@@ -132,7 +132,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        checks: ['troops', 'grow camp mates', 'first quest quest3 quest4 quest5 deeds saves', 'hunts side magic pad reach tips weather sounds signs bag', 'grid aim start hire', 'pet altars loot gear lead goals', 'races files givers sizes', 'L=home,salt,city,pale tale_play', 'L=snow,deep,drown,bog tale_play', 'L=silver,under,steppe,dump tale_play', 'L=sand,ashsea,cloud,rift,fin tale_play']
+        checks: ['troops', 'grow camp mates', 'first quest quest3 quest4 quest5 deeds saves', 'hunts side magic pad reach tips weather sounds signs bag', 'grid aim start hire stuck', 'pet altars loot gear lead goals', 'races files givers sizes', 'L=home,salt,city,pale tale_play', 'L=snow,deep,drown,bog tale_play', 'L=silver,under,steppe,dump tale_play', 'L=sand,ashsea,cloud,rift,fin tale_play']
     steps:
       - uses: actions/download-artifact@v4
         with:

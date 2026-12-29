@@ -658,6 +658,9 @@ pub async fn run() {
     if has("saves") {
         saves();
     }
+    if has("stuck") {
+        stuck().await;
+    }
     if has("voices") {
         voices().await;
     }
@@ -5292,4 +5295,38 @@ async fn voices() {
     let c = snd::talking();
     godot_print!("ГОЛОСИ гучність музики: {a:?} -> {b:?} -> {c:?}");
     assert!(b.0 && !c.0 && b.1 < a.1 && (c.1 - a.1).abs() < 0.1, "музика не тихішає під голос");
+}
+
+/// Кнопка «Я застряг»: на кожній землі вертає на пройдене, а без слідів до входу.
+async fn stuck() {
+    for l in ["home", "salt", "city", "snow", "bog", "cloud", "rift"] {
+        let here = g().land.s();
+        if here != l {
+            let (x, z, yaw) = crate::wild::arrive(l, "").unwrap_or((30.0, -28.0, 0.0));
+            let id = Id::new(l);
+            {
+                let mut s = gm();
+                s.land = id;
+                s.pos = [x + 20.0, z];
+                s.yaw = yaw;
+            }
+            game::load_land(false).await;
+        }
+        let a = p().pos();
+        pm().unstick();
+        rt::sleep(0.6).await;
+        let b = p().pos();
+        assert!(b.is_finite() && b.y > crate::terrain::WATER - 0.5, "{l}: опинилися у воді {b}");
+        // три сліди: кожне натискання веде далі назад
+        let mut far = vec![];
+        for i in 1..=3 {
+            pm().mark(b + v3(0.0, 0.0, -9.0 * (4 - i) as f32));
+        }
+        for _ in 0..3 {
+            pm().unstick();
+            far.push(dist2(p().pos().x, p().pos().z, b.x, b.z).round());
+        }
+        godot_print!("STUCK {l}: {a} -> вхід {b}, сліди {far:?}");
+        assert_eq!(far, [9.0, 18.0, 27.0], "{l}: не ті сліди");
+    }
 }

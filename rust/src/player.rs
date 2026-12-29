@@ -33,6 +33,8 @@ pub struct Player {
     dist: f32,
     /// Останнє тверде місце під ногами.
     safe: Vector3,
+    /// Пройдені місця, щонайменше 8 м одне від одного: туди вертає кнопка «Я застряг».
+    trail: Vec<Vector3>,
     shape: Gd<CapsuleShape3D>,
 }
 thread_local!(static P: &'static RefCell<Option<Player>> = Box::leak(Box::new(RefCell::new(None))));
@@ -115,7 +117,7 @@ impl Player {
         horse.set_visible(riding);
         horse.set_position(v3(s.horse[0], y(s.horse[0], s.horse[1]), s.horse[1]));
         horse.set_rotation(v3(0.0, 0.6, 0.0));
-        let mut p = Player { body, cam, mounted: false, active: false, riding, yaw: s.yaw, pitch: -0.22, horse, hero, vis, host, t, lamps, anim: "", hanim: "", face: s.yaw + PI, step: 0.0, speed: 0.0, cam_pos: Vector3::ZERO, dist: 4.0, safe: pos, shape };
+        let mut p = Player { body, cam, mounted: false, active: false, riding, yaw: s.yaw, pitch: -0.22, horse, hero, vis, host, t, lamps, anim: "", hanim: "", face: s.yaw + PI, step: 0.0, speed: 0.0, cam_pos: Vector3::ZERO, dist: 4.0, safe: pos, trail: vec![], shape };
         p.play("Idle", 1.0);
         p.hplay("Graze", 1.0);
         p.snap();
@@ -150,10 +152,37 @@ impl Player {
         self.play(if self.mounted { "Ride" } else { "Idle" }, 1.0);
     }
     pub fn place(&mut self, p: Vector3) {
+        // інший кінець землі чи інший ярус: старі сліди туди не ведуть
+        if self.pos().distance_to(p) > 40.0 {
+            self.trail = vec![p];
+        }
         self.body.set_position(p);
         self.body.set_velocity(Vector3::ZERO);
         self.safe = p;
         self.snap();
+    }
+    /// Дописує слід: для перевірки.
+    pub fn mark(&mut self, p: Vector3) {
+        self.trail.push(p);
+    }
+    /// Повертає героя, що застряг, на пройдену стежку; коли слідів немає, до входу в землю.
+    pub fn unstick(&mut self) {
+        let at = self.pos();
+        let far = |q: &Vector3| dist2(q.x, q.z, at.x, at.z) > 5.0;
+        while let Some(q) = self.trail.pop() {
+            if far(&q) {
+                self.place(q + v3(0.0, 0.25, 0.0));
+                return;
+            }
+        }
+        let l = g::g().land;
+        let (x, z) = match l.s() {
+            "home" => (2.0, 84.0),
+            "crypt" => (0.0, 31.0),
+            "city" => crate::wild::arrive("city", "").map_or((30.0, -28.0), |q| (q.0, q.1)),
+            l => crate::wild::arrive(l, "").map_or((at.x, at.z), |q| (q.0, q.1)),
+        };
+        self.place(crate::terrain::on(x, z) + v3(0.0, 0.25, 0.0));
     }
     pub fn snap(&mut self) {
         self.body.reset_physics_interpolation();
@@ -260,6 +289,13 @@ impl Player {
         let gy = y(pos.x, pos.z);
         if pos.y < gy - 1.0 {
             self.body.set_position(v3(pos.x, gy + 0.2, pos.z));
+        }
+        let firm = self.body.is_on_floor() && self.body.get_floor_normal().y > 0.85 && pos.y > crate::terrain::WATER + 0.2;
+        if firm && hv.length() > 1.0 && self.trail.last().is_none_or(|q| q.distance_to(pos) > 8.0) {
+            if self.trail.len() > 30 {
+                self.trail.remove(0);
+            }
+            self.trail.push(pos);
         }
         if self.t.land.wild() {
             // хто все ж зісковзнув у воду, лаву чи хмари, повертається на останнє тверде місце

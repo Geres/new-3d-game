@@ -2867,9 +2867,13 @@ pub async fn school(who: &str) {
 
 // ---------- налаштування й довідка ----------
 pub async fn settings() {
+    settings_free().await;
+}
+/// Налаштування. Відповідь `true`: гравець натиснув «Я застряг» і його вже повернуто на стежку.
+pub async fn settings_free() -> bool {
     let mut w = Win::open(0.6);
     let mut v = w.center(1150.0);
-    let ch: Chan<()> = Chan::new();
+    let ch: Chan<bool> = Chan::new();
     v.add_child(&title("Налаштування", 34, GOLD));
     let mut gr = grid(4, 20, 13);
     v.add_child(&gr);
@@ -2983,12 +2987,29 @@ pub async fn settings() {
     let mut n = wrap("Автографіка сама спрощує картинку, коли кадрів замало. На Steam Deck межа в меню «…» самої консолі головніша: якщо там стоїть 30, гра не дасть 60.", 650.0, 18, DIM);
     center(&mut n);
     v.add_child(&n);
+    let mut low = hb(20);
+    v.add_child(&low);
+    // у меню й посеред бою повертатися нікуди
+    if play && !crate::battle::on_field() {
+        let c = ch.clone();
+        let mut b = button("Я застряг: повернути на стежку", 0.0, move || c.send(true));
+        b.set_h_size_flags(SizeFlags::EXPAND_FILL);
+        low.add_child(&b);
+    }
     let c = ch.clone();
-    v.add_child(&button("Готово", 0.0, move || c.send(())));
+    let mut b = button("Готово", 0.0, move || c.send(false));
+    b.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    low.add_child(&b);
     focus(&gr);
-    ch.recv().await;
+    let stuck = ch.recv().await;
     g::save_cfg();
     w.close();
+    if stuck {
+        crate::player::pm().unstick();
+        snd::play("magic", 0.6);
+        toast("Тебе повернуто на стежку. Якщо й тут не вибратися, натисни ще раз.");
+    }
+    stuck
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Pause {
