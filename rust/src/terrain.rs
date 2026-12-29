@@ -429,13 +429,15 @@ impl Terrain {
             Land::Wild(_) => {
                 // прірва, лава чи глибінь: ступити можна лише на поміст
                 let g = self.height(to.x, to.z);
-                let bare = |x: f32, z: f32| self.deck(v3(x, from.y, z)).is_none_or(|d| d < from.y - 1.2);
+                // на поміст, що вищий за крок, збоку не ступити: під ним була б пастка
+                let up = if self.decks.iter().any(|d| d.open.get() && d.over(from.x, from.z, 0.0).is_some_and(|y| (y - from.y).abs() < 0.6)) { 1.0 } else { 0.4 };
+                let bare = |x: f32, z: f32| !self.decks.iter().any(|d| d.open.get() && d.over(x, z, 0.1).is_some_and(|y| y > from.y - 1.2 && y < from.y + up));
                 if !bare(to.x, to.z) {
                     return false;
                 }
                 // за крок далі обрив: спиняємося раніше, ніж нога поїде схилом під міст
                 let far = to + (to - from);
-                g < WATER - 0.2 || g < from.y - 1.05 || (self.height(far.x, far.z) < from.y - 2.2 && bare(far.x, far.z))
+                g < WATER - 0.2 || g < from.y - 1.05 || (self.height(far.x, far.z) < from.y - 1.75 && bare(far.x, far.z))
             }
             _ => false,
         }

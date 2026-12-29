@@ -504,6 +504,22 @@ impl Terrain {
                 }
             }
         }
+        // вузькі щілини між залами й дорогою засипано: у них нога застрягала б
+        for _ in 0..2 {
+            let was = self.hm.clone();
+            for j in 3..n - 3 {
+                for i in 3..n - 3 {
+                    let k = j * n + i;
+                    if gap[k] > 3.0 {
+                        continue;
+                    }
+                    let top = [2, 2 * n, 2 * n + 2, 2 * n - 2].into_iter().map(|d| was[k - d].min(was[k + d])).fold(f32::MIN, f32::max);
+                    if top > was[k] + 0.35 {
+                        self.hm[k] = top - 0.1;
+                    }
+                }
+            }
+        }
         // помости лягають кінцями на землю
         let turned = turn_of(self.land);
         // вода відступила: дно підіймається, і ним можна йти

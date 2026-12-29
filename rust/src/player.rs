@@ -242,8 +242,12 @@ impl Player {
         let nx = pos + hv.normalized_or_zero() * 0.9;
         if self.t.land.wild() && hv.length() > 0.1 && self.t.blocked(pos, nx) {
             // біля урвища не стаємо як укопані, а йдемо вздовж краю
-            let along = [v3(hv.x, 0.0, 0.0), v3(0.0, 0.0, hv.z)].into_iter().filter(|v| v.length() > 0.4 && !self.t.blocked(pos, pos + v.normalized() * 0.9)).max_by(|a, b| a.length().total_cmp(&b.length()));
-            hv = along.unwrap_or(Vector3::ZERO);
+            hv = [0.5f32, 1.0, 1.4]
+                .into_iter()
+                .flat_map(|a| [a, -a])
+                .map(|a| Basis::from_axis_angle(Vector3::UP, a) * hv * a.cos().max(0.35))
+                .find(|v| !self.t.blocked(pos, pos + v.normalized_or_zero() * 0.9))
+                .unwrap_or(Vector3::ZERO);
         }
         let nx = pos + hv.normalized_or_zero() * 0.9;
         if (hv.length() > 0.1 && self.t.blocked(pos, nx)) || nx.x.abs().max(nx.z.abs()) > crate::terrain::edge() {
