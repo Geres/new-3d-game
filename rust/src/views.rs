@@ -260,6 +260,11 @@ pub fn kin_count(id: &str) -> usize {
     let r = db::unit(id).race;
     g::g().army.iter().filter(|q| r.is_some() && db::unit(&q.0).race == r).count()
 }
+/// Найбільше загонів одного народу в строю.
+pub fn kin_most() -> usize {
+    let l: Vec<String> = g::g().army.iter().map(|q| q.0.to_string()).collect();
+    l.iter().map(|q| kin_count(q)).max().unwrap_or(0)
+}
 /// Народи війська: у кого вже діє риса, а кому ще бракує загонів. Порожньо, коли раси в строю немає.
 pub fn kin_row() -> Option<Gd<Control>> {
     let army = g::g().army.clone();

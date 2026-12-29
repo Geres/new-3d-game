@@ -66,6 +66,7 @@ impl World {
             }
             used.insert(cell_of(x, z, 4.0));
             let n = ["DeadTree_1", "DeadTree_3", "DeadTree_5", "TwistedTree_2", "TwistedTree_4", "DeadTree_2"][self.rng.randi() as usize % 6];
+            let n = crate::wild::breed(self.land, n);
             let s = if n.starts_with("Tw") { self.rr(0.5, 0.85) } else { self.rr(0.6, 1.05) };
             let t = self.plant(x, z, s, 0.15, 0.1);
             k.entry(n.into()).or_default().push(t);
@@ -73,7 +74,7 @@ impl World {
         }
         for (n, l) in k {
             let m = self.mesh_of(&n, 7.0, 0.05, rgb(0.5, 0.66, 0.42), 0.3);
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
         // велетенські гриби: світяться поночі
         let mut caps: Map<Vec<Transform3D>> = Map::new();
@@ -95,7 +96,7 @@ impl World {
         }
         for (n, l) in caps {
             let m = self.mesh_of(&n, 1.0, 0.0, rgb(0.8, 1.0, 0.85), 0.2);
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
         let mut rocks: Map<Vec<Transform3D>> = Map::new();
         for _ in 0..150 {
@@ -111,7 +112,7 @@ impl World {
         }
         for (n, l) in rocks {
             let m = self.mesh_of(&n, 1.0, 0.0, Color::WHITE, 0.0);
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
         for (n, cnt, a, b, tint) in [("Fern_1", 900, 0.5, 0.9, rgb(0.6, 0.85, 0.5)), ("Plant_7", 500, 0.6, 1.1, rgb(0.6, 0.8, 0.5))] {
             let mut l = vec![];
@@ -194,7 +195,7 @@ impl World {
         self.far_lamp(rgb(0.5, 1.0, 0.45), 2.6, 16.0, on(0.0, -92.0) + v3(0.0, 4.0, 0.0), 80.0);
         for (n, l, t) in [("Mushroom_Common", caps, rgb(0.75, 1.0, 0.8)), ("TwistedTree_4", twist, rgb(0.45, 0.6, 0.4))] {
             let m = self.mesh_of(n, 7.0, 0.03, t, 0.3);
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
     }
     fn bells(&mut self) {

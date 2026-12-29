@@ -211,7 +211,6 @@ pub fn route(land: &str, to: &'static str) -> &'static str {
     if i(to) > i(land) { next(land) } else { prev(land) }.unwrap_or(to)
 }
 /// Земля змінила вигляд: правда відкрита, а кінець ще не настав.
-#[allow(dead_code)]
 pub fn changed(land: &str) -> bool {
     g().dawn == 1 && TURNED.contains(&land)
 }
@@ -499,6 +498,8 @@ impl World {
 struct Cine {
     cam: Gd<Camera3D>,
     left: bool,
+    /// Наїзд попереднього кадру: новий план його спиняє, інакше камера їде до старого місця.
+    push: Option<Gd<Tween>>,
 }
 impl Cine {
     fn new() -> Option<Cine> {
@@ -508,7 +509,7 @@ impl Cine {
         let mut cam = Camera3D::new_alloc();
         cam.set_fov(38.0);
         w().root.clone().add_child(&cam);
-        Some(Cine { cam, left: false })
+        Some(Cine { cam, left: false, push: None })
     }
     /// Відходить від цілі, доки не вперлася в стіну.
     fn free(from: Vector3, to: Vector3) -> Vector3 {
@@ -524,10 +525,13 @@ impl Cine {
         if pos.distance_to(look) < 0.3 {
             return;
         }
+        if let Some(mut m) = self.push.take() {
+            m.kill();
+        }
         self.cam.set_transform(xform(Basis::looking_at(look - pos), pos));
         self.cam.make_current();
         // повільний наїзд, щоб кадр дихав
-        slide(&self.cam, "position", pos.lerp(look, 0.07), 9.0);
+        self.push = Some(slide(&self.cam, "position", pos.lerp(look, 0.07), 9.0));
     }
     /// `who`: обличчя того, хто говорить; `other`: той, до кого звертаються.
     fn face(&mut self, who: Vector3, other: Vector3) {

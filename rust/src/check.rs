@@ -332,6 +332,11 @@ pub async fn run() {
             let mut s = gm();
             (s.dawn, s.stage, s.city, s.snow, s.bog, s.sand) = (k, 4, 6, 6, 6, 6);
             s.won.push("c_lady".into());
+            // перші сцени чекали б на натиск
+            for l in crate::wild::ORDER {
+                s.tale.insert(l.into(), 0);
+                s.tale.insert(Id::new(&format!("fin_{l}")), 0);
+            }
             drop(s);
             game::load_land(false).await;
         }
@@ -347,6 +352,7 @@ pub async fn run() {
             let mut s = gm();
             (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
         }
+        greeted();
         // V=salt,pale знімає лише ці землі: так їх ділять між серверами
         let only = std::env::var("V").unwrap_or_default();
         for (land, x, z, yaw, n, t) in l.into_iter().filter(|q| only.is_empty() || only.split(',').any(|v| v == q.0)) {
@@ -2151,6 +2157,7 @@ fn around(x: f32, z: f32, r: f32) -> String {
     format!("нахил {:.2}, перешкоди {b:?}, мости {d:?}", w.t.normal(x, z).y)
 }
 async fn roads() {
+    greeted();
     {
         // вступні репліки чекали б на натиск
         let mut s = gm();
@@ -4472,6 +4479,13 @@ fn pass_land(l: &str) {
     }
     s.tale.insert(Id::new(l), db().tale.lands[l].steps.len() as i32);
 }
+/// Усі землі вже вітали героїню: перевірка не чекає на вступну розмову, а історія стоїть на першому кроці.
+fn greeted() {
+    let mut s = gm();
+    crate::tale::ORDER.iter().for_each(|l| {
+        s.tale.entry(Id::new(l)).or_insert(0);
+    });
+}
 fn picked_lands() -> Vec<&'static str> {
     let only = std::env::var("L").unwrap_or_default();
     crate::tale::ORDER.into_iter().filter(|l| db().lands.contains_key(*l) && (only.is_empty() || only.split(',').any(|q| q == *l))).collect()
@@ -4480,12 +4494,19 @@ fn picked_lands() -> Vec<&'static str> {
 async fn tale_spots() {
     let mut bad = 0;
     for l in picked_lands() {
-        gm().tale.insert(Id::new(l), 0);
+        {
+            // землю вже бачено: перших слів ніхто тут не прогортає
+            let mut s = gm();
+            (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
+            s.tale.insert(Id::new(l), 0);
+        }
         go_land(l).await;
         let Some(q) = w().def.wild.as_ref() else { continue };
+        // у Вільшанку приходять дорогою з півдня
+        let from = if l == "home" { [0.0, 86.0] } else { q.gate_in };
         let open = || w().t.decks.iter().for_each(|d| d.open.set(d.need.is_none_or(|b| gs::won(&b))));
         open();
-        let mut walk = crate::wild::Walk::new(&w(), q.gate_in);
+        let mut walk = crate::wild::Walk::new(&w(), from);
         let steps = &db().tale.lands[l].steps;
         let places = crate::tale::places(l);
         let mut seen = vec![];
@@ -4499,6 +4520,9 @@ async fn tale_spots() {
                 return;
             }
             *bad += 1;
+            let wall: Vec<String> = w().blockers.iter().filter(|q| dist2(q[0], q[1], *x, *z) < q[2] + 4.0).map(|q| format!("{:.1},{:.1} r{:.1}", q[0], q[1], q[2])).collect();
+            let far = (3..30).find(|r| walk.hits(*x, *z, *r as f32));
+            godot_print!("WHY {l} {n}: найближча стежка за {far:?} м, висота {:.1}, схил {:.2}, край {:.1}, перешкоди {wall:?}", w().t.height(*x, *z), w().t.normal(*x, *z).y, w().t.open(*x, *z));
             // найближче досяжне й вільне місце
             let q = (1..6000).map(|k| (k as f32 * 2.4, 1.1 * (k as f32).sqrt())).map(|(a, r)| (x + r * a.cos(), z + r * a.sin())).find(|q| {
                 walk.hits(q.0, q.1, 1.2) && w().def.sites.iter().all(|s| dist2(s.x, s.z, q.0, q.1) > 17.5) && w().uses.iter().all(|u| dist2(u.pos.x, u.pos.z, q.0, q.1) > 4.0)
@@ -4524,7 +4548,7 @@ async fn tale_spots() {
                     // чи відчинив цей бій якусь дорогу
                     if q.decks.iter().any(|d| d.need == Some(id)) || q.seals.iter().any(|s| s.need == id) {
                         open();
-                        walk = crate::wild::Walk::new(&w(), q.gate_in);
+                        walk = crate::wild::Walk::new(&w(), from);
                     }
                 }
                 _ => {
@@ -4623,19 +4647,22 @@ async fn steps_of(l: &str) {
 async fn tale_look() {
     pass_land("home");
     gm().stage = 4;
-    go_land("salt").await;
+    // перші слова землі чекали б на гравця: їх тут ніхто не прогортає
     gm().tale.insert("salt".into(), 0);
-    wm().cast();
+    go_land("salt").await;
     let u = w().uses.iter().find(|u| matches!(u.act, Act::Tale(0))).cloned().unwrap();
     pm().place(u.pos + v3(0.0, 0.3, 2.4));
     rt::frames(20).await;
     rt::spawn(story::interact(u));
     rt::sleep(1.2).await;
     snap("tale_talk").await;
+    draw(false);
     shut_top();
     rt::sleep(1.0).await;
     snap("tale_hero").await;
-    while screens::busy() {
+    draw(false);
+    let t0 = std::time::Instant::now();
+    while screens::busy() && t0.elapsed().as_secs() < 60 {
         shut_top();
         rt::frames(4).await;
     }

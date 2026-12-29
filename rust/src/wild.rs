@@ -48,6 +48,10 @@ pub fn turn_of(l: Land) -> Option<&'static Turn> {
     let k = DAWN.get();
     if k < 1 { None } else { db().faces.get(l.id())?.get(k as usize - 1) }
 }
+/// Що росте на місці цієї породи, коли земля змінила обличчя.
+pub fn breed(l: Land, name: &'static str) -> &'static str {
+    turn_of(l).and_then(|t| t.swap.get(&crate::db::Id::new(&format!("nature/{name}")))).map_or(name, |n| n.s().trim_start_matches("nature/"))
+}
 /// Частки, що завжди в повітрі.
 pub fn fall(l: Land) -> Option<&'static crate::db::Fall> {
     if l.wild() { tone(l)?.fall.as_ref() } else { turn_of(l)?.fall.as_ref() }
@@ -447,7 +451,7 @@ impl Terrain {
                 let lo = to / tk.max(0.0001) + rough * fine * ss(2.0, 10.0, g) + big * rough * ss(4.0, 30.0, g);
                 let kd = tk / s;
                 // між «угору» й «униз» різкий перелом, щоб не було пласкої середини, куди можна вийти
-                let kd = ss(0.42, 0.58, kd);
+                let kd = if q.heart.is_some() { ss(0.49, 0.51, kd) } else { ss(0.42, 0.58, kd) };
                 let up_h = lerp(flat, hi, ss(0.0, 0.8, g));
                 let dn_h = lerp(flat, lo, ss(0.0, soft, g));
                 self.hm[k] = lerp(up_h, dn_h, kd);
@@ -1089,8 +1093,8 @@ impl World {
         for (i, d) in q.decor.iter().filter(|d| !gone(turned, &d.kind)).chain(turned.iter().flat_map(|t| &t.decor)).enumerate() {
             let seed = (i % 4) as u64 + 1;
             let o = made.entry((d.kind.to_string(), seed)).or_insert_with(|| thing(&d.kind, seed)).clone();
+            // судна й доми на дюні стоять на дюні, а те, що плавало, без води лягає на дно
             let ground = if d.hang { self.vault(d.x, d.z).unwrap_or(30.0) + 1.0 } else if d.float && !dry { WATER.max(self.t.height(d.x, d.z) - 0.4) } else { self.t.height(d.x, d.z) };
-            // те, що плавало, лягає на дно
             let p = v3(d.x, ground + if d.float && dry { (d.dy * 0.3).max(-1.2) } else { d.dy }, d.z);
             let b = turn(d.yaw) * Basis::from_axis_angle(v3(0.0, 0.0, 1.0), rad(d.lean));
             let t = xform(b.scaled(Vector3::ONE * d.s), p);
@@ -1199,8 +1203,8 @@ impl World {
             })
             .collect();
         let lim = self.t.h as f32 - 3.0;
-        let heart = self.def.wild.as_ref().and_then(|q| q.heart);
         let settle = ["_rock", "@stal", "@crag", "@rubble", "@salt", "@shard", "Rock_"].iter().any(|q| kind.contains(q));
+        let heart = self.def.wild.as_ref().and_then(|q| q.heart);
         let mut sets: Vec<Vec<Transform3D>> = vec![vec![]; many];
         let mut made = 0;
         let mut lamps = 0;
@@ -1243,9 +1247,8 @@ impl World {
                 }
                 v + 1.2
             } else if s.float && !dry {
-                // судна й доми на дюні стоять на дюні
                 WATER.max(h - 0.4)
-            } else if settle && g > -3.0 && g < 8.0 {
+            } else if settle && !s.float && g > -3.0 && g < 8.0 {
                 // камінь біля урвища лягає до його підніжжя, а не висить на схилі
                 let r = (shapes[k].1.solid * size * 0.8).max(1.4);
                 (0..8).map(|k| k as f32 * TAU / 8.0).map(|a| self.t.height(x + a.cos() * r, z + a.sin() * r)).fold(h, f32::min)
@@ -1402,7 +1405,7 @@ impl Walk {
         let h = t.h;
         let m = h * 2 + 1;
         let layers = 1 + t.decks.len();
-        let steep = if w.def.wild.as_ref().is_some_and(|q| q.heart.is_some()) { 0.76 } else { 0.74 };
+        let steep = if w.def.wild.as_ref().is_some_and(|q| q.heart.is_some()) { 0.8 } else { 0.74 };
         let mut free = vec![vec![false; (m * m) as usize]; layers];
         let mut alt = vec![vec![0.0f32; (m * m) as usize]; layers];
         for j in 1..m - 1 {
