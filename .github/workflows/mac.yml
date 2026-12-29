@@ -49,12 +49,26 @@ jobs:
           mkdir -p game/build out
           $G --headless --path game --export-release "macOS" build/PopilIPrysiaha.zip 2>&1 | tail -30
           ls -la game/build; ditto -x -k game/build/PopilIPrysiaha.zip out/app; ls -la out/app out/app/*.app/Contents out/app/*.app/Contents/*
-          APP=$(ls -d out/app/*.app); [ "$APP" = out/app/PopilIPrysiaha.app ] || mv "$APP" out/app/PopilIPrysiaha.app
-          # шаблон містить і половину для старих Intel, а код гри лише для чипів Apple
-          X=$(ls out/app/PopilIPrysiaha.app/Contents/MacOS/*); lipo "$X" -thin arm64 -output /tmp/x && cat /tmp/x > "$X"
+          # лише латиниця в іменах файлів: деякі розпакувальники псують кирилицю, і тоді гра не відкривається
+          APP=$(ls -d out/app/*.app); N="$(basename "$APP" .app)"; A=out/app/PopilIPrysiaha.app
+          [ "$APP" = $A ] || mv "$APP" $A
+          mv "$A/Contents/MacOS/$N" $A/Contents/MacOS/x; lipo $A/Contents/MacOS/x -thin arm64 -output $A/Contents/MacOS/PopilIPrysiaha; rm $A/Contents/MacOS/x; chmod 755 $A/Contents/MacOS/PopilIPrysiaha
+          mv "$A/Contents/Resources/$N.pck" $A/Contents/Resources/PopilIPrysiaha.pck
+          plutil -replace CFBundleExecutable -string PopilIPrysiaha $A/Contents/Info.plist
+          plutil -remove LSMinimumSystemVersionByArchitecture $A/Contents/Info.plist || true
+          plutil -remove LSArchitecturePriority $A/Contents/Info.plist || true
+          plutil -replace LSMinimumSystemVersion -string 12.0 $A/Contents/Info.plist
+          xattr -cr $A; plutil -p $A/Contents/Info.plist
           codesign --force --deep --sign - out/app/PopilIPrysiaha.app
           codesign --verify --deep --strict --verbose=2 out/app/PopilIPrysiaha.app
           cp dist/Pershyi-zapusk-na-Mac.txt CREDITS.md out/app/; ditto -c -k out/app out/PopilIPrysiaha-Mac.zip; ls -la out
+      - name: Запустити так, як це робить гравець
+        run: |
+          # розпаковуємо готовий архів і відкриваємо програму через систему, а не напряму
+          mkdir -p t && (cd t && unzip -q ../out/PopilIPrysiaha-Mac.zip) && find t -name '*.app' -prune -print; ! find t | LC_ALL=C grep -a '[^ -~]'
+          codesign --verify --deep --strict t/PopilIPrysiaha.app
+          (perl -e 'alarm 240; exec @ARGV' open -n -W --stdout /tmp/o.log --stderr /tmp/e.log t/PopilIPrysiaha.app --args --windowed --resolution 800x500 -- --check=saves) || true
+          tail -5 /tmp/o.log; grep -av "ID: 0" /tmp/e.log | tail -5; grep -aq "CHECK DONE" /tmp/o.log /tmp/e.log
       - name: Перевірити без вікна
         run: |
           X=$(ls out/app/PopilIPrysiaha.app/Contents/MacOS/*); file "$X"
@@ -63,7 +77,7 @@ jobs:
             tail -15 /tmp/$c.log | cut -c1-220; grep -q "CHECK DONE" /tmp/$c.log; ! grep -qi panic /tmp/$c.log
           done
       - name: Знімки з вікном
-        if: github.ref_name == 'mac'
+        if: contains(github.event.head_commit.message, 'знімки')
         continue-on-error: true
         run: |
           X=$(ls out/app/PopilIPrysiaha.app/Contents/MacOS/*); mkdir -p shots
