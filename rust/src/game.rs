@@ -333,6 +333,9 @@ fn complain() {
 }
 
 fn frame(dt: f32) {
+    if !battle::calm() {
+        return;
+    }
     // меню Steam Deck міняє частоту екрана просто під час гри
     HZ.set(HZ.get() + dt);
     if HZ.get() > 2.0 {
@@ -475,6 +478,9 @@ fn resume() {
 }
 
 fn keys(e: &Gd<InputEvent>) {
+    if !battle::calm() {
+        return;
+    }
     if battle::on_field() {
         battle::input(e);
         return;

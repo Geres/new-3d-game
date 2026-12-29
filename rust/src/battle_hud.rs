@@ -138,7 +138,10 @@ impl Hud {
         let keys = vec![("b_info", left.upcast())];
         let mut c = root.clone();
         now_on(&root, "draw", move || {
-            if battle::on_field() {
+            if !battle::calm() {
+                // малювання почалося посеред ходу: намалюємо наступного кадру
+                c.call_deferred("queue_redraw", &[]);
+            } else if battle::on_field() {
                 battle::b().paint(&mut c);
             }
         });

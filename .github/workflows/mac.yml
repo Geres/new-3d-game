@@ -67,7 +67,12 @@ jobs:
         run: |
           X=$(ls out/app/PopilIPrysiaha.app/Contents/MacOS/*); mkdir -p shots
           perl -e 'alarm 600; exec @ARGV' "$X" --windowed --resolution 1280x800 -- --check=battle > shots/battle.txt 2>&1 || true
-          cp /tmp/s_*.jpg shots/ || true; screencapture -x shots/screen.png || true; grep -aE "Metal|Vulkan|OpenGL|ERROR|panic" shots/battle.txt | sort | uniq -c | head -20
+          mkdir -p shots/metal shots/vulkan shots/gl; mv /tmp/s_*.jpg shots/metal/ || true
+          for d in vulkan opengl3; do
+            perl -e 'alarm 400; exec @ARGV' "$X" --rendering-driver $d $([ $d = opengl3 ] && echo --rendering-method gl_compatibility) --windowed --resolution 1280x800 -- --check=battle > shots/$d.txt 2>&1 || true
+            mkdir -p shots/$d; mv /tmp/s_*.jpg shots/$d/ || true; grep -aE "^Vulkan|^OpenGL|^Metal|panic" shots/$d.txt | head -5; grep -acE "^ERROR" shots/$d.txt || true
+          done
+          screencapture -x shots/screen.png || true; grep -aE "Metal|Vulkan|OpenGL|ERROR|panic" shots/battle.txt | sort | uniq -c | head -20
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: mac-shots, path: shots, if-no-files-found: ignore}

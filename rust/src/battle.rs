@@ -286,7 +286,12 @@ thread_local! {
     static GEN: Flag<u32> = const { Flag::new(0) };
 }
 pub fn on_field() -> bool {
-    B.with(|x| x.borrow().is_some())
+    // на Mac віконна подія може прийти посеред зміни бою: якщо поле саме змінюють, воно є
+    B.with(|x| x.try_borrow().map_or(true, |x| x.is_some()))
+}
+/// Чи можна зараз читати бій: ні, якщо подія прийшла посеред його зміни.
+pub fn calm() -> bool {
+    B.with(|x| x.try_borrow_mut().is_ok())
 }
 pub fn b() -> Ref<'static, Battle> {
     Ref::map(B.with(|w| *w).borrow(), |w| w.as_ref().expect("бою немає"))
