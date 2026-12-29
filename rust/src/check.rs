@@ -4862,7 +4862,9 @@ async fn troupe() {
     vp.add_child(&c);
     for (i, (id, anim, t, yaw)) in p.list.iter().enumerate() {
         let (id, form) = id.split_once('#').map_or((id.as_str(), 0), |q| (q.0, q.1.parse().unwrap()));
+        let since = std::time::Instant::now();
         let mut n = crate::art::figure(id, form);
+        let took = since.elapsed().as_secs_f32() * 1000.0;
         let u = db::unit(id);
         let mut o = node3();
         let mut turn = node3();
@@ -4886,7 +4888,7 @@ async fn troupe() {
         o.set_scale(Vector3::ONE * s);
         let (cx, cy) = ((i as i32 % p.cols) as f32, (i as i32 / p.cols) as f32);
         o.set_position(v3(cx + 0.5 - p.cols as f32 * 0.5, rows as f32 * 0.5 - cy - 0.94, 0.0));
-        godot_print!("TROUPE {id} {tall:.2} {:.2}x{:.2}x{:.2}", b.size.x * k, b.size.y * k, b.size.z * k);
+        godot_print!("TROUPE {id} {took:.0} мс {tall:.2} {:.2}x{:.2}x{:.2}", b.size.x * k, b.size.y * k, b.size.z * k);
     }
     c.set_orthogonal(rows as f32, 0.05, 40.0);
     c.look_at_from_position(v3(0.0, 1.4, 12.0), Vector3::ZERO);
