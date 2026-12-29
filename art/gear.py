@@ -514,6 +514,41 @@ def flame_neck():   # холодне полум'я замість голови (
     for i in range(13): a = r.uniform(0, 6.28); h = r.uniform(.16, .40); d = V(np.sin(a), 0, np.cos(a)); L.append(add(curve([d * .035 + V(0, .02, 0), d * .060 + V(0, h * .45, 0), d * .02 + V(r.normal(0, .02), h, -.04)], [.034, .026, .002]), (1, 1, 1, .05), .02, lambda p: 1.1 - 1.6 * np.clip(p[:, 1], 0, .5)))
     return mesh(L, (-.14, -.03, -.16), (.14, .46, .14), .0060, 2600, .03)
 
+@gear
+def moon_back():    # великий місяць за плечима (від spine_03)
+    c = V(0, .22, -.235); f = lambda p: np.maximum(np.maximum(np.hypot(p[:, 0], p[:, 1] - c[1]) - .335, .285 - np.hypot(p[:, 0], p[:, 1] - c[1] - .062)), np.abs(p[:, 2] - c[2]) - .013); L = [add(f, (.62, .70, .86, METAL), 0, lambda p: .8 + .3 * noise(p, 30))]
+    for i in range(9): a = np.radians(-90 + (i - 4) * 24); q = c + V(np.cos(a) * .312, np.sin(a) * .312, .013); L += [add(sph(q, .0135 if i % 2 else .019), ICE, .001)]
+    L += [add(sph(c + V(s * .326, .11, 0), .022), SILVER, .004) for s in (-1, 1)] + [add(cap((0, .02, -.13), (0, -.075, -.225), .016), SILVER, .006)]; return mesh(L, (-.37, -.15, -.27), (.37, .60, -.10), .0056, 5200, .03)
+@gear
+def needle_fan():   # віяло довгих голок за спиною (від spine_03)
+    L = [add(box((0, .00, -.175), (.085, .125, .030), None, .02), (.10, .05, .13), 0, lambda p: .6 + .6 * noise(p, 30)), add(box((0, .06, -.180), (.092, .016, .036), None, .01), SILVER, .002)]
+    for i in range(9): a = np.radians((i - 4) * 19); u = V(np.sin(a), np.cos(a), -.10); u /= np.linalg.norm(u); b = V(np.sin(a) * .05, .03, -.180); l = .47 - .012 * abs(i - 4) ** 1.6; L += [add(cap(b, b + u * l * .72, .0075, .0065), (.09, .05, .12, METAL), .001), add(cone(b + u * l * .70, b + u * l, .0110, .0012), (.72, .74, .80, METAL), .002), add(sph(b + u * l * .70, .0135), LILAC, .001)]
+    return mesh(L, (-.50, -.16, -.27), (.50, .55, -.12), .0052, 7000, .02)
+@gear
+def vest():         # безрукавка з латок (від spine_03): кожен клапоть свій, шви суворою ниткою
+    c = V(0, .010, -.020); f = lambda p: np.minimum(ell(c, (.178, .235, .142))(p), mx(ell((.065, .075, .035), (.090, .090, .078)))(p)); r = np.random.default_rng(3); a = r.uniform(-3.1, 3.1, 26); S = np.stack([np.sin(a) * .18, r.uniform(-.20, .17, 26), np.cos(a) * .14], 1); K = np.array([(.23, .12, .05), (.13, .17, .07), (.30, .19, .08), (.10, .075, .06), (.27, .07, .04), (.17, .15, .13)])[r.integers(0, 6, 26)]
+    def clr(p):
+        d = np.linalg.norm(p[:, None] - S[None], axis=2); i = d.argsort(1); g = d[np.arange(len(p)), i[:, 1]] - d[np.arange(len(p)), i[:, 0]]; st = (g < .016) & (np.sin((p[:, 0] + p[:, 1] * 1.3 + p[:, 2]) * 330) > .1); return np.where(st[:, None], np.array([[.62, .55, .40]]), K[i[:, 0]] * (.65 + .6 * noise(p, 34))[:, None] * np.where(g < .006, .35, 1.)[:, None])
+    keep = lambda p: np.maximum.reduce([p[:, 1] - .150, -.205 - .012 * np.sin(p[:, 0] * 70) - p[:, 1], .098 - np.hypot((np.abs(p[:, 0]) - .235), (p[:, 1] - .10) * .85), np.where(p[:, 2] > 0, .030 + .10 * np.clip(p[:, 1] + .02, 0, 1) - np.abs(p[:, 0]), -1.)])
+    L = [add(both(shell(lambda p: f(p) - .013, .009), keep), (1, 1, 1), 0, clr)] + [add(cap((-.052, y, .150), (.052, y - .012, .150), .0052), (.10, .06, .03), .001) for y in (.02, -.05, -.12)]; return mesh(L, (-.23, -.24, -.20), (.23, .18, .19), .0052, 12000, .03)
+@gear
+def warts():        # бородавки й мох на спині, плечах і грудях троля (від spine_03)
+    r = np.random.default_rng(8); f = lambda q: ell((0, .02, -.022), (.172, .22, .135))(q[None])[0]; L = []
+    for i in range(46):
+        a = r.uniform(-3.1, 3.1); a = a if abs(a) > 1.2 or r.random() < .4 else np.pi - a; y = r.uniform(-.14, .17); q = V(np.sin(a) * .16 * np.sqrt(1 - (y / .24) ** 2), y, np.cos(a) * .128 * np.sqrt(1 - (y / .24) ** 2) - .022); k = r.uniform(.010, .023); L.append(add(ell(q, (k, k * .9, k)), (.30, .36, .13) if i % 3 else (.42, .30, .16), .006, lambda p: .7 + .6 * noise(p, 60)))
+    return mesh(L, (-.21, -.20, -.19), (.21, .21, .16), .0050, 6500, .02)
+@gear
+def nose_warts():   # на голові (від Head)
+    return mesh([add(sph(q, k), (.40, .42, .17), .003) for q, k in (((.018, .072, .150), .0085), ((-.044, .150, .098), .0095), ((.060, .130, .085), .0075), ((.072, .055, .070), .0095), ((-.066, .075, .080), .0070), ((-.03, .012, .108), .008), ((.030, .178, .072), .0085))], (-.10, -.01, .04), (.10, .20, .18), .0030, 1200, .01)
+@gear
+def leaf_cloak():   # плащ із листя: ряди листків від плечей до колін (від spine_03)
+    r = np.random.default_rng(6); Q = []
+    m = mesh([add(lambda p: np.maximum(np.maximum(np.abs(np.hypot(p[:, 0] / 1.35, p[:, 2] + .02) - .150 - .13 * np.clip(.12 - p[:, 1], 0, 1)) - .007, np.abs(p[:, 1] + .31) - .47), p[:, 2] + .035 + .05 * np.clip(-p[:, 1], 0, 1)), (.045, .085, .03), 0, lambda p: .6 + .6 * noise(p, 20))], (-.42, -.82, -.36), (.42, .20, .06), .0085, 3200, .04); P = []
+    for y in np.arange(-.76, .17, .050):
+        R = .160 + .13 * np.clip(.12 - y, 0, 1); n = int(18 + R * 60)
+        for i in range(n): a = np.pi + (i + .5 * (int(y * 100) % 2)) / n * 3.5 - 1.75 + r.normal(0, .04); P.append((np.sin(a) * R * 1.37, y + r.normal(0, .010), np.cos(a) * R * 1.02 - .02))
+    return join(m, leaves(P, .125, [(.10, .24, .05), (.15, .32, .07), (.07, .17, .045), (.24, .34, .09)], r, V(0, -.1, .05), 2.6))
+
 
 # =============== ЗБРОЯ (руків'я в нулі, вздовж y) ===============
 def grip_wrap(y0, y1, r=.017, c=LEATHER): return add(cyl((0, y0, 0), (0, y1, 0), r), c, .001, lambda p: .55 + .5 * (.5 + .5 * np.sin(p[:, 1] * 260 + np.arctan2(p[:, 0], p[:, 2]))))

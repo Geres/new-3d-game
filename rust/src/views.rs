@@ -126,6 +126,7 @@ impl UnitView {
         clear_kids(&self.st.pivot);
         let m = art::figure(&id, 0);
         self.st.pivot.add_child(&m);
+        crate::trim::spread(&m);
         art::play(&m, &u.idle, 0.0, 1.0);
         self.st.pivot.set_rotation(v3(0.0, -0.5, 0.0));
         self.st.env.set_bg_color(if foe { rgb(0.17, 0.085, 0.055) } else { rgb(0.09, 0.115, 0.135) });
@@ -475,6 +476,7 @@ impl HireCard {
         clear_kids(&self.st.pivot);
         let m = art::figure(&id, 0);
         self.st.pivot.add_child(&m);
+        crate::trim::spread(&m);
         art::play(&m, &u.idle, 0.0, 1.0);
         self.st.pivot.set_rotation(v3(0.0, -0.5, 0.0));
         self.st.env.set_bg_color(rgb(0.09, 0.115, 0.135));

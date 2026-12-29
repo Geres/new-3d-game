@@ -216,6 +216,7 @@ pub async fn make(mut host: Gd<Node>, only: Option<&str>) {
         };
         vp.add_child(&n);
         n.set_rotation_degrees(v3(0.0, -28.0, 0.0));
+        crate::trim::spread(&n);
         art::play(&n, "Idle", 0.0, 1.0);
         e.set_bg_color(if d.ash {
             rgb(0.2, 0.09, 0.05)

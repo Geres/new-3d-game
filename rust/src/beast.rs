@@ -48,7 +48,7 @@ fn kind(n: &str) -> Kind {
         "b_ram" => k(0.0, 0.0, 0.42, 0.68, 1.0, 1.0),
         "b_wolf" => k(0.0, 0.0, 0.42, 0.68, 1.0, 1.0),
         "b_rat" => k(0.0, 0.0, 0.42, 0.74, 1.0, 1.0),
-        "b_lion" => k(0.0, 0.0, 0.4, 0.66, 1.0, 1.0),
+        "b_lion" => k(0.34, 0.62, 0.34, 0.66, 1.0, 1.0),
         "b_elephant" => k(0.0, 0.0, 0.3, 0.68, 0.8, 1.0),
         "b_bone_horse" => k(0.0, 0.0, 0.42, 0.66, 1.0, 1.0),
         "b_owl" => k(0.14, 0.56, 0.0, 2.0, 0.0, 1.0),
@@ -115,7 +115,7 @@ fn gear(m: &mut Gd<Node3D>, t: &str, h: f32) {
     m.add_child(&n);
 }
 fn mode(d: &Look) -> i32 {
-    if d.ash { 1 } else if d.stone { 2 } else if d.bone { 3 } else if d.frost { 4 } else if d.dark { 5 } else { 0 }
+    if d.ash { 1 } else if d.stone { 2 } else if d.bone { 3 } else if d.frost { 4 } else if d.dark { 5 } else if d.storm { 6 } else { 0 }
 }
 
 // ---------- без кісток ----------
@@ -205,6 +205,7 @@ fn moves(h: f32, wings: bool, lift: f32) -> Gd<AnimationLibrary> {
     let t = |n, l: &[(f32, f32)]| Track(n, l.to_vec());
     // крила в повітрі б'ють увесь час, на землі ледь ворушаться
     let beat = |len: f32, k: f32| if wings { vec![Track("flap", vec![(0.0, 0.45 * k), (len * 0.45, -0.75 * k), (len, 0.45 * k)])] } else { vec![] };
+    let shut = |on: f32| if wings { vec![Track("fold", vec![(0.0, on)])] } else { vec![] };
     let still = || vec![t("stride", &[(0.0, 0.0)]), t("x", &[(0.0, 0.0)]), t("z", &[(0.0, 0.0)]), t("fwd", &[(0.0, 0.0)])];
     let mut idle = still();
     idle.push(t("nod", &[(0.0, -0.04), (1.6, 0.1), (3.2, -0.04)]));
@@ -219,19 +220,23 @@ fn moves(h: f32, wings: bool, lift: f32) -> Gd<AnimationLibrary> {
             idle.push(t("flap", &[(0.0, 0.0), (1.6, 0.12), (3.2, 0.0)]));
         }
     }
+    // на землі крила складені, у повітрі розкриті
+    idle.extend(shut(if fly { 0.0 } else { 1.0 }));
     add("Idle", 3.2, true, idle);
     // крилаті долають шлях у повітрі
     let air = wings || fly;
     let up = if wings && !fly { 0.3 * h } else { 0.0 };
     let mut walk = vec![t("phase", &[(0.0, 0.0), (0.9, TAU)]), t("stride", &[(0.0, if air { 0.25 } else { 1.0 })]), t("nod", &[(0.0, 0.0), (0.225, 0.06), (0.45, 0.0), (0.675, 0.06), (0.9, 0.0)]), Track("y", vec![(0.0, up), (0.225, up + 0.025 * h), (0.45, up), (0.675, up + 0.025 * h), (0.9, up)]), t("x", &[(0.0, if air { 0.14 } else { 0.0 })]), t("z", &[(0.0, -0.02), (0.45, 0.02), (0.9, -0.02)]), t("fwd", &[(0.0, 0.0)])];
     walk.extend(beat(0.9, 1.2));
+    walk.extend(shut(0.0));
     add("Walk", 0.9, true, walk);
     let mut hit = vec![t("stride", &[(0.0, 0.0)]), t("z", &[(0.0, 0.0)]), t("x", &[(0.0, 0.0), (0.25, -0.3), (0.45, 0.28), (0.65, 0.2), (1.0, 0.0)]), Track("y", vec![(0.0, 0.0), (0.25, 0.08 * h), (0.45, 0.0), (1.0, 0.0)]), Track("fwd", vec![(0.0, 0.0), (0.25, -0.12 * h), (0.45, 0.3 * h), (0.65, 0.22 * h), (1.0, 0.0)]), t("nod", &[(0.0, 0.0), (0.25, -0.45), (0.45, 0.55), (0.65, 0.4), (1.0, 0.0)])];
     if wings {
         hit.push(t("flap", &[(0.0, 0.0), (0.25, 0.8), (0.45, -0.6), (1.0, 0.0)]));
+        hit.push(t("fold", &[(0.0, 1.0), (0.25, 0.0), (0.7, 0.0), (1.0, 1.0)]));
     }
     add("Attack", 1.0, false, hit);
-    add("HitReact", 0.55, false, vec![t("x", &[(0.0, 0.0), (0.12, -0.16), (0.55, 0.0)]), t("z", &[(0.0, 0.0), (0.12, 0.1), (0.55, 0.0)]), t("nod", &[(0.0, 0.0), (0.12, -0.35), (0.55, 0.0)])]);
+    add("HitReact", 0.55, false, shut(if fly { 0.0 } else { 1.0 }).into_iter().chain(vec![t("x", &[(0.0, 0.0), (0.12, -0.16), (0.55, 0.0)]), t("z", &[(0.0, 0.0), (0.12, 0.1), (0.55, 0.0)]), t("nod", &[(0.0, 0.0), (0.12, -0.35), (0.55, 0.0)])]).collect());
     let mut die = vec![t("stride", &[(0.0, 0.0)]), t("nod", &[(0.0, 0.0), (0.7, 0.6)]), t("z", &[(0.0, 0.0), (0.35, 0.2), (0.9, 1.45), (1.2, 1.4)]), Track("y", vec![(0.0, 0.0), (0.9, -lift + 0.1 * h), (1.2, -lift + 0.08 * h)])];
     if wings {
         die.push(t("flap", &[(0.0, 0.0), (0.4, 0.9), (1.0, -0.4)]));

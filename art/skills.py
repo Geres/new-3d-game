@@ -165,6 +165,84 @@ D = {
  'ab_madness': ('e:eye:.75 .50 1.', '', 0, 0, 0, 0, 0, 'night', 'glow runes'),
  'ab_warcry': ('u:ash_lords', 'Idle_Shield', .3, -20, 1.4, 1.3, 0, 'fire', 'rays rings'),
  'ab_march': ('u:penitents', 'Jog_Fwd', .3, 50, 1.0, 1.95, 0, 'dusk', 'twins dust'),
+ # вміння восьми народів
+ 'ab_retreat': ('u:el_wardens', 'Jog_Fwd', .3, -60, 1.0, 2.0, 0, 'leaf', 'speed leaves'),
+ 'ab_home': ('u:el_dancers', 'Twin_Slash', .35, -25, 1.2, 1.7, 0, 'leaf', 'spin slash'),
+ 'ab_run': ('u:el_stagriders', 'Walk', .3, 55, 0, 0, 0, 'field', 'speed dust'),
+ 'ab_lance': ('u:el_moonbows', 'Bow_Shot', .42, 60, 1.35, 1.7, 0, 'night', 'moon beam'),
+ 'ab_owl': ('w:+owl_cowl', '', 0, 25, 0, 0, 0, 'night', 'moon motes'),
+ 'ab_wellrun': ('u:el_unicorns', 'Walk', .3, 50, 0, 0, 0, 'leaf', 'glow heart motes'),
+ 'ab_root': ('u:el_oaks', 'Idle', .3, -15, 2.3, 1.9, 0, 'leaf', 'leaves glow'),
+ 'ab_silver': ('u:el_dragon', 'Idle', .3, 40, 3.5, 3.0, 0, 'ice', 'beam motes'),
+ 'ab_grove': ('u:el_mother', 'Idle', .3, -10, 3.1, 3.2, 0, 'leaf', 'rays leaves'),
+ 'ab_ambush': ('w:+o_Dagger_night', '', 0, 0, 0, 0, -130, 'night', 'mirror glint smoke'),
+ 'ab_venom': ('w:+needle_fan', '', 0, 0, 0, 0, 0, 'poison', 'glow drops'),
+ 'ab_web': ('u:dk_spiders', 'Idle', .3, -30, .9, 2.6, 0, 'night', 'web'),
+ 'ab_delay': ('d:glass', '', 0, 0, 0, 0, 0, 'night', 'web glow'),
+ 'ab_duel': ('w:+o_Sword_duel', '', 0, 0, 0, 0, -38, 'night', 'mirror glint'),
+ 'ab_veil': ('u:dk_hunters', 'Idle', .3, -20, 1.62, .85, 0, 'night', 'smoke eyes'),
+ 'ab_cocoon': ('u:dk_arachne', 'Idle', .3, -20, 2.7, 1.9, 0, 'poison', 'web'),
+ 'ab_embezzle': ('w:+crown_spider', '', 0, 20, 0, 0, 0, 'blood', 'glow stars'),
+ 'ab_brood': ('u:dk_brood', 'Idle', .3, -30, 0, 0, 0, 'poison', 'twins web'),
+ 'ab_murk': ('u:dk_dragon', 'Idle', .3, -35, 3.6, 3.0, 0, 'night', 'smoke eyes'),
+ 'ab_pierce': ('w:+o_Axe_pick', '', 0, 0, 0, 0, -35, 'dusk', 'impact sparks'),
+ 'ab_mug': ('w:+o_mug', '', 0, 20, 0, 0, 0, 'gold', 'bubbles glow'),
+ 'ab_ranks': ('w:+sh_tower', '', 0, 12, 0, 0, 0, 'steel', 'twins glint'),
+ 'ab_reload': ('w:+c_gun', '', 0, 0, 0, 0, 48, 'fire', 'smoke sparks'),
+ 'ab_rune': ('r:spark:.35 .85 1.', '', 0, 0, 0, 0, 0, 'fire', 'sparks glow'),
+ 'ab_topple': ('u:gn_rams', 'Idle', .3, 40, 1.65, 2.0, 0, 'field', 'dust impact'),
+ 'ab_steam': ('u:gn_golem', 'Idle', .3, -15, 2.5, 2.2, 0, 'dusk', 'smoke embers'),
+ 'ab_haven': ('u:gn_fort', 'Idle', .3, -20, 0, 0, 0, 'dawn', 'rays'),
+ 'ab_crown': ('w:+crown_king', '', 0, 20, 0, 0, 0, 'gold', 'rays glint'),
+ 'ab_wrath': ('u:or_choppers', 'Axe_Chop', .3, -30, 1.4, 1.5, 0, 'blood', 'embers slash'),
+ 'ab_drum': ('w:+drum', '', 0, -25, 0, 0, 0, 'dusk', 'rings'),
+ 'ab_chase': ('u:or_wolves', 'Walk', .3, 50, 1.55, 2.4, 0, 'field', 'speed dust'),
+ 'ab_net': ('w:+net', '', 0, 20, 0, 0, 0, 'field', 'glow net'),
+ 'ab_headbutt': ('w:+helm_tusk', '', 0, 30, 0, 0, 0, 'blood', 'impact stars'),
+ 'ab_ancestor': ('w:+mask_skull', '', 0, 15, 0, 0, 0, 'leaf', 'glow runes smoke'),
+ 'ab_devour': ('u:or_ogre', 'Idle', .3, -15, 2.75, 1.5, 0, 'blood', 'glow drops'),
+ 'ab_crew': ('u:or_elephant', 'Idle', .3, -30, 0, 0, 0, 'field', 'rain dust'),
+ 'ab_overfly': ('u:or_serpent', 'Idle', .3, 45, 0, 0, 0, 'storm', 'bolt'),
+ 'ab_oath': ('u:or_khan', 'Idle', .3, -18, 3.3, 2.0, 0, 'blood', 'rays embers'),
+ 'ab_filch': ('w:+back_sack', '', 0, 160, 0, 0, 0, 'dusk', 'coins glint'),
+ 'ab_wild': ('w:+slingshot', '', 0, 90, 0, 0, 0, 'field', 'stars sparks'),
+ 'ab_weave': ('u:gb_rats', 'Walk', .3, 60, 0, 0, 0, 'dusk', 'speed dust'),
+ 'ab_barrel': ('w:+barrel', '', 0, 20, 0, 0, 62, 'fire', 'speed sparks'),
+ 'ab_salvo': ('w:+back_rockets', '', 0, 165, 0, 0, 14, 'fire', 'smoke sparks'),
+ 'ab_sleep': ('p:Potion_1', '', 0, 0, 0, 0, 14, 'night', 'moon bubbles stars tint'),
+ 'ab_mad': ('u:gb_troll', 'Idle', .3, -15, 2.25, 1.7, 0, 'blood', 'chain'),
+ 'ab_nest': ('u:gb_hut', 'Idle', .3, -20, 0, 0, 0, 'dusk', 'glow smoke'),
+ 'ab_jet': ('u:gb_beetle', 'Idle', .3, 25, 0, 0, 0, 'fire', 'orbfire embers'),
+ 'ab_scepter': ('w:+crown_junk', '', 0, 20, 0, 0, 0, 'gold', 'stars coins'),
+ 'ab_jump': ('u:dm_imps', 'Jog_Fwd', .3, -35, 1.2, 1.7, 0, 'fire', 'speed embers'),
+ 'ab_ignite': ('p:Torch_Metal', '', 0, 0, 0, 0, 18, 'fire', 'embers sparks'),
+ 'ab_cinder': ('w:+sh_demon', '', 0, 12, 0, 0, 0, 'fire', 'embers glow'),
+ 'ab_whip': ('w:+whip', '', 0, 0, 0, 0, -25, 'blood', 'spin'),
+ 'ab_eatspell': ('w:+maw', '', 0, 18, 0, 0, 0, 'rune', 'runes'),
+ 'ab_contract': ('w:+l_quill', '', 0, 0, 0, 0, -40, 'blood', 'runes drops'),
+ 'ab_maze': ('u:dm_minotaur', 'Idle', .3, -22, 2.85, 1.5, 0, 'dusk', 'rings'),
+ 'ab_mirror': ('u:dm_pain', 'Idle', .3, -20, 2.95, 1.7, 0, 'blood', 'mirror drops'),
+ 'ab_rift': ('u:dm_arch', 'Idle', .3, -12, 3.1, 2.9, 0, 'fire', 'phoenix embers'),
+ 'ab_hellfire': ('u:dm_dragon', 'Idle', .3, 40, 3.2, 2.9, 0, 'fire', 'orbfire embers'),
+ 'ab_rebuild': ('u:un_guards', 'Idle', .3, -20, 1.35, 1.4, 0, 'night', 'glow motes'),
+ 'ab_clear': ('u:un_archers', 'Bow_Shot', .42, 60, 1.35, 1.6, 0, 'dusk', 'beam'),
+ 'ab_wail': ('u:un_mourners', 'Idle', .3, -15, 1.65, .85, 0, 'ice', 'rings'),
+ 'ab_through': ('u:un_ghosts', 'Zombie_Idle', .3, -25, 1.5, 1.6, 0, 'ice', 'glow smoke'),
+ 'ab_dread': ('u:un_knights', 'Idle', .3, 35, 2.0, 2.2, 0, 'ice', 'snow smoke'),
+ 'ab_vamp': ('u:un_vampires', 'Idle', .3, -20, 1.8, .85, 0, 'blood', 'drops'),
+ 'ab_hunt': ('u:un_headless', 'Idle', .3, 30, 2.6, 2.6, 0, 'night', 'target moon'),
+ 'ab_winter': ('u:un_lich', 'Idle', .3, -15, 2.75, 1.4, 0, 'ice', 'snow runes'),
+ 'ab_clock': ('w:+watch', '', 0, 0, 0, 0, 0, 'night', 'clock glow'),
+ 'ab_alms': ('p:Coin_Pile', '', 0, 20, 0, 0, 0, 'gold', 'heart rays'),
+ 'ab_smiter': ('w:@sling', '', 0, 0, 0, 0, 20, 'gold', 'glow orbs rays'),
+ 'ab_aegis': ('w:+sh_sun', '', 0, 10, 0, 0, 0, 'gold', 'dome rays'),
+ 'ab_carry': ('w:+wings_white', '', 0, 0, 0, 0, 0, 'dawn', 'rays motes'),
+ 'ab_lift': ('u:an_angels', 'Idle', .3, -15, 2.3, 2.2, 0, 'dawn', 'rays glow'),
+ 'ab_verdict': ('w:+scales', '', 0, 12, 0, 0, 0, 'gold', 'rays'),
+ 'ab_blaze': ('u:an_seraph', 'Idle', .3, -8, 3.2, 3.6, 0, 'fire', 'rays embers'),
+ 'ab_beckon': ('u:an_lion', 'Idle', .3, -30, 2.1, 1.9, 0, 'dawn', 'rays rings'),
+ 'ab_raise': ('u:an_archangel', 'Idle', .3, -10, 4.0, 3.6, 0, 'dawn', 'rays motes'),
+ 'ab_dazzle': ('u:an_dragon', 'Idle', .3, 35, 3.4, 3.0, 0, 'gold', 'rays glint glow'),
  # дії супутників і помічників
  'ac_m_taras': ('u:m_taras', 'Punch_Cross', .4, -30, 1.45, 1.25, 0, 'fire', 'orbfire embers'),
  'ac_m_mriana': ('u:m_mriana', 'Spell_Simple_Shoot', .45, -20, 1.45, 1.25, 0, 'night', 'dome'),
@@ -339,6 +417,18 @@ def fx(im, e, hi, r, back):
         x, y = .45, -.3; a = np.arctan2(V - y, U - x); d = np.hypot(U - x, V - y); st = np.exp(-d / (.10 + .16 * np.abs(np.sin(a * 5 + 1)) ** 3)); add(im, st, W, 1.6); add(im, bl(st, 10), hi, 1.)
     if e == 'crown':
         P = np.array([c(-.3, -.52), c(-.36, -.86), c(-.16, -.68), c(0, -.93), c(.16, -.68), c(.36, -.86), c(.3, -.52)]); m = np.zeros((S, S), np.uint8); cv2.fillPoly(m, [np.round(P * 16).astype(np.int32)], 255, cv2.LINE_AA, 4); m = m.astype(np.float32) / 255; add(im, bl(m, 12), (1., .7, .25), .8); im[:] = im * (1 - m[..., None]) + np.array([1., .78, .28], np.float32) * (1.7 - .8 * ss(-.95, -.5, V))[..., None] * m[..., None]
+    if e == 'web':
+        for k in range(12): a = k * math.tau / 12 + .13; add(im, line([c(.70 + .05 * math.cos(a), -.70 + .05 * math.sin(a)), c(.70 + 2.2 * math.cos(a), -.70 + 2.2 * math.sin(a))], 2.4, .7), W, .55)
+        for q in (.22, .42, .66, .94, 1.26): P = [c(.70 + (q - .06 * math.sin(t * 6 % math.pi)) * math.cos(t * math.tau + .13), -.70 + (q - .06 * abs(math.sin(t * 12 * math.pi))) * math.sin(t * math.tau + .13)) for t in np.linspace(0, 1, 97)]; add(im, line(P, 2.2, .7), W, .55); add(im, line(P, 7, 5), hi, .35)
+    if e == 'net':
+        for k in range(-7, 8):
+            for s_ in (-1, 1): P = [c(k * .2 + s_ * t + .05 * math.sin(t * 5), t * .95) for t in np.linspace(-1, 1, 20)]; m = line(P, 4, .8) * .6; im[:] = im * (1 - m[..., None]) + np.array([.80, .68, .46], np.float32) * m[..., None]
+    if e == 'smoke': d = fbm(r, 5, 3) * ss(-.25, .95, V + .35 * np.abs(U)); im[:] = im * (1 - .6 * d[..., None]) + (hi * .28 + .10) * .7 * d[..., None]
+    if e == 'leaves':
+        for _ in range(17):
+            x, y, a, q = r.uniform(-.92, .92), r.uniform(-.92, .92), r.uniform(0, 6.28), r.uniform(.05, .10); u, v = (U - x) * math.cos(a) + (V - y) * math.sin(a), -(U - x) * math.sin(a) + (V - y) * math.cos(a); m = ss(1.05, .85, np.abs(u) / q + (v / (q * .45)) ** 2)[..., None] * ss(.35, .75, math.hypot(x, y)); im[:] = im * (1 - m) + np.array([(.30, .62, .16), (.55, .70, .20), (.16, .42, .12)][r.integers(3)], np.float32) * (.75 + .5 * (v > 0))[..., None] * m
+    if e == 'eyes':
+        for s_ in (-1, 1): d = np.hypot((U - .50 - s_ * .11) / 1.5, V + .55 - s_ * .0); add(im, np.exp(-(d / .030) ** 2), (1., .75, .3), 1.6); add(im, np.exp(-(d / .09) ** 2), hi, .7)
     if e == 'heart': al, c = relief('suit_hearts', (.95, .18, .20), .34, (.56, -.50)); add(im, bl(al, 12), (1., .35, .3), .9); im[:] = im * (1 - al[..., None]) + c * al[..., None]
     if e == 'dome': q = np.hypot(U, V - .1); add(im, ss(.62, .82, q) * ss(.86, .82, q), hi, .9); add(im, np.exp(-((q - .84) / .012) ** 2), W, .8)
     if e == 'beam': d = np.abs(V + .28 + U * .22) * ss(-.3, .1, U); m = np.exp(-(d / .05) ** 2) * ss(-.05, .15, U); add(im, bl(m, 8), hi, 1.5); add(im, m, W, 1.)

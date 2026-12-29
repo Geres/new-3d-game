@@ -328,6 +328,9 @@ fn lit(c: Color) -> Gd<Material> {
 pub fn piece(name: &str, dye: Color, glow: f32, flap: f32, ghost: f32) -> Gd<Node3D> {
     let n = inst(&format!("res://assets/races/{name}.glb"));
     for mut m in meshes(&n) {
+        if name.starts_with("wings") {
+            m.set_name("Wings");
+        }
         let low = if ghost > 0.0 { m.get_mesh().unwrap().get_aabb().position.y } else { 0.0 };
         for i in 0..m.get_mesh().unwrap().get_surface_count() {
             m.set_surface_override_material(i, &clay_at(dye, glow, flap, ghost, low));
