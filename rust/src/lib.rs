@@ -9,6 +9,11 @@ mod moves;
 mod trim;
 mod hero;
 mod inp;
+mod jewel;
+mod gossip;
+mod dice;
+
+
 mod snd;
 mod amb;
 mod ui;

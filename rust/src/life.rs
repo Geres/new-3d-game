@@ -35,6 +35,10 @@ pub struct Soul {
     inn: Inn,
     /// Нічний сторож: удень спить, уночі ходить.
     owl: bool,
+    man: bool,
+    /// Скільки ще ця людина мовчатиме й скільки кивати після сказаного.
+    hush: f32,
+    nod: f32,
     /// Коли лягає спати, 0 полудень, 0.5 північ.
     bed: f32,
 }
@@ -268,7 +272,7 @@ impl World {
         let door = near.into_iter().take(3).find_map(|d| self.way(first, d)).unwrap_or_default();
         self.rng.set_state(dice);
         let bed = 0.285 + (self.souls.len() as f32 * 0.618).fract() * 0.075;
-        let mut s = Soul { node: n, jobs: l, ways, at: 0, left, leg: None, tools, pace, awake: true, door, inn: Inn::Out, owl: false, bed };
+        let mut s = Soul { node: n, jobs: l, ways, at: 0, left, leg: None, tools, pace, awake: true, door, inn: Inn::Out, owl: false, man: look.body.is_none_or(|b| b.starts_with("Male")), hush: 0.0, nod: 0.0, bed };
         s.node.set_position(s.jobs[0].p);
         s.settle(0.0);
         art::shuffle(&s.node, self.rr(0.0, 1.0));
@@ -405,6 +409,41 @@ impl World {
                 continue;
             }
             s.step(dt, p, dice(k), late);
+        }
+        // хто близько, той може щось сказати вслід
+        self.gab -= dt;
+        for s in &mut self.souls {
+            s.hush -= dt;
+            if s.nod > 0.0 {
+                s.nod -= dt;
+                if s.nod <= 0.0 && s.leg.is_none() && s.inn == Inn::Out {
+                    s.settle(0.35);
+                }
+            }
+        }
+        if self.gab <= 0.0 {
+            self.gab = 0.6;
+            let land = self.land.id();
+            let near = |s: &Soul| {
+                let q = s.node.get_position();
+                dist2(q.x, q.z, p.x, p.z)
+            };
+            let who = self.souls.iter().enumerate().filter(|(_, s)| s.inn == Inn::Out && s.awake && s.hush <= 0.0 && near(s) < 5.0).min_by(|a, b| near(a.1).total_cmp(&near(b.1))).map(|q| q.0);
+            if let Some(k) = who.filter(|_| land != "crypt") {
+                let rain = self.sky.now;
+                let gift = crate::gossip::thanks(land);
+                if let Some(t) = gift.clone().or_else(|| crate::gossip::line(land, self.souls[k].man, rain)) {
+                    let s = &mut self.souls[k];
+                    crate::gossip::bubble(&s.node, &t);
+                    s.hush = 100.0;
+                    self.gab = 13.0;
+                    // хто не зайнятий ділом, ще й кивне
+                    if s.leg.is_none() && s.jobs[s.at].tool.is_empty() {
+                        s.nod = 2.6;
+                        art::play(&s.node, if gift.is_some() { "Yes" } else { "Idle_Talking" }, 0.3, 1.0);
+                    }
+                }
+            }
         }
         for (k, h) in self.hosts.iter_mut().enumerate() {
             h.step(dt, p, dice(k + 40));
@@ -549,7 +588,7 @@ impl Soul {
         let Some(leg) = self.leg else {
             let j = &self.jobs[self.at];
             // хто не зайнятий ділом, той обертається до героя
-            let look = if far < 4.5 && j.tool.is_empty() && j.anim.starts_with("Idle") { (p.x - at.x).atan2(p.z - at.z) } else { j.yaw };
+            let look = if self.nod > 0.0 || far < 4.5 && j.tool.is_empty() && j.anim.starts_with("Idle") { (p.x - at.x).atan2(p.z - at.z) } else { j.yaw };
             turn_yaw(&mut self.node, look, (dt * 5.0).min(1.0));
             if late {
                 self.left = self.left.min(1.5);

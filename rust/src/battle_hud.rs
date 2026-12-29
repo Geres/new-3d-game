@@ -120,7 +120,7 @@ impl Hud {
         let small = |f: fn()| {
             let mut b = Button::new_alloc();
             b.set_focus_mode(FocusMode::NONE);
-            b.add_theme_font_size_override("font_size", 16);
+            font_size(&b, 16);
             min_size(&b, 128.0, 36.0);
             on(&b, "pressed", f);
             b
@@ -150,6 +150,7 @@ impl Hud {
 }
 
 fn text(c: &mut Gd<Control>, mut p: Vector2, t: &str, size: i32, col: Color) {
+    let size = sz(size);
     let f = bold();
     p.x -= f.get_string_size_ex(t).font_size(size).done().x * 0.5;
     c.draw_string_outline_ex(&f, p, t).font_size(size).size(8).modulate(rgba(0.03, 0.02, 0.02, col.a * 0.9)).done();
@@ -324,8 +325,8 @@ impl Battle {
         v.add_child(&head);
         let plus = |k: &str| if mine { g::stat(k) } else { 0 };
         v.add_child(&line(&format!("Здоров'я {}/{}   Атака {}   Захист {}", s.top, s.u.hp, s.u.atk + plus("atk"), s.u.def + plus("def")), 16, TEXT));
-        let shots = if s.u.shots > 0 { format!("   Пострілів {}", s.shots) } else { String::new() };
-        v.add_child(&line(&format!("Шкода {}-{}   Хід {}{shots}", s.u.dmg[0], s.u.dmg[1], s.u.spd), 16, TEXT));
+        let kind = if i == self.hs { String::new() } else if s.u.shots > 0 { format!("Дальній бій, пострілів {}   ", s.shots) } else { "Ближній бій   ".into() };
+        v.add_child(&line(&format!("{kind}Шкода {}-{}   Хід {}", s.u.dmg[0], s.u.dmg[1], s.u.spd), 16, TEXT));
         let stone = format!("шкода по них -{}%", s.stone);
         let curse = format!("прокляті +{}%", s.curse.0 + s.mark);
         let fury = format!("лють +{}%", s.fury.0);
@@ -397,11 +398,20 @@ impl Battle {
             f.push(p + v2(-w, -33.0));
             let gold = self.cur == Some(i) || i == self.hs;
             c.draw_polyline_ex(&f, if gold { GOLD } else { rgba(0.05, 0.03, 0.03, 0.9) }).width(if gold { 2.5 } else { 1.5 }).antialiased(true).done();
-            let num = if s.n0 > 1 { s.n } else { s.top };
+            // здоров'я числом мають герой, ватажки й великі одинаки; загони показують, скільки в них воїнів
+            let lone = s.n0 == 1 && (s.u.boss || s.u.big > 0 || self.chief() == Some(i));
+            let num = if i == self.hs || lone { s.top } else { s.n };
             text(c, p + v2(-1.0, -12.0), &num.to_string(), if num < 100 { 23 } else { 20 }, Color::WHITE);
             let life = s.top as f32 / s.u.hp as f32;
             c.draw_rect(Rect2::new(p + v2(-w, -4.0), v2(w * 2.0, 4.0)), rgba(0.0, 0.0, 0.0, 0.7));
             c.draw_rect(Rect2::new(p + v2(-w, -4.0), v2(w * 2.0 * life, 4.0)), if mine { rgb(0.5, 0.85, 0.35) } else { rgb(0.95, 0.45, 0.2) });
+            // чим б'ється: меч чи лук
+            if i != self.hs {
+                let far = s.u.shots > 0;
+                let r = Rect2::new(p + v2(-w - 23.0, -32.0), v2(19.0, 19.0));
+                c.draw_circle(r.position + r.size * 0.5, 11.5, rgba(0.05, 0.04, 0.035, 0.8));
+                c.draw_texture_rect_ex(&res::<Texture2D>(if far { "res://assets/icons/bow2.png" } else { "res://assets/icons/sword.png" }), r, false).modulate(if far { rgb(0.65, 0.88, 1.0) } else { rgb(1.0, 0.8, 0.52) }).done();
+            }
             for k in 0..s.rank {
                 c.draw_circle(p + v2(-w + 6.0 + k as f32 * 9.0, -39.0), 3.6, rgb(0.1, 0.06, 0.03));
                 c.draw_circle(p + v2(-w + 6.0 + k as f32 * 9.0, -39.0), 2.8, GOLD);

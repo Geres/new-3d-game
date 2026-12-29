@@ -99,6 +99,7 @@ pub async fn interact(u: Use) {
         }
         Act::Tune => bog::sing().await,
         Act::Board => board().await,
+        Act::Dice => crate::dice::sit(w().land.id()).await,
         Act::Nest => nest().await,
         Act::Altar(i) => altar(i).await,
         Act::Side(i) => side(i).await,

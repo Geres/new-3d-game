@@ -240,6 +240,18 @@ impl INode3D for PopilMain {
         layer.add_child(&ui);
         fill(&ui);
         pass(&ui);
+        // поверх усього: зсув барв для тих, хто погано розрізняє кольори
+        let mut top = CanvasLayer::new_alloc();
+        top.set_layer(100);
+        self.base_mut().add_child(&top);
+        let mut veil = ColorRect::new_alloc();
+        veil.set_name("Hues");
+        veil.set_material(&shader("hues"));
+        top.add_child(&veil);
+        fill(&veil);
+        pass(&veil);
+        VEIL.with(|h| *h.borrow_mut() = Some(veil));
+        apply_hues();
         snd::setup(&mut host.clone().upcast());
         HOST.with(|h| *h.borrow_mut() = Some(host));
         UI.with(|h| *h.borrow_mut() = Some(ui));
@@ -442,6 +454,16 @@ fn roam(dt: f32) {
         return;
     }
     crate::tale::chatter(dt);
+}
+thread_local!(static VEIL: RefCell<Option<Gd<ColorRect>>> = const { RefCell::new(None) });
+/// Вмикає обраний зсув барв або прибирає його зовсім.
+pub fn apply_hues() {
+    let k = g::cfg().hues;
+    let Some(mut v) = VEIL.with(|v| v.borrow().clone()) else { return };
+    v.set_visible(k > 0);
+    if let Some(mut m) = v.get_material().and_then(|m| m.try_cast::<ShaderMaterial>().ok()) {
+        m.set_shader_parameter("kind", &k.to_variant());
+    }
 }
 /// Зупиняє мандрівку, доки триває сцена.
 pub fn scene(f: impl Future<Output = ()> + 'static) {

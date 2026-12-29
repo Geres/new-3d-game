@@ -149,7 +149,7 @@ fn make_theme() -> Look {
     f.set_variation_opentype(&vdict! { "wght" => 700 }.upcast_any_dictionary());
     let bold: Gd<Font> = res("res://assets/fonts/AlegreyaSans-Bold.ttf");
     th.set_default_font(&res::<Font>("res://assets/fonts/AlegreyaSans-Medium.ttf"));
-    th.set_default_font_size(22);
+    th.set_default_font_size(sz(22));
     th.set_color("font_color", "Label", TEXT);
     th.set_stylebox("panel", "PanelContainer", &plain("window", (62.0, 62.0), 14.0, 22.0));
     let b = |mut s: Gd<StyleBoxTexture>| {
@@ -168,7 +168,7 @@ fn make_theme() -> Look {
     th.set_color("font_focus_color", "Button", Color::WHITE);
     th.set_color("font_disabled_color", "Button", rgb(0.5, 0.47, 0.44));
     th.set_font("font", "Button", &bold);
-    th.set_font_size("font_size", "Button", 23);
+    th.set_font_size("font_size", "Button", sz(23));
     th.set_stylebox("slider", "HSlider", &style(rgb(0.2, 0.16, 0.13), rgb(0.4, 0.3, 0.2), 1, 5, 4.0));
     th.set_stylebox("grabber_area", "HSlider", &style(rgb(0.75, 0.45, 0.18), NONE, 0, 5, 4.0));
     th.set_stylebox("grabber_area_highlight", "HSlider", &style(GOLD, NONE, 0, 5, 4.0));
@@ -187,7 +187,7 @@ fn make_theme() -> Look {
     th.set_color("font_color", "TooltipLabel", rgb(0.15, 0.075, 0.04));
     th.set_color("font_shadow_color", "TooltipLabel", NONE);
     th.set_font("font", "TooltipLabel", &bold);
-    th.set_font_size("font_size", "TooltipLabel", 18);
+    th.set_font_size("font_size", "TooltipLabel", sz(18));
     Look { theme: th, head: f.upcast(), bold }
 }
 
@@ -222,10 +222,40 @@ pub fn gap(w: f32, h: f32) -> Gd<Control> {
     c
 }
 
+/// Розмір літер з огляду на налаштування: дрібне росте сильніше, заголовки ледь.
+pub fn sz(n: i32) -> i32 {
+    let k = [1.0, 1.13, 1.26][crate::g::cfg().text.clamp(0, 2) as usize];
+    let k = if n > 26 { 1.0 + (k - 1.0) * 0.35 } else { k };
+    (n as f32 * k).round() as i32
+}
+/// Ставить розмір і запам'ятовує звичайний, щоб перемикач діяв одразу.
+pub fn font_size<T: Inherits<Control> + GodotClass>(c: &Gd<T>, n: i32) {
+    let mut c = ctl(c);
+    c.set_meta("sz", &n.to_variant());
+    c.add_theme_font_size_override("font_size", sz(n));
+}
+/// Розмір тексту змінено: тема й усі написи, що вже на екрані.
+pub fn resize_all() {
+    let mut th = theme();
+    th.set_default_font_size(sz(22));
+    th.set_font_size("font_size", "Button", sz(23));
+    th.set_font_size("font_size", "TooltipLabel", sz(18));
+    fn walk(n: &Gd<Node>) {
+        if n.has_meta("sz")
+            && let Ok(mut c) = n.clone().try_cast::<Control>()
+        {
+            let k = c.get_meta("sz").to::<i32>();
+            c.add_theme_font_size_override("font_size", sz(k));
+        }
+        n.get_children().iter_shared().for_each(|c| walk(&c));
+    }
+    walk(&crate::game::ui_root().upcast());
+}
+
 pub fn label(t: &str, size: i32, col: Color) -> Gd<Label> {
     let mut l = Label::new_alloc();
     l.set_text(&crate::g::call(t));
-    l.add_theme_font_size_override("font_size", size);
+    font_size(&l, size);
     l.add_theme_color_override("font_color", col);
     l
 }
@@ -518,6 +548,17 @@ pub fn card_r(id: &str, n: i32, rank: i32, s: f32, name_on: bool) -> Gd<VBoxCont
         }
         p.add_child(&st);
     }
+    // знак у кутку: меч у ближнього бою, лук у дальнього
+    if id != "hero" && s >= 42.0 {
+        let far = unit(id).shots > 0;
+        let z = (s * 0.27).clamp(14.0, 21.0);
+        let mut b = panel(&style(rgba(0.05, 0.04, 0.035, 0.85), NONE, 0, 4, 1.0));
+        pass(&b);
+        b.add_child(&icon(if far { "bow2" } else { "sword" }, z, if far { rgb(0.65, 0.88, 1.0) } else { rgb(1.0, 0.78, 0.5) }));
+        b.set_h_size_flags(SizeFlags::SHRINK_END);
+        b.set_v_size_flags(SizeFlags::SHRINK_BEGIN);
+        p.add_child(&b);
+    }
     let tier = unit(id).tier;
     if tier > 0 && s >= 42.0 {
         let mut t = tier_tag(tier, if s > 60.0 { 13 } else { 11 });
@@ -798,7 +839,7 @@ fn asks(n: &Gd<Node>) {
 /// Пише вміст щоразу дрібніше, доки він не вміститься в комірку.
 pub fn fit(col: &Gd<VBoxContainer>, write: impl Fn(i32)) {
     let room = col.get_parent().and_then(|p| p.try_cast::<Control>().ok()).map_or(v2(9999.0, 9999.0), |p| p.get_custom_minimum_size());
-    for k in 0..5 {
+    for k in 0..if crate::g::cfg().text > 0 { 9 } else { 5 } {
         write(k);
         asks(&col.clone().upcast());
         let q = col.get_combined_minimum_size();
