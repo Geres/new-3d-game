@@ -359,22 +359,29 @@ impl World {
         }
         art::fuse(&n, "");
     }
+    /// Стоячі камені однією сіткою: зерно, місце відносно `c`, поворот і розмір.
+    fn menhirs(&mut self, c: Vector3, l: &[(usize, Vector3, f32, f32)]) {
+        let kind = format!("hu_menhir{}", crate::monument::stone_of(self.land));
+        let parts: Vec<Part> = l.iter().flat_map(|(k, o, a, s)| {
+            let t = Transform3D::new(Basis::from_axis_angle(Vector3::UP, *a).scaled(Vector3::ONE * *s), *o);
+            crate::monument::build(&kind, *k as u64).parts.into_iter().map(move |(n, q)| (n, t * q))
+        }).collect();
+        let mut m = merged(&parts, Color::WHITE);
+        m.set_position(c);
+        self.add(&m);
+    }
     /// Святилище: коло каменів і світло, що чекає одного дотику.
     pub fn shrine(&mut self, i: usize, p: &'static Poi) {
-        let from = self.root.get_child_count();
         let c = on(p.x, p.z);
-        let g_ = mat(rgb(0.42, 0.44, 0.48), 0.95, 0.0, 0.0);
+        let mut l = vec![];
         for k in 0..6 {
             let a = TAU * k as f32 / 6.0 + p.yaw;
             let o = on(p.x + a.cos() * 4.6, p.z + a.sin() * 4.6);
-            let h = 2.0 + (k % 3) as f32 * 0.7;
-            let mut m = mi_at(&boxed(v3(0.8, h, 0.5), &g_), o + v3(0.0, h * 0.45, 0.0));
-            m.set_rotation(v3(0.06 * (k as f32 - 2.5), -a, 0.05));
-            self.add(&m);
-            self.solid(o.x, o.z, 0.5, 2.5);
+            l.push((k, o - c, PI / 2.0 - a, 0.8 + (k % 3) as f32 * 0.14));
+            self.solid(o.x, o.z, 0.6, 2.5);
         }
-        self.fuse_since(from);
-        let mut m = art::monolith();
+        self.menhirs(c, &l);
+        let mut m = art::monolith(self.land);
         m.set_position(c);
         m.set_scale(Vector3::ONE * 0.62);
         self.add(&m);
@@ -391,50 +398,38 @@ impl World {
     fn altar(&mut self, i: usize, p: &'static Poi) {
         let c = on(p.x, p.z);
         let turn = Basis::from_axis_angle(Vector3::UP, p.yaw.to_radians());
-        let (stone, trim) = match self.land {
-            Land::Home => (rgb(0.5, 0.48, 0.44), rgb(1.0, 0.72, 0.3)),
-            Land::City => (rgb(0.36, 0.36, 0.42), rgb(0.7, 0.55, 1.0)),
-            Land::Snow => (rgb(0.62, 0.7, 0.78), rgb(0.4, 0.75, 1.0)),
-            Land::Bog => (rgb(0.34, 0.4, 0.32), rgb(0.45, 1.0, 0.6)),
+        let trim = match self.land {
+            Land::Home => rgb(1.0, 0.72, 0.3),
+            Land::City => rgb(0.7, 0.55, 1.0),
+            Land::Snow => rgb(0.4, 0.75, 1.0),
+            Land::Bog => rgb(0.45, 1.0, 0.6),
             Land::Wild(_) => {
                 let t = crate::wild::tone(self.land).unwrap();
-                let c = |k: usize| (t.rock2[k] * 1.6).min(0.8);
-                (rgb(c(0), c(1), c(2)), if t.liq == [0.0; 3] { rgb(1.0, 0.78, 0.4) } else { rgb(t.liq[0], t.liq[1], t.liq[2]).lerp(rgb(1.0, 0.8, 0.5), 0.35) })
+                if t.liq == [0.0; 3] { rgb(1.0, 0.78, 0.4) } else { rgb(t.liq[0], t.liq[1], t.liq[2]).lerp(rgb(1.0, 0.8, 0.5), 0.35) }
             }
-            _ => (rgb(0.7, 0.52, 0.36), rgb(1.0, 0.5, 0.25)),
+            _ => rgb(1.0, 0.5, 0.25),
         };
-        let s = mat(stone, 0.95, 0.0, 0.0);
-        let dark = mat(stone.darkened(0.35), 0.9, 0.0, 0.0);
         let gem = mat(trim, 0.3, 0.0, 2.2);
+        let mut m = crate::monument::node(&format!("hu_altar{}", crate::monument::stone_of(self.land)), 0);
+        m.set_position(c);
+        m.set_basis(turn);
+        self.add(&m);
         let mut n = node3();
         n.set_position(c);
         n.set_basis(turn);
         self.add(&n);
-        cyl(&mut n, 5.6, 5.9, 0.24, 0.02, &s);
-        cyl(&mut n, 3.3, 3.6, 0.2, 0.2, &dark);
-        // стовпи з капітелями; два з них давно впали
-        for k in 0..8 {
+        for (k, tall) in [true, true, false, true, true, true, false, true].into_iter().enumerate() {
             let a = TAU * (k as f32 + 0.5) / 8.0;
             let o = v3(a.sin() * 4.9, 0.0, a.cos() * 4.9);
-            let h = [3.6, 3.4, 1.2, 3.5, 3.6, 3.3, 0.9, 3.5][k];
-            cyl(&mut n, 0.34, 0.42, h, h * 0.5, &s).set_position(o + v3(0.0, h * 0.5, 0.0));
-            cyl(&mut n, 0.55, 0.55, 0.24, 0.2, &dark).set_position(o + v3(0.0, 0.2, 0.0));
-            if h > 2.0 {
-                n.add_child(&mi_at(&boxed(v3(0.95, 0.24, 0.95), &dark), o + v3(0.0, h + 0.1, 0.0)));
-                n.add_child(&mi_at(&boxed(v3(0.12, 0.5, 0.12), &gem), o * 0.925 + v3(0.0, 1.9, 0.0)));
-            } else {
-                let mut m = mi_at(&boxed(v3(0.62, 0.62, 2.1), &s), o * 1.28 + v3(0.0, 0.2, 0.0));
-                m.set_rotation(v3(0.1, a + 0.7, 0.3));
-                n.add_child(&m);
+            if tall {
+                let mut q = mi_at(&boxed(v3(0.1, 0.46, 0.1), &gem), o * 0.915 + v3(0.0, 1.9, 0.0));
+                q.set_rotation(v3(0.0, a, 0.0));
+                n.add_child(&q);
             }
             let g = c + turn * o;
             self.solid(g.x, g.z, 0.5, 3.0);
         }
-        // плита й чаша
-        n.add_child(&mi_at(&boxed(v3(1.5, 0.8, 0.8), &dark), v3(0.0, 0.7, 0.0)));
-        n.add_child(&mi_at(&boxed(v3(2.3, 0.22, 1.3), &s), v3(0.0, 1.2, 0.0)));
-        n.add_child(&mi_at(&boxed(v3(1.6, 0.1, 0.06), &gem), v3(0.0, 0.8, 0.41)));
-        cyl(&mut n, 0.5, 0.22, 0.3, 1.45, &dark);
+        n.add_child(&mi_at(&boxed(v3(0.8, 0.08, 0.06), &gem), v3(0.0, 0.8, 0.24)));
         self.solid(c.x, c.z, 1.1, 1.4);
         art::fuse(&n, "");
         let key = poi_key(self.land, i);
@@ -463,7 +458,7 @@ impl World {
             // спереду коло відкрите, щоб зайти
             let a = p.yaw.to_radians() + PI * 0.5 + TAU * (k as f32 + 1.0) / 6.0;
             let o = on(p.x + a.cos() * 4.4, p.z + a.sin() * 4.4);
-            let mut m = art::monolith();
+            let mut m = art::monolith(self.land);
             m.set_position(o);
             m.set_rotation(v3(0.0, -a, 0.0));
             m.set_scale(Vector3::ONE * [0.72, 0.9, 1.1, 0.9, 0.72][k]);
@@ -537,17 +532,14 @@ impl World {
                 }
             }
             "circle" => {
-                let g_ = mat(rgb(0.4, 0.42, 0.45), 0.95, 0.0, 0.0);
+                let mut l = vec![];
                 for k in 0..9 {
                     let a = TAU * k as f32 / 9.0;
                     let o = on(p.x + a.cos() * 7.0, p.z + a.sin() * 7.0);
-                    let h = d.range(2.2, 4.0);
-                    let fall = k == 4;
-                    let mut m = mi_at(&boxed(v3(1.3, h, 0.7), &g_), o + v3(0.0, if fall { 0.4 } else { h * 0.44 }, 0.0));
-                    m.set_rotation(v3(if fall { 1.5 } else { d.range(-0.1, 0.1) }, -a + PI / 2.0, d.range(-0.08, 0.08)));
-                    self.add(&m);
-                    self.solid(o.x, o.z, 0.7, 3.0);
+                    l.push((k, o - c, PI / 2.0 - a, d.range(0.9, 1.3)));
+                    self.solid(o.x, o.z, 0.8, 3.0);
                 }
+                self.menhirs(c, &l);
                 self.fire(c, 0.7, false);
             }
             "tree" => {
@@ -572,17 +564,16 @@ impl World {
                 }
             }
             "graves" => {
-                let s = mat(rgb(0.44, 0.45, 0.48), 0.95, 0.0, 0.0);
-                let e = paint(if self.land == Land::Snow { rgb(0.7, 0.74, 0.8) } else { rgb(0.2, 0.17, 0.13) });
+                let kind = format!("hu_grave{}", crate::monument::stone_of(self.land));
+                let mut l: Vec<Part> = vec![];
                 for k in 0..12 {
                     let (x, z) = (p.x + ((k % 4) as f32 - 1.5) * 3.0 + d.range(-0.3, 0.3), p.z + ((k / 4) as f32 - 1.0) * 3.6);
-                    let o = on(x, z);
-                    let h = d.range(0.8, 1.4);
-                    let mut m = mi_at(&boxed(v3(0.75, h, 0.18), &s), o + v3(0.0, h * 0.42, 0.0));
-                    m.set_rotation(v3(d.range(-0.18, 0.12), d.range(-0.15, 0.15), d.range(-0.1, 0.1)));
-                    self.add(&m);
-                    self.add(&mi_at(&boxed(v3(0.9, 0.22, 1.7), &e), o + v3(0.0, 0.05, 1.0)));
+                    let t = mv(on(x, z).x - c.x, on(x, z).y - c.y, z - c.z);
+                    l.extend(crate::monument::build(&kind, k as u64).parts.into_iter().map(|(n, q)| (n, t * q)));
                 }
+                let mut m = merged(&l, Color::WHITE);
+                m.set_position(c);
+                self.add(&m);
             }
             "arch" => {
                 let l: Vec<Part> = (0..5).flat_map(|k| [part("village/Wall_UnevenBrick_Door_Round", mv(0.0, 0.0, k as f32 * 3.2 - 6.4)), part("village/Corner_Exterior_Brick", mv(1.0, 0.0, k as f32 * 3.2 - 6.4)), part("village/Corner_Exterior_Brick", mv(-1.0, 0.0, k as f32 * 3.2 - 6.4))]).collect();
@@ -615,10 +606,10 @@ impl World {
                 self.far_lamp(rgb(0.7, 0.6, 1.0), 2.2, 12.0, c + v3(0.0, 2.5, 0.0), 60.0);
             }
         }
-        if self.land == Land::Snow && !matches!(p.key.as_str(), "shards" | "graves") {
+        if self.land == Land::Snow && !matches!(p.key.as_str(), "shards" | "graves" | "circle") {
             self.snow_since(from);
         }
-        if matches!(p.key.as_str(), "circle" | "graves" | "shards") {
+        if matches!(p.key.as_str(), "shards") {
             self.fuse_since(from);
         }
         if !p.text.is_empty() {

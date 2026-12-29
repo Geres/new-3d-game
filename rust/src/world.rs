@@ -1313,7 +1313,7 @@ impl World {
     pub fn stones(&mut self) {
         for (k, d) in self.def.stones.iter().enumerate() {
             let p = on(d.x, d.z);
-            let mut o = art::monolith();
+            let mut o = art::monolith(self.land);
             o.set_position(p);
             o.set_rotation(v3(0.0, k as f32 * 1.7, 0.0));
             self.add(&o);

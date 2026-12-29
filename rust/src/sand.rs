@@ -275,7 +275,7 @@ impl World {
         art::fuse(&pebbles, "");
         self.bowl_state();
         let p = on(O.x, O.y);
-        let mut m = art::monolith();
+        let mut m = art::monolith(self.land);
         m.set_position(p);
         m.set_scale(Vector3::ONE * 0.75);
         self.add(&m);

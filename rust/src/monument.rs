@@ -17,6 +17,7 @@ mod dm;
 mod el;
 mod gb;
 mod gn;
+mod hu;
 mod kit;
 mod list;
 mod misc;
@@ -51,6 +52,27 @@ const KINDSEED: u64 = 4;
 
 pub fn build(kind: &str, seed: u64) -> Made {
     ready(&format!("{kind}#{}", seed % KINDSEED)).1
+}
+/// Хвіст назви людського каміння за землею: сніг, болото, місто, пісок.
+pub fn stone_of(land: crate::terrain::Land) -> &'static str {
+    use crate::terrain::Land::*;
+    match land {
+        Snow => "_s",
+        Bog => "_b",
+        City | Crypt => "_c",
+        Sand => "_d",
+        Wild(_) => match land.id() {
+            "pale" | "deep" => "_s",
+            "under" | "rift" | "ashsea" => "_c",
+            "steppe" | "dump" => "_d",
+            _ => "",
+        },
+        _ => "",
+    }
+}
+/// Готовий вузол виду.
+pub fn node(kind: &str, seed: u64) -> Gd<MeshInstance3D> {
+    art::merged(&build(kind, seed).parts, Color::WHITE)
 }
 /// Готова сітка виду (одна-дві поверхні) для розсипу.
 #[allow(dead_code)]
@@ -155,6 +177,9 @@ fn surface(out: &mut Gd<ArrayMesh>, tris: &[kit::Tri], m: &Gd<ShaderMaterial>) {
 }
 /// Найбільше трикутників за бюджетом: дрібне 1,5 тис. (з листям чи ліпленням до 3), будинок 6, головні 25.
 pub fn budget(kind: &str) -> usize {
+    if kind.starts_with("hu_altar") {
+        return 14_000;
+    }
     let w = kind.rsplit('_').next().unwrap_or(kind);
     match w {
         "big" | "m1" | "m2" | "m3" | "m4" | "ship" => 25_000,
