@@ -520,6 +520,23 @@ impl Terrain {
                 }
             }
         }
+        // крутуваті переходи між залами різної висоти стають пологішими; самі кручі лишаються
+        for _ in 0..if self.land.wild() { 4 } else { 0 } {
+            let was = self.hm.clone();
+            for j in 1..n - 1 {
+                for i in 1..n - 1 {
+                    let k = j * n + i;
+                    if gap[k] > -0.5 {
+                        continue;
+                    }
+                    let near = [k - 1, k + 1, k - n, k + n];
+                    let top = near.iter().map(|q| (was[*q] - was[k]).abs()).fold(0.0, f32::max);
+                    if (0.55..1.3).contains(&top) {
+                        self.hm[k] = was[k] * 0.4 + near.iter().map(|q| was[*q]).sum::<f32>() * 0.15;
+                    }
+                }
+            }
+        }
         // помости лягають кінцями на землю
         let turned = turn_of(self.land);
         // вода відступила: дно підіймається, і ним можна йти
