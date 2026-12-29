@@ -66,6 +66,7 @@ impl World {
             }
             used.insert(cell_of(x, z, 4.0));
             let n = ["DeadTree_1", "DeadTree_3", "DeadTree_5", "TwistedTree_2", "TwistedTree_4", "DeadTree_2"][self.rng.randi() as usize % 6];
+            let n = crate::wild::breed(self.land, n);
             let s = if n.starts_with("Tw") { self.rr(0.5, 0.85) } else { self.rr(0.6, 1.05) };
             let t = self.plant(x, z, s, 0.15, 0.1);
             k.entry(n.into()).or_default().push(t);

@@ -99,6 +99,7 @@ impl World {
             }
             used.insert(cell_of(x, z, 3.6));
             let n = ["Pine_1", "Pine_3", "Pine_1", "Pine_2", "DeadTree_1"][self.rng.randi() as usize % 5];
+            let n = crate::wild::breed(self.land, n);
             let s = self.rr(0.9, 1.7) * if n == "DeadTree_1" { 0.6 } else { 1.0 };
             let t = self.plant(x, z, s, 0.1, 0.0);
             k.entry(n.into()).or_default().push(t);
@@ -108,7 +109,7 @@ impl World {
             let m = self.mesh_of(&n, 7.0, 0.05, rgb(0.75, 0.9, 0.95), 0.3);
             for i in 0..m.0.get_surface_count() {
                 if let Some(mut s) = m.0.surface_get_material(i).and_then(|x| x.try_cast::<ShaderMaterial>().ok()) {
-                    s.set_shader_parameter("snow", &0.85.to_variant());
+                    s.set_shader_parameter("snow", &(if crate::wild::turn_of(self.land).is_some() { 0.0 } else { 0.85 }).to_variant());
                 }
             }
             let one = m.0.get_surface_count() == 1;
@@ -425,6 +426,10 @@ thread_local!(static FROST: RefCell<HashMap<InstanceId, (Gd<Material>, Gd<Materi
 /// Прозоре, світне й намальоване шейдером лишається без снігу.
 fn snowed(m: &Gd<Material>) -> Option<Gd<Material>> {
     use base_material_3d::{TextureParam, Transparency};
+    // у фіналі час відтанув
+    if crate::wild::turn_of(crate::terrain::Land::Snow).is_some() {
+        return None;
+    }
     if let Some(q) = FROST.with(|f| f.borrow().get(&m.instance_id()).map(|q| q.1.clone())) {
         return Some(q);
     }
