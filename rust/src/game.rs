@@ -613,7 +613,7 @@ fn menu() {
     v.set_v_grow_direction(GrowDirection::BOTH);
     v.set_offset(Side::LEFT, 84.0);
     v.set_offset(Side::RIGHT, 600.0);
-    let mut ver = label(&format!("Версія {}", db::VERSION), 20, DIM);
+    let mut ver = label(&format!("Built with Fish Audio  ·  Версія {}", db::VERSION), 20, DIM);
     outline(&mut ver, 6);
     m.add_child(&ver);
     dock(&ver, LayoutPreset::BOTTOM_RIGHT, 18);

@@ -6,7 +6,7 @@ use crate::player::{p, pm};
 use crate::terrain::on;
 use crate::util::*;
 use crate::world::{Act, Use, w, wm};
-use crate::{crypt, g as gs, inp, rt, screens, story};
+use crate::{crypt, g as gs, inp, rt, screens, snd, story};
 use godot::classes::*;
 use godot::global::{JoyAxis, JoyButton};
 use godot::prelude::*;
@@ -657,6 +657,9 @@ pub async fn run() {
     }
     if has("saves") {
         saves();
+    }
+    if has("voices") {
+        voices().await;
     }
     if has("boxes") {
         boxes().await;
@@ -5241,4 +5244,52 @@ async fn givers() {
         gm().dawn = 0;
     }
     assert!(bad == 0, "{bad} завдань недоступні");
+}
+
+/// Чи має кожна репліка сюжету свій голос для кожного героя. `VOICES=home,salt` звужує список земель.
+async fn voices() {
+    let only = std::env::var("VOICES").unwrap_or_default();
+    let on = |l: &str| only.is_empty() || only.split(',').any(|q| q == l);
+    let t = &db().tale;
+    let mut keys: Vec<String> = vec![];
+    let mut talk = |k: String, l: &[(String, String)]| keys.extend(l.iter().enumerate().filter(|(_, q)| !q.0.starts_with('*') || q.0 == "*card").map(|(i, _)| format!("{k}.{i}")));
+    let all = t.lands.iter().map(|(k, l)| (k.to_string(), l)).chain(t.finale.iter().map(|(k, l)| (format!("fin_{k}"), l))).chain([("last".to_string(), &t.last)]).filter(|(k, _)| on(k)).collect::<Vec<_>>();
+    for (k, l) in &all {
+        talk(format!("{k}.arrive"), &l.arrive);
+        talk(format!("{k}.{}", if k == "last" || k.starts_with("fin_") { "end" } else { "fin" }), &l.end);
+        for s in &l.steps {
+            talk(format!("{k}.{}.pre", s.id), &s.before);
+            talk(format!("{k}.{}", s.id), &s.lines);
+        }
+    }
+    if on("scene") {
+        for (k, l) in &t.scenes {
+            talk(format!("scene.{k}"), l);
+        }
+    }
+    for (k, l) in &all {
+        keys.extend(l.steps.iter().flat_map(|s| (0..s.bits.len()).map(move |i| format!("{k}.{}.bit{i}", s.id))));
+        keys.extend(l.npcs.iter().flat_map(|n| (0..n.idle.len()).map(move |i| format!("{k}.{}.idle{i}", n.id))));
+        keys.extend((0..l.road.len()).map(|i| format!("{k}.way.{i}")));
+    }
+    if on("titles") {
+        keys.extend((0..t.titles.len()).map(|i| format!("titles.{i}")));
+    }
+    let was = g().hero;
+    for h in db().m.heroes.keys() {
+        gm().hero = *h;
+        let no = keys.iter().filter(|k| snd::said(k).is_none()).collect::<Vec<_>>();
+        godot_print!("ГОЛОСИ {h}: реплік {}, без голосу {} {:?}", keys.len(), no.len(), &no[..no.len().min(12)]);
+    }
+    gm().hero = was;
+    // музика тихішає, доки хтось говорить, і вертається сама
+    let Some(k) = keys.iter().filter(|k| snd::said(k).is_some()).min_by_key(|k| k.len()) else { return };
+    snd::apply();
+    let a = snd::talking();
+    snd::speak(k);
+    let b = snd::talking();
+    snd::hush();
+    let c = snd::talking();
+    godot_print!("ГОЛОСИ гучність музики: {a:?} -> {b:?} -> {c:?}");
+    assert!(b.0 && !c.0 && b.1 < a.1 && (c.1 - a.1).abs() < 0.1, "музика не тихішає під голос");
 }

@@ -177,12 +177,22 @@ fn set(n: &str) -> &[&str] {
         _ => &[],
     }
 }
+/// Файл голосу для репліки з огляду на обраного героя.
+pub fn said(key: &str) -> Option<String> {
+    let kind = if crate::g::hero().man { "m" } else { "f" };
+    let who = crate::g::g().hero;
+    [format!("{key}.{}", who.s()), format!("{key}.{kind}"), key.to_string()].into_iter().map(|k| format!("res://assets/voice/{k}.ogg")).find(|p| ResourceLoader::singleton().exists(p))
+}
+/// Чи хтось зараз говорить і яка гучність музики: для перевірки.
+pub fn talking() -> (bool, f32) {
+    let mut v = 0.0;
+    with(|s| v = s.music.get_volume_db());
+    (VOICE.with(|v| v.borrow().is_some()), v)
+}
 /// Голос репліки, якщо її вже озвучено: `voice/<ключ>.ogg`. Коли слова залежать від героя, `<ключ>.f.ogg` для жінок, `<ключ>.m.ogg` для чоловіків, `<ключ>.<герой>.ogg` там, де звучить ім'я.
 pub fn speak(key: &str) {
     hush();
-    let kind = if crate::g::hero().man { "m" } else { "f" };
-    let who = crate::g::g().hero;
-    let Some(p) = [format!("{key}.{}", who.s()), format!("{key}.{kind}"), key.to_string()].into_iter().map(|k| format!("res://assets/voice/{k}.ogg")).find(|p| ResourceLoader::singleton().exists(p)) else { return };
+    let Some(p) = said(key) else { return };
     with(|s| {
         let mut a = AudioStreamPlayer::new_alloc();
         s.music.get_parent().unwrap().add_child(&a);
