@@ -530,9 +530,12 @@ pub async fn pause(can_save: bool) {
                 break;
             }
             Pause::Settings => {
-                screens::settings().await;
+                let free = screens::settings_free().await;
                 wm().quality();
                 snd::apply();
+                if free {
+                    break;
+                }
             }
             Pause::Help => screens::help().await,
             Pause::Deeds => crate::annals::open(0).await,
