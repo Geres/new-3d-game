@@ -18,3 +18,6 @@
 - Перевірки: `tale` (дані сходяться), `tale_spots` (усе досяжне тоді, коли до нього дійшла історія), `L=salt,pale` або `L=fin` з `tale_play` (проходить усе від першого кроку до титрів), знімки `tale_look`.
 - Рушій `rust/src/tale.rs`: `State.tale` номер кроку землі, `State.dawn` 0/1/2, `tale::changed(земля)` чи змінився її вигляд, `tale::healed()` чи світ уже живий, `tale::open`, `tale::hired(загін)`.
 - Голос репліки: `game/assets/voice/<ключ>.ogg`, ключі в SCRIPT.md.
+- Перші п'ять земель (768×768): коридори описано в `dev/old.py` (верстат `oldkit.py`), старі координати в `dev/old_lands.json`. `python3 dev/old.py --plan` пише `rust/data/lands/{home,city,snow,bog,sand}.json`, координати завдань у `world.json` і креслення в `out/`. Рельєф середини (`wild.heart`) лишається в `terrain.rs`.
+- Обличчя земель у фіналі: `python3 dev/faces.py` пише `rust/data/faces.json`; знімки `DAWN=1 V=home dev/shot.sh vista` (1 правда відкрита, 2 після кінця).
+- Прохідність: `L=home dev/check.sh roads` обходить усе від брами й проводить героїню головною дорогою.

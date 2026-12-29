@@ -1,7 +1,7 @@
 //! Нові землі з даних: коридор із залів і кишень, стіни, мости, склепіння, рідини й оздоба.
 //! Самі землі описано в `rust/data/lands/*.json`; ті файли складає `dev/lands.py`.
 use crate::art::{self, merged};
-use crate::db::{LandDef, Lawn, Look, Map, Poi, Scatter, Turn, WildDef, WildTone, db};
+use crate::db::{LandDef, Lawn, Look, Poi, Scatter, Turn, WildDef, WildTone, db};
 use crate::flora::Dice;
 use crate::forge::{self, aim};
 use crate::g;
