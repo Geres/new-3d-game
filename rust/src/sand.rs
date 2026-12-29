@@ -162,7 +162,7 @@ impl World {
         }
         for (n, l) in k {
             let m = if n.starts_with('@') { self.own_mesh(&n) } else { self.mesh_of(&n, 7.0, 0.0, Color::WHITE, 0.0) };
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
         let mut rocks: Map<Vec<Transform3D>> = Map::new();
         for _ in 0..170 {
@@ -179,7 +179,7 @@ impl World {
         for (n, l) in rocks {
             let m = self.mesh_of(&n, 1.0, 0.0, Color::WHITE, 0.0);
             warm(&m);
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
         for (n, cnt, a, b, tint, town) in [("Fern_1", 160, 0.5, 0.9, rgb(0.75, 1.0, 0.5), true)] {
             let mut l = vec![];

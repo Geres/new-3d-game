@@ -112,7 +112,7 @@ impl World {
                 }
             }
             let one = m.0.get_surface_count() == 1;
-            let out = self.scatter(&m, &l, 64.0, 0.0, true, false);
+            let out = self.scatter(&m, &l, 96.0, 0.0, true, false);
             if one {
                 self.cap_all(out);
             }
@@ -131,7 +131,7 @@ impl World {
         }
         for (n, l) in rocks {
             let m = self.mesh_of(&n, 1.0, 0.0, Color::WHITE, 0.0);
-            let out = self.scatter(&m, &l, 64.0, 0.0, true, false);
+            let out = self.scatter(&m, &l, 96.0, 0.0, true, false);
             self.cap_all(out);
         }
     }

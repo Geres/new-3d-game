@@ -1547,7 +1547,7 @@ impl World {
                 _ => Color::WHITE,
             };
             let m = self.mesh_of(&k, 7.0, 0.16, tint, 0.35);
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
         let mut rocks: Map<Vec<Transform3D>> = Map::new();
         for _ in 0..190 {
@@ -1571,7 +1571,7 @@ impl World {
         }
         for (k, l) in rocks {
             let m = self.mesh_of(&k, 1.0, 0.0, Color::WHITE, 0.0);
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
         // кущі й папороть
         let mut low: Map<Vec<Transform3D>> = Map::new();
@@ -1587,7 +1587,7 @@ impl World {
         }
         for (k, l) in low {
             let m = self.mesh_of(&k, 1.6, 0.06, rgb(0.85, 0.95, 0.7), 0.5);
-            self.scatter(&m, &l, 32.0, 65.0, false, false);
+            self.scatter(&m, &l, 48.0, 65.0, false, false);
         }
     }
     fn village(&mut self) {

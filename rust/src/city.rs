@@ -172,7 +172,7 @@ impl World {
         }
         for (n, l) in k {
             let m = self.mesh_of(&n, 7.0, 0.05, rgb(0.5, 0.62, 0.72), 0.3);
-            self.scatter(&m, &l, 64.0, 0.0, true, false);
+            self.scatter(&m, &l, 96.0, 0.0, true, false);
         }
         self.quality();
     }
