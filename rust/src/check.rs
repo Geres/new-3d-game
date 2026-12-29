@@ -352,6 +352,7 @@ pub async fn run() {
             let mut s = gm();
             (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
         }
+        greeted();
         // V=salt,pale знімає лише ці землі: так їх ділять між серверами
         let only = std::env::var("V").unwrap_or_default();
         for (land, x, z, yaw, n, t) in l.into_iter().filter(|q| only.is_empty() || only.split(',').any(|v| v == q.0)) {
@@ -2156,6 +2157,7 @@ fn around(x: f32, z: f32, r: f32) -> String {
     format!("нахил {:.2}, перешкоди {b:?}, мости {d:?}", w.t.normal(x, z).y)
 }
 async fn roads() {
+    greeted();
     {
         // вступні репліки чекали б на натиск
         let mut s = gm();
@@ -4475,6 +4477,13 @@ fn pass_land(l: &str) {
         _ => {}
     }
     s.tale.insert(Id::new(l), db().tale.lands[l].steps.len() as i32);
+}
+/// Усі землі вже вітали героїню: перевірка не чекає на вступну розмову, а історія стоїть на першому кроці.
+fn greeted() {
+    let mut s = gm();
+    crate::tale::ORDER.iter().for_each(|l| {
+        s.tale.entry(Id::new(l)).or_insert(0);
+    });
 }
 fn picked_lands() -> Vec<&'static str> {
     let only = std::env::var("L").unwrap_or_default();
