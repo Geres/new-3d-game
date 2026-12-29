@@ -2,7 +2,7 @@
 use super::kit::*;
 use super::*;
 
-const ALL: [&[&str]; 9] = [el::KINDS, dk::KINDS, gn::KINDS, or::KINDS, gb::KINDS, un::KINDS, an::KINDS, dm::KINDS, misc::KINDS];
+const ALL: [&[&str]; 10] = [el::KINDS, dk::KINDS, gn::KINDS, or::KINDS, gb::KINDS, un::KINDS, an::KINDS, dm::KINDS, misc::KINDS, hu::KINDS];
 const N: usize = {
     let (mut n, mut i) = (0, 0);
     while i < ALL.len() {
@@ -42,6 +42,7 @@ pub fn make(kind: &str, seed: u64) -> Option<Kit> {
         "un" => un::make,
         "an" => an::make,
         "dm" => dm::make,
+        "hu" => hu::make,
         _ => misc::make,
     };
     f(&mut k, if matches!(race, "salt" | "drown" | "ash") { kind } else { what }).then_some(k)

@@ -1348,32 +1348,8 @@ pub fn hay() -> Gd<Node3D> {
     n
 }
 /// Камінь мандрів: гранований моноліт із рунами.
-pub fn monolith() -> Gd<Node3D> {
-    let mut n = node3();
-    let g = mat(rgb(0.36, 0.38, 0.42), 0.95, 0.0, 0.0);
-    for (b, t, h, y) in [(0.62, 0.5, 0.45, 0.2), (0.42, 0.3, 2.3, 1.4), (0.3, 0.1, 0.25, 2.67)] {
-        let mut c = CylinderMesh::new_gd();
-        c.set_bottom_radius(b);
-        c.set_top_radius(t);
-        c.set_height(h);
-        c.set_radial_segments(5);
-        c.set_rings(1);
-        c.set_material(&g);
-        n.add_child(&mi_at(&c, v3(0.0, y, 0.0)));
-    }
-    let rune = mat(rgb(0.35, 0.8, 1.0), 0.4, 0.0, 1.8);
-    for i in 0..5 {
-        for j in 0..3 {
-            let k = (i + j) % 3;
-            let mut h = node3();
-            h.set_rotation(v3(0.0, TAU * (i as f32 + 0.5) / 5.0, 0.0));
-            n.add_child(&h);
-            let mut m = mi_at(&boxed(v3([0.18, 0.05, 0.13][k], [0.04, 0.2, 0.04][k], 0.05), &rune), v3(0.0, 0.85 + j as f32 * 0.45, 0.325 - j as f32 * 0.02));
-            m.set_rotation(v3(0.0, 0.0, 0.4 * (j as f32 - 1.0)));
-            h.add_child(&m);
-        }
-    }
-    n
+pub fn monolith(land: crate::terrain::Land) -> Gd<Node3D> {
+    crate::monument::node(&format!("hu_post{}", crate::monument::stone_of(land)), 0).upcast()
 }
 /// Намет у смужку: шатро з невисокими стінками та прапорцем.
 pub fn tent(c1: Color, c2: Color, s: f32) -> Gd<Node3D> {

@@ -236,7 +236,7 @@ impl World {
             self.spot(Act::Bell(i), p.x, p.z, 2.7, &format!("Ударити: {}", b.3.to_lowercase()));
         }
         let p = on(O.x, O.y + 4.0);
-        let mut m = art::monolith();
+        let mut m = art::monolith(self.land);
         m.set_position(p);
         m.set_scale(Vector3::ONE * 0.75);
         self.add(&m);
