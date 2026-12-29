@@ -1418,7 +1418,16 @@ impl Walk {
                 if t.land == Land::Home && (x - 18.0).abs() < 3.5 && (-33.0..=-8.0).contains(&z) {
                     (ok, alt[0][k]) = ((x - 18.0).abs() < 1.2, 1.5_f32.max(g));
                 }
+                if ok && t.land.wild() {
+                    // понад самим краєм кручі ніхто не ходить: там збоку сповзають
+                    ok = [(2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0)].iter().all(|q| (t.height(x + q.0, z + q.1) - g).abs() < 1.9);
+                }
                 for (e, d) in t.decks.iter().enumerate().filter(|q| q.1.open.get()) {
+                    // уздовж поручнів, де настил уже вищий за землю, не протиснутися
+                    let (u, side) = d.local(x, z);
+                    if (0.0..=1.0).contains(&u) && (d.w * 0.5 - 0.75..d.w * 0.5 + 0.9).contains(&side.abs()) && (0.14..2.3).contains(&(d.at(u) - g)) {
+                        ok = false;
+                    }
                     if let Some(y) = d.over(x, z, 0.4).filter(|_| d.local(x, z).1.abs() < d.w * 0.5 - 0.75) {
                         alt[e + 1][k] = y;
                         free[e + 1][k] = y > g - 0.25;
@@ -1489,7 +1498,7 @@ impl Walk {
                         continue;
                     }
                     // на поміст і з нього ступають, а не вилазять: збоку він як висока сходинка
-                    if (alt[e][n as usize] - alt[l][k as usize]).abs() > if e == l { if dx * dz == 0 { 0.8 } else { 1.05 } } else { 0.34 } {
+                    if (alt[e][n as usize] - alt[l][k as usize]).abs() > if e == l { if !t.land.wild() { 1.15 } else if dx * dz == 0 { 0.8 } else { 1.05 } } else { 0.34 } {
                         continue;
                     }
                     if l > 0 && e == 0 && t.decks[l - 1].over((n % m - h) as f32, (n / m - h) as f32, 0.0).is_some_and(|y| (y - alt[0][n as usize]).abs() > 0.5) {
