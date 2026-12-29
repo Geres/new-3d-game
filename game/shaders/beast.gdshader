@@ -19,6 +19,8 @@ uniform int gait = 0;          // 0 навхрест, 1 дві ноги, 2 ба�
 uniform float snake = 0.0;     // хвиля вздовж тіла
 uniform float drill = 0.0;     // звідки вздовж тіла починається свердло
 instance uniform float flap = 0.0;
+instance uniform float fold = 0.0;   // складені крила
+instance uniform float open_ = 0.0;  // 1 — у вікнах і на портретах крила завжди розкриті
 instance uniform float phase = 0.0;
 instance uniform float stride = 0.0;
 instance uniform float nod = 0.0;
@@ -69,6 +71,8 @@ void vertex(){
 		vec2 r = vec2(p.x - (mid + s * wing * hw), p.y - (lo.y + hinge * size.y));
 		p.x = mid + s * wing * hw + r.x * c - r.y * t; p.y = lo.y + hinge * size.y + r.x * t + r.y * c;
 		n.xy = vec2(n.x * c - n.y * t, n.x * t + n.y * c);
+		float ff = fold * (1.0 - open_) * w; float rx = max(abs(p.x - mid) - wing * hw * 0.8, 0.0);
+		p.x -= s * rx * 0.70 * ff; p.z -= rx * 0.42 * ff; p.y -= rx * 0.16 * ff;
 	}
 	VERTEX = p; NORMAL = n;
 }
@@ -108,6 +112,16 @@ void fragment(){
 		// тінь: чорнота, по краю лілове світло
 		float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.4);
 		a = mix(vec3(0.008, 0.006, 0.014), vec3(0.075, 0.045, 0.13), g) * tint.rgb; EMISSION = vec3(0.42, 0.12, 0.85) * (rim * 0.16 + smoothstep(0.6, 0.9, g) * 0.5 * (0.7 + 0.3 * sin(TIME * 1.7 + op.y * 5.0))); ROUGHNESS = 0.55;
+	} else if (mode == 6) {
+		// грозовий змій: темна луска, світле черево, бліда грива, у жилах ходить блискавка
+		vec3 src = texture(tex, UV).rgb; float gold = smoothstep(0.02, 0.22, src.r - src.g * 0.62 - src.b * 0.2);
+		vec3 up = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz); float under = smoothstep(0.25, -0.45, up.y);
+		vec3 scale = mix(vec3(0.010, 0.030, 0.060), vec3(0.055, 0.20, 0.30), smoothstep(0.02, 0.30, g)) * mix(0.7, 1.25, dirt);
+		vec3 crest = mix(vec3(0.07, 0.12, 0.19), vec3(0.38, 0.50, 0.58), smoothstep(0.15, 0.75, g)); vec3 belly = mix(vec3(0.15, 0.17, 0.17), vec3(0.52, 0.50, 0.40), smoothstep(0.1, 0.8, g));
+		a = mix(scale, mix(crest, belly, under), gold);
+		float v1 = abs(n3(op * vec3(9.0, 9.0, 5.0) + 3.0) - 0.5), v2 = abs(n3(op * 17.0 + 9.0) - 0.5); float run = pow(0.5 + 0.5 * sin(TIME * 2.6 - op.z * 7.0 + n3(op * 3.0) * 4.0), 6.0);
+		float vein = (smoothstep(0.035, 0.0, v1) + 0.5 * smoothstep(0.03, 0.0, v2)) * (1.0 - gold);
+		EMISSION = vec3(0.25, 0.75, 1.0) * vein * (0.45 + 2.6 * run) + vec3(0.2, 0.5, 0.8) * gold * (1.0 - under) * 0.03; ROUGHNESS = mix(0.38, 0.7, gold);
 	}
 	ALBEDO = a; NORMAL_MAP = texture(nrm, UV).rgb; NORMAL_MAP_DEPTH = 1.1;
 	if (!FRONT_FACING) NORMAL = -NORMAL;
