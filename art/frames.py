@@ -141,3 +141,51 @@ def husk(P):
     S.append(('Legs', 'thigh', [add(cap(hip, kn, .084, .062), C, 0, t), add(tor(mid(hip, kn, .62), .076, .008), T, .002)], np.minimum(hip, kn) - .11, np.maximum(hip, kn) + .11, .0064, 1700))
     S.append(('Legs', 'calf', [add(ell(kn + (0, 0, .018), (.062, .070, .066)), T, 0, t), add(cone(kn + (0, .02, .07), kn + (0, .05, .13), .022, .003), T, .01), add(curve([kn, mid(kn, ft, .4) + (0, 0, -.012), ft + (0, .02, 0)], [.058, .070, .052]), C, .01, t), add(ell(mid(kn, ft, .45) + (0, 0, .045), (.022, .15, .026)), C, .02, t)], np.minimum(kn, ft) - .12, np.maximum(kn, ft) + .16, .0062, 2200))
     x = ft[0]; S.append(('Feet', 'foot', [add(ell((x, .055, -.03), (.052, .055, .10)), C, 0, t), add(ell((x, .030, .0), (.050, .030, .08)), C, .01, t)], (x - .08, -.005, -.16), (x + .08, .13, .11), .006, 900)); S.append(('Feet', 'ball', [add(cut(ell((ball[0], .018, .075), (.050, .040, .090)), half((0, 1, 0), .001)), C, 0, t)], (ball[0] - .07, -.01, -.03), (ball[0] + .07, .08, .19), .006, 600)); return o + limbs(P, S)
+
+
+@frame
+def oakman(P):
+    """Дубовий старійшина: стовбур із лицем, мохова борода, гілля замість плечей, крона листям, коріння замість стіп."""
+    r = np.random.default_rng(12); C, D, MOSS = (.20, .125, .070), (.085, .050, .030), np.array([.085, .155, .035]); o = []
+    ridge = lambda p: 1 - np.abs(noise(p * [1, .16, 1], 30, 2) - .5) * 2; br = lambda f, a=.020: (lambda p: f(p) - a * ridge(p) ** 2 - a * .5 * (noise(p, 12, 4) - .5))
+    def bk(p):
+        k = ridge(p); v = np.outer(.35 + .95 * k ** 1.5, [1, 1, 1.]) * (.8 + .4 * noise(p, 7))[:, None]; m = ss(.56, .70, noise(p * [1, .6, 1], 5.5, 8))[:, None] * ss(.7, 1.5, p[:, 1])[:, None] * .85; return v * (1 - m) + m * (MOSS / np.array(C)) * (.6 + .8 * noise(p, 45))[:, None]
+    GR = [(.09, .22, .035), (.14, .30, .05), (.20, .34, .06), (.34, .30, .05), (.06, .16, .035)]
+    twig = lambda pts, w: add(curve(pts, w), D, .02, lambda p: .7 + .8 * noise(p * [1, .5, 1], 30))
+    # груди: лице в стовбурі
+    L = [add(br(curve([(0, 1.08, -.02), (0, 1.30, -.02), (0, 1.52, -.03), (0, 1.70, -.05)], [.205, .215, .200, .165])), C, 0, bk), add(br(mx(cap((.10, 1.50, -.04), (.215, 1.47, -.06), .105, .085))), C, .08, bk)]
+    L += [add(mx(curve([(.018, 1.535, .190), (.080, 1.575, .190), (.150, 1.560, .130)], [.034, .040, .022])), C, .02, bk), sub(mx(ell((.078, 1.510, .185), (.050, .032, .050), rot(z=10))), .014, (.03, .016, .01)), add(mx(ell((.078, 1.507, .158), (.030, .019, .020), rot(z=10))), (1., .66, .12, GLOW)),
+          add(curve([(0, 1.555, .185), (.004, 1.49, .228), (-.004, 1.435, .240)], [.024, .030, .036]), C, .025, bk), add(mx(ell((.110, 1.435, .165), (.046, .034, .036))), C, .025, bk), sub(curve([(-.105, 1.380, .175), (-.045, 1.362, .215), (.03, 1.372, .220), (.105, 1.390, .175)], [.012, .024, .022, .010]), .010, (.025, .012, .008)), add(curve([(-.085, 1.338, .185), (0, 1.322, .215), (.085, 1.345, .185)], [.018, .026, .018]), C, .02, bk)]
+    for s in (-1, 1):   # плечове гілля
+        for Q, w in (([(.17, 1.52, -.07), (.27, 1.66, -.12), (.31, 1.82, -.13)], [.048, .030, .006]), ([(.24, 1.62, -.11), (.37, 1.70, -.09), (.44, 1.80, -.05)], [.026, .017, .004]), ([(.13, 1.50, -.16), (.17, 1.66, -.27), (.15, 1.84, -.33)], [.044, .026, .005])): L.append(twig([(x * s, y, z) for x, y, z in Q], w))
+    body = mesh(L, (-.50, 1.00, -.42), (.50, 1.90, .30), .0082, 17000, .06); Q = []
+    for i in range(46): a = r.uniform(-1, 1); Q.append((a * .125, 1.325 - .05 * r.random() - .02 * a * a, .195 - .05 * a * a))
+    moss = []
+    for q in Q: l = r.uniform(.12, .34) * (1 - .55 * (q[0] / .13) ** 2); moss += [(q[0] * (1 - k * .5) + r.normal(0, .008), q[1] - l * k, q[2] + .02 + .02 * k) for k in np.linspace(0, 1, 7)]
+    beard = leaves(moss, .042, [(.12, .19, .05), (.19, .26, .08), (.08, .13, .035)], r, V(0, 1.15, -.1), 2.4)
+    tuft = [V(s * x, y, z) + r.normal(0, .055, 3) for s in (-1, 1) for x, y, z, n in ((.31, 1.82, -.13, 34), (.44, 1.80, -.05, 26), (.15, 1.84, -.33, 26), (.25, 1.60, -.10, 14)) for _ in range(n)]
+    o.append(('Torso', 'spine_03', join(body, beard, leaves(tuft, .085, GR, r, V(0, 1.55, -.1)))))
+    L = [add(br(cap((0, .92, -.02), (0, 1.18, -.02), .215, .205)), C, 0, bk)]; o.append(('Torso', 'spine_01', mesh(L, (-.28, .80, -.28), (.28, 1.30, .26), .009, 3500)))
+    L = [add(br(ell((0, .93, -.02), (.225, .15, .20))), C, 0, bk)]; o.append(('Torso', 'pelvis', mesh(L, (-.28, .74, -.26), (.28, 1.10, .24), .009, 3000)))
+    # крона
+    h = P['Head']; L = [add(br(cap((0, 1.60, -.04), (0, 1.82, -.05), .150, .085)), C, 0, bk)]; tips = []
+    for i in range(9):
+        a = i / 9 * 6.283 + r.uniform(-.2, .2); l = r.uniform(.22, .36); t = V(np.sin(a) * l, 2.00 + r.uniform(-.05, .16), np.cos(a) * l * .8 - .06); m = V(np.sin(a) * l * .45, 1.90, np.cos(a) * l * .35 - .05); L.append(twig([(0, 1.76, -.05), m, t], [.055, .030, .008])); tips.append(t)
+    tips.append(V(0, 2.20, -.06)); L.append(twig([(0, 1.78, -.05), (.02, 2.0, -.05), (0, 2.20, -.06)], [.05, .03, .008])); body = mesh(L, (-.42, 1.44, -.46), (.42, 2.26, .34), .0085, 7000, .06); cr = []
+    for t in tips:
+        for _ in range(85): d = r.normal(0, 1, 3); d /= np.linalg.norm(d); cr.append(t + d * V(.155, .125, .145) * r.uniform(.65, 1.05))
+    o.append(('Head', 'Head', join(body, leaves(cr, .105, GR, r, V(0, 1.95, -.05)))))
+    a, e, hd = P['upperarm_l'], P['lowerarm_l'], P['hand_l']; hip, kn, ft, ball = P['thigh_l'], P['calf_l'], P['foot_l'], P['ball_l']; mid = lambda x, y, k: x + (y - x) * k; S = []
+    L = [add(br(curve([a - (.03, 0, 0), mid(a, e, .5) + (0, .012, 0), e], [.088, .070, .062]), .016), C, 0, bk)]; S.append(('Arms', 'upperarm', L, a - .15, e + .13, .0078, 2600))
+    L = [add(br(curve([e, mid(e, hd, .35) + (0, .01, 0), mid(e, hd, .8), hd], [.066, .086, .078, .060]), .016), C, 0, bk)] + [twig([mid(e, hd, k), mid(e, hd, k) + (.03, .09 * j, -.03), mid(e, hd, k) + (.02, .17 * j, -.06)], [.026, .017, .004]) for k, j in ((.25, 1), (.62, 1), (.45, -.7))]; q = [mid(e, hd, .25) + V(.02, .17, -.06) + r.normal(0, .035, 3) for _ in range(22)] + [mid(e, hd, .62) + V(.02, .17, -.06) + r.normal(0, .03, 3) for _ in range(16)]
+    for sd, m in (('_l', 1), ('_r', -1)): lf = leaves(q, .065, GR, r, mid(e, hd, .5) - (0, .1, 0)); o.append(('Arms', 'lowerarm' + sd, move(lf, s=(m, 1, 1))))
+    S.append(('Arms', 'lowerarm', L, e - .20, hd + .21, .0078, 4200))
+    S.append(('Hands', 'hand', [add(br(ell(hd + (.045, 0, 0), (.070, .038, .060)), .010), C, 0, bk)], hd - .09, hd + .15, .0068, 900))
+    for f in FING:
+        for i in (1, 2, 3):
+            q = P[f'{f}_0{i}_l']; n = P.get(f'{f}_0{i + 1}_l', None); z = n if n is not None else q + (q - P[f'{f}_0{i - 1}_l']) * 1.6; w = (.0205, .0170, .0135)[i - 1]; S.append(('Hands', f'{f}_0{i}', [add(cap(q, z, w, (.0170, .0135, .002)[i - 1]), C if i < 3 else D, 0, bk)], np.minimum(q, z) - .035, np.maximum(q, z) + .035, .006, 150))
+    S.append(('Legs', 'thigh', [add(br(curve([hip + (.01, .04, 0), mid(hip, kn, .5), kn], [.125, .112, .096]), .018), C, 0, bk)], np.minimum(hip, kn) - .16, np.maximum(hip, kn) + .19, .0085, 2600))
+    S.append(('Legs', 'calf', [add(br(curve([kn, mid(kn, ft, .5), ft + (0, .0, 0)], [.098, .100, .125]), .018), C, 0, bk)], np.minimum(kn, ft) - .16, np.maximum(kn, ft) + .16, .0085, 3000))
+    L = [add(br(ell((ft[0], .07, -.05), (.115, .085, .115)), .012), C, 0, bk)]
+    for a_ in (-160, -95, -50, -15, 18, 55, 110): u = V(np.sin(np.radians(a_)), 0, np.cos(np.radians(a_))); b = V(ft[0], .07, -.05); L.append(add(br(curve([b + u * .06, b + u * .15 + (0, -.030, 0), b + u * .235 + (0, -.062, 0)], [.050, .034, .008]), .006), C, .03, bk))
+    S.append(('Feet', 'foot', L, (ft[0] - .26, -.01, -.31), (ft[0] + .26, .20, .21), .0085, 3200)); return o + limbs(P, S)
