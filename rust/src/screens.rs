@@ -175,6 +175,50 @@ pub async fn dark(text: &str) {
     ch.recv().await;
     w.close();
 }
+/// Вступні ролики один за одним. Кожен можна пропустити, а можна й усі разом.
+pub async fn reels() {
+    let l = (1..=3).map(|i| format!("res://assets/film/intro{i}.ogv")).filter(|p| ResourceLoader::singleton().exists(p)).collect::<Vec<_>>();
+    if l.is_empty() {
+        return;
+    }
+    let mut w = Win::open(1.0);
+    snd::music("");
+    for p in l {
+        let mut v = VideoStreamPlayer::new_alloc();
+        v.set_stream(&res::<VideoStream>(&p));
+        v.set_expand(true);
+        v.set_volume_db(godot::global::linear_to_db(cfg().voice.max(cfg().sfx).max(0.0001) as f64) as f32);
+        // картинка 16:9 посередині, решта екрана чорна
+        let mut a = AspectRatioContainer::new_alloc();
+        a.set_ratio(16.0 / 9.0);
+        w.root.add_child(&a);
+        fill(&a);
+        a.add_child(&v);
+        let ch: Chan<bool> = Chan::new();
+        let mut low = hb(14);
+        w.root.add_child(&low);
+        for (t, all) in [("Далі", false), ("Пропустити вступ", true)] {
+            let c = ch.clone();
+            low.add_child(&button(t, 0.0, move || c.send(all)));
+        }
+        dock(&low, LayoutPreset::BOTTOM_RIGHT, 22);
+        low.set_h_grow_direction(GrowDirection::BEGIN);
+        low.set_v_grow_direction(GrowDirection::BEGIN);
+        low.set_modulate(rgba(1.0, 1.0, 1.0, 0.45));
+        focus(&low);
+        let c = ch.clone();
+        on(&v, "finished", move || c.send(false));
+        v.play();
+        let all = ch.recv().await;
+        v.stop();
+        a.queue_free();
+        low.queue_free();
+        if all {
+            break;
+        }
+    }
+    w.close();
+}
 /// «Новий загін!»: модель, показники й історія того, хто тепер піде за тобою.
 pub async fn new_unit(id: Id) {
     let mut w = Win::open(0.7);

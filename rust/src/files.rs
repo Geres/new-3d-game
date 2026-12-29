@@ -177,7 +177,7 @@ fn part(p: &str) -> &'static str {
         Some("nature") => "nature",
         Some("village") => "village",
         Some("props") => "props",
-        Some("voice") => "voice",
+        Some("voice" | "film") => "voice",
         Some("music" | "sfx") => "",
         Some(_) => "interface",
         None => "core",

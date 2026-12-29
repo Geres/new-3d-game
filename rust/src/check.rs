@@ -661,6 +661,9 @@ pub async fn run() {
     if has("stuck") {
         stuck().await;
     }
+    if has("reels") {
+        reels().await;
+    }
     if has("voices") {
         voices().await;
     }
@@ -5329,4 +5332,29 @@ async fn stuck() {
         godot_print!("STUCK {l}: {a} -> вхід {b}, сліди {far:?}");
         assert_eq!(far, [9.0, 18.0, 27.0], "{l}: не ті сліди");
     }
+}
+
+/// Вступні ролики: усі три відкриваються, перемикаються кнопками, вікно закривається.
+async fn reels() {
+    for i in 1..=3 {
+        let v = load::<VideoStream>(&format!("res://assets/film/intro{i}.ogv"));
+        let mut p = VideoStreamPlayer::new_alloc();
+        p.set_stream(&v);
+        godot_print!("РОЛИК {i}: {:.1} с", p.get_stream_length());
+        p.free();
+    }
+    let done = std::rc::Rc::new(std::cell::Cell::new(false));
+    let d = done.clone();
+    rt::spawn(async move {
+        screens::reels().await;
+        d.set(true);
+    });
+    for (n, t) in [("reel1", 7.0), ("reel2", 6.0), ("reel3", 5.0)] {
+        rt::sleep(t).await;
+        snap(n).await;
+        press(if n == "reel3" { "Пропустити" } else { "Далі" }).await;
+    }
+    rt::frames(5).await;
+    assert!(done.get(), "ролики не закрилися");
+    godot_print!("РОЛИКИ гаразд");
 }

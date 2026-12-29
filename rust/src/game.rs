@@ -616,6 +616,15 @@ fn menu() {
     add("Нова гра", Box::new(|| menu_do(fresh())));
     add("Налаштування", Box::new(|| menu_do(screens::settings())));
     add("Порадник", Box::new(|| menu_do(crate::annals::guide())));
+    add(
+        "Вступні ролики",
+        Box::new(|| {
+            menu_do(async {
+                screens::reels().await;
+                snd::music("menu");
+            })
+        }),
+    );
     add("Керування", Box::new(|| menu_do(screens::help())));
     add("Вийти з гри", Box::new(quit));
     dock(&v, LayoutPreset::CENTER_LEFT, 0);
@@ -654,6 +663,9 @@ async fn fresh() {
         return;
     }
     if screens::choose().await {
+        if auto().is_none() {
+            screens::reels().await;
+        }
         begin().await;
     }
 }

@@ -63,3 +63,7 @@
 **Built with Fish Audio.** Репліки персонажів (`game/assets/voice/`) озвучено моделлю Drama 3 (Fish Audio, https://huggingface.co/fishaudio/drama-3) за Fish Audio Community License: вільно для некомерційних проєктів і для комерційних із річним доходом до 500 тис. доларів США, з позначкою «Built with Fish Audio». Модель запущено локально в audio.cpp (https://github.com/0xShug0/audio.cpp), файл моделі: https://huggingface.co/Jmica/Drama-3-GGUF.
 
 Усі голоси синтетичні: модель створила їх за текстовими описами, зразок голосу Мишка зроблено в Supertonic 3. Голосів справжніх людей не копійовано.
+
+## Вступні ролики
+
+`game/assets/film/intro1..3.ogv` намальовано власним кодом (силуети, краєвиди й рух без ігрового рушія, бібліотека skia-python). Голос оповідача: Drama 3, як і решта голосів. Музика й звуки: ті самі вільні записи CC0, що й у грі, їхні джерела вказано вище.
