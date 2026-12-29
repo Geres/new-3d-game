@@ -211,7 +211,6 @@ pub fn route(land: &str, to: &'static str) -> &'static str {
     if i(to) > i(land) { next(land) } else { prev(land) }.unwrap_or(to)
 }
 /// Земля змінила вигляд: правда відкрита, а кінець ще не настав.
-#[allow(dead_code)]
 pub fn changed(land: &str) -> bool {
     g().dawn == 1 && TURNED.contains(&land)
 }

@@ -241,6 +241,22 @@ impl Terrain {
                 _ => t.city(x, z, i, fine, &n1),
             };
         }
+        // речі завдань, знахідки й скрині не лежать у воді
+        if damp {
+            let db = crate::db::db();
+            let spots = def.finds.iter().map(|q| (q.x, q.z)).chain(def.boxes.iter().map(|q| (q.x, q.z))).chain(def.stones.iter().map(|q| (q.x, q.z)));
+            let side = db.side.iter().filter(|d| d.land == *land.id()).flat_map(|d| d.spots.iter().map(|q| (q.x, q.z)));
+            for (x, z) in spots.chain(side) {
+                for j in -5..=5 {
+                    for i in -5..=5 {
+                        let (wx, wz) = (x + i as f32, z + j as f32);
+                        let k = t.cell(wx, wz);
+                        let h = t.hm[k];
+                        t.hm[k] = lerp(h, h.max(0.45), ss(5.0, 2.6, dist2(wx, wz, x, z)) * core[k]);
+                    }
+                }
+            }
+        }
         t.shape_wild(def, q, Some(&core));
         if damp && !crate::wild::turn_of(land).is_some_and(|t| t.drain.is_some()) {
             t.water = Some(t.sea());
@@ -408,7 +424,7 @@ impl Terrain {
     /// Чи не можна сюди ступити: глибока вода або прірва.
     pub fn blocked(&self, from: Vector3, to: Vector3) -> bool {
         match self.land {
-            Land::Home | Land::Bog => from.y < 1.2 && self.height(to.x, to.z) < WATER - 0.55 && self.deck(v3(to.x, from.y, to.z)).is_none(),
+            Land::Home | Land::Bog => from.y < if self.land == Land::Bog { 3.2 } else { 1.2 } && self.height(to.x, to.z) < WATER - 0.55 && self.deck(v3(to.x, from.y, to.z)).is_none(),
             Land::Crypt => self.height(to.x, to.z) < -1.5,
             Land::Wild(_) => {
                 // прірва, лава чи глибінь: ступити можна лише на поміст

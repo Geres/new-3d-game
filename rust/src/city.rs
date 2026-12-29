@@ -161,7 +161,7 @@ impl World {
             if x.abs() < 48.0 && z > -92.0 && z < 80.0 && self.rng.randf() < 0.93 {
                 continue;
             }
-            if self.t.open(x, z) > -0.6 || x.abs() < 10.0 || self.t.road(x, z) < 4.0 || self.t.normal(x, z).y < 0.75 || self.blockers.iter().any(|b| dist2(b[0], b[1], x, z) < b[2] + 2.2) {
+            if self.t.open(x, z) > -0.6 || self.def.finds.iter().any(|f| dist2(f.x, f.z, x, z) < 1.6) || x.abs() < 10.0 || self.t.road(x, z) < 4.0 || self.t.normal(x, z).y < 0.75 || self.blockers.iter().any(|b| dist2(b[0], b[1], x, z) < b[2] + 2.2) {
                 continue;
             }
             let n = ["DeadTree_1", "DeadTree_3", "DeadTree_2", "Pine_2"][self.rng.randi() as usize % 4];

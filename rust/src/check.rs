@@ -332,6 +332,11 @@ pub async fn run() {
             let mut s = gm();
             (s.dawn, s.stage, s.city, s.snow, s.bog, s.sand) = (k, 4, 6, 6, 6, 6);
             s.won.push("c_lady".into());
+            // перші сцени чекали б на натиск
+            for l in crate::wild::ORDER {
+                s.tale.insert(l.into(), 0);
+                s.tale.insert(Id::new(&format!("fin_{l}")), 0);
+            }
             drop(s);
             game::load_land(false).await;
         }

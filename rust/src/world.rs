@@ -310,7 +310,8 @@ impl World {
     /// Створює землю й усе на ній. Поки йде завантаження, `ld` показує поступ.
     pub async fn build(id: Id, mut host: Gd<Node>, ld: &Loader) -> World {
         let land = Land::of(&id);
-        crate::wild::face(g().dawn);
+        // правда відкрита: вісім земель показують справжнє обличчя; після кінця вони живі
+        crate::wild::face(if crate::tale::changed(&id) { 1 } else if crate::tale::healed() { 2 } else { 0 });
         let mut root = node3();
         host.add_child(&root);
         let t = Terrain::build(land, &mut root);

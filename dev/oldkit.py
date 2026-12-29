@@ -21,7 +21,7 @@ class Old(Land):
         p = random.Random('горби ' + id); s.ph = [p.uniform(0, 6.28) for _ in range(5)]
         s.sides = {k: dict(v, spots=[list(q) for q in v['spots']]) for k, v in SRC['side'].items() if v['land'] == id}
         s.G = np.full((N, N), 90.0); s.D = np.full((N, N), 99.0); s.P = np.full((N, N), 90.0); s._at = [0, 0, 0, 0]
-        s.pois = {}; s.stones = {}; s.camps = {}; s.want = []; s.cores = []
+        s.pois = {}; s.stones = {}; s.camps = {}; s.want = []; s.cores = []; s.loose = set()
     # --- висота, поля
     def Y(s, x, z):
         a, b, c, d, e = s.ph
@@ -103,7 +103,7 @@ class Old(Land):
         for b in src['boxes']:
             if ok(b['x'], b['z']): s.d['boxes'].append(b); c.append((b['x'], b['z'], 5.5)); s.take(b['x'], b['z'], 3)
         for k, q in s.sides.items():
-            for x, z in ([(q['x'], q['z'])] if not q['by'] else []) + q['spots']:
+            for x, z in ([(q['x'], q['z'])] if not q['by'] else []) + [p for i, p in enumerate(q['spots']) if (k, i) not in s.loose]:
                 if ok(x, z): c.append((x, z, 5.5)); s.take(x, z, 2.5)
         # кристал чи записка поза залами переїжджає, а не тягне за собою стежку крізь мур
         s.old_finds = [(k, x, z) for k, x, z in src['finds']]; s.kept = [ok(x, z) and s.gap(x, z) < -2.5 for _, x, z in s.old_finds]
@@ -246,7 +246,7 @@ class Old(Land):
                 else: near = s.pick(*s.to(q['x'], q['z']), 1.6, 2.4)
                 q['x'], q['z'] = near
                 c = min((p for l in s.curves for p in l), key=lambda p: math.dist(p[:2], near)); q['yaw'] = round(math.degrees(math.atan2(c[0] - near[0], c[1] - near[1])) % 360)
-            out = [i for i, p in enumerate(q['spots']) if not s.inner(*p)]
+            out = [i for i, p in enumerate(q['spots']) if not s.inner(*p) or (k, i) in s.loose]
             if not out: continue
             if q['battle'] and q['battle'] in W and (q['trail'] or k.startswith('e_')):
                 i0 = out[0]; a = q['spots'][i0 - 1] if i0 else ((q['x'], q['z']) if not (q['by'] or q['hunt']) else start); b = W[q['battle']]; w = s.way(tuple(a), b); w = [p for p in w if math.dist(p, b) > 19] or w

@@ -84,7 +84,7 @@ impl World {
         }
     }
     fn clear(&self, x: f32, z: f32) -> bool {
-        self.t.open(x, z) < -0.6 && SNOW_FLATS.iter().all(|f| dist2(x, z, f[0], f[1]) >= f[2] + 1.0) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) >= 3.5) && !(x.abs() < 26.0 && z < -8.0) && self.t.road(x, z) > 4.5 && self.quiet(x, z)
+        self.t.open(x, z) < -0.6 && self.def.finds.iter().all(|f| dist2(f.x, f.z, x, z) >= 1.6) && SNOW_FLATS.iter().all(|f| dist2(x, z, f[0], f[1]) >= f[2] + 1.0) && self.def.boxes.iter().all(|b| dist2(x, z, b.x, b.z) >= 3.5) && !(x.abs() < 26.0 && z < -8.0) && self.t.road(x, z) > 4.5 && self.quiet(x, z)
     }
     fn forest(&mut self) {
         let mut k: Map<Vec<Transform3D>> = Map::new();
