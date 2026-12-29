@@ -4493,7 +4493,12 @@ fn picked_lands() -> Vec<&'static str> {
 async fn tale_spots() {
     let mut bad = 0;
     for l in picked_lands() {
-        gm().tale.insert(Id::new(l), 0);
+        {
+            // землю вже бачено: перших слів ніхто тут не прогортає
+            let mut s = gm();
+            (s.city, s.snow, s.bog, s.sand) = (1, 1, 1, 1);
+            s.tale.insert(Id::new(l), 0);
+        }
         go_land(l).await;
         let Some(q) = w().def.wild.as_ref() else { continue };
         // у Вільшанку приходять дорогою з півдня
