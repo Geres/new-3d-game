@@ -193,7 +193,7 @@ pub struct Outcome {
 pub struct Battle {
     pub root: Gd<Node3D>,
     pub id: Id,
-    def: &'static BattleDef,
+    pub def: &'static BattleDef,
     pub pos: Vector3,
     yaw: f32,
     land: Land,

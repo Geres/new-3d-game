@@ -199,6 +199,8 @@ fn roam() {
             ("camp", near(9.0, |a| matches!(a, Act::Camp))),
             ("map", near(6.0, |a| matches!(a, Act::Stone(_)))),
             ("army", wins > 0),
+            ("lands", p.riding && w.def.wild.is_some() && wins > 1),
+            ("kin", crate::views::kin_most() > 1),
             ("beasts", wins > 0),
             ("back", !s.fallen.is_empty()),
             ("save", wins > 0),
@@ -233,6 +235,7 @@ pub fn turn() {
         let sick = x.stacks.iter().any(|s| s.n > 0 && (s.poison.1 > 0 || s.frozen || s.curse.0 > 0 || s.fury.0 > 0));
         vec![
             ("b_turn", true),
+            ("b_goal", x.def.goal.is_some()),
             ("b_move", !x.hero_turn()),
             ("b_touch", crate::inp::deck()),
             ("b_shoot", x.can_shoot(me)),
