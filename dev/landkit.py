@@ -294,7 +294,7 @@ class Land:
         """Точки для знімків: вхід, міст, усі пам'ятники й кінець. Рядки для out/vista.json."""
         out = []; look = lambda x, z, tx, tz: round(math.atan2(-(tx - x), -(tz - z)), 2)
         i = min(6, len(s.main) - 8); a, b = s.main[i], s.main[i + 7]; out.append((a[0], a[1], look(a[0], a[1], b[0], b[1])))
-        def to(tx, tz, d, k=1.5):
+        def to(tx, tz, d, face=None):
             best = None
             for r in (d, d * 1.25, d * .8):
                 for g in range(0, 360, 15):
@@ -302,10 +302,13 @@ class Land:
                     if s.gap(x, z) > -3 or s.hole(x, z, 1): continue
                     # по дорозі до цілі нічого не заступає
                     v = sum(max(0, q[2] + 1.6 - seg_dist(q[0], q[1], (x, z), (tx, tz))[0]) for q in s.busy if q[2] < 14 and math.dist(q[:2], (tx, tz)) > q[2] + 1) + s.road(x, z) * .15 + abs(r - d) * .05
+                    # пам'ятник знімаємо з лиця, а не зі спини, і не з середини чужого війська
+                    if face is not None: v += 7 * (1 - math.cos(math.atan2(x - tx, z - tz) - math.radians(face)))
+                    v += sum(6 for q in s.d['sites'] if math.dist((q['x'], q['z']), (x, z)) < 9) + sum(max(0, 7 - math.dist((q['x'], q['z']), (x, z))) * 3 for q in s.w['decor'] if 'house' in q['kind'] or 'chapel' in q['kind'])
                     if best is None or v < best[0]: best = (v, x, z)
             if best: out.append((best[1], best[2], look(best[1], best[2], tx, tz)))
-        big = [(q['x'], q['z'], q['s']) for q in s.w['decor'] if any(q['kind'] == m[0] and (m[2] is None or m[2] > 3) for m in s.MON.values()) and not q.get('float')]
-        for x, z, k in big: to(x, z, 15 + 9 * k)
+        big = [(q['x'], q['z'], q['s'], q['yaw']) for q in s.w['decor'] if any(q['kind'] == m[0] and (m[2] is None or m[2] > 3) for m in s.MON.values()) and not q.get('float')]
+        for x, z, k, a in big: to(x, z, 15 + 9 * k, a)
         for d in s.w['decks'][1:2] + s.w['decks'][-3:-2]:
             m = (d['a'][0] + d['b'][0]) / 2, (d['a'][2] + d['b'][2]) / 2; to(*m, 17)
         for n, (x, z, y, rx, rz) in list(s.names.items())[1:4]: to(x, z, min(rx, rz) * .8)
