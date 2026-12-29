@@ -3697,6 +3697,7 @@ async fn curve() {
             continue;
         }
         gs::start_as("yaryna", "general");
+        greeted();
         go_land(Id::new(land).s()).await;
         {
             let mut s = gm();
