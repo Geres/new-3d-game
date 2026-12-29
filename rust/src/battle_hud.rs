@@ -57,6 +57,15 @@ impl Hud {
         let mut round = title("", 21, GOLD);
         outline(&mut round, 6);
         center(&mut round);
+        // темна плашка: на світлій траві й снігу самої обвідки замало
+        let mut plate = StyleBoxFlat::new_gd();
+        plate.set_bg_color(rgba(0.05, 0.035, 0.03, 0.72));
+        plate.set_corner_radius_all(8);
+        plate.set_content_margin_all(4.0);
+        plate.set_content_margin(godot::global::Side::LEFT, 16.0);
+        plate.set_content_margin(godot::global::Side::RIGHT, 16.0);
+        round.add_theme_stylebox_override("normal", &plate);
+        round.set_h_size_flags(control::SizeFlags::SHRINK_CENTER);
         top.add_child(&round);
         let mut mode = strong("", 21, Color::WHITE);
         outline(&mut mode, 8);
