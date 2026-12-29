@@ -2874,7 +2874,7 @@ pub async fn settings() {
     let mut gr = grid(4, 20, 13);
     v.add_child(&gr);
     type Get = fn(&mut g::Cfg) -> &mut f32;
-    let sl: [(&str, Get, f32, f32); 3] = [("Музика", |c| &mut c.music, 0.0, 1.0), ("Звуки", |c| &mut c.sfx, 0.0, 1.0), ("Чутливість камери", |c| &mut c.sens, 0.4, 2.0)];
+    let sl: [(&str, Get, f32, f32); 4] = [("Музика", |c| &mut c.music, 0.0, 1.0), ("Звуки", |c| &mut c.sfx, 0.0, 1.0), ("Голоси", |c| &mut c.voice, 0.0, 1.0), ("Чутливість камери", |c| &mut c.sens, 0.4, 2.0)];
     for (t, f, a, b) in sl {
         gr.add_child(&label(t, 22, TEXT));
         let mut s = HSlider::new_alloc();

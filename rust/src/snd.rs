@@ -46,7 +46,17 @@ fn db(v: f32) -> f32 {
 }
 /// Застосовує гучність музики з налаштувань.
 pub fn apply() {
-    with(|s| s.music.set_volume_db(db(cfg().music * 0.6)));
+    // поки хтось говорить, музика тихіша
+    let talk = VOICE.with(|v| v.borrow().is_some());
+    let to = cfg().music * if talk { 0.27 } else { 0.6 };
+    if talk {
+        VOICE.with(|v| {
+            if let Some(v) = v.borrow_mut().as_mut().filter(|v| v.is_instance_valid()) {
+                v.set_volume_db(db(cfg().voice));
+            }
+        });
+    }
+    with(|s| s.music.set_volume_db(db(to)));
 }
 pub fn music(n: &str) {
     apply();
@@ -167,23 +177,35 @@ fn set(n: &str) -> &[&str] {
         _ => &[],
     }
 }
-/// Голос репліки, якщо її вже озвучено: `voice/<ключ>.ogg`. Коли слова залежать від героя, `<ключ>.f.ogg` для жінок і `<ключ>.m.ogg` для чоловіків.
+/// Голос репліки, якщо її вже озвучено: `voice/<ключ>.ogg`. Коли слова залежать від героя, `<ключ>.f.ogg` для жінок, `<ключ>.m.ogg` для чоловіків, `<ключ>.<герой>.ogg` там, де звучить ім'я.
 pub fn speak(key: &str) {
     hush();
-    let man = crate::g::hero().man;
-    let Some(p) = [format!("{key}.{}", if man { "m" } else { "f" }), key.to_string()].into_iter().map(|k| format!("res://assets/voice/{k}.ogg")).find(|p| ResourceLoader::singleton().exists(p)) else { return };
+    let kind = if crate::g::hero().man { "m" } else { "f" };
+    let who = crate::g::g().hero;
+    let Some(p) = [format!("{key}.{}", who.s()), format!("{key}.{kind}"), key.to_string()].into_iter().map(|k| format!("res://assets/voice/{k}.ogg")).find(|p| ResourceLoader::singleton().exists(p)) else { return };
     with(|s| {
         let mut a = AudioStreamPlayer::new_alloc();
         s.music.get_parent().unwrap().add_child(&a);
         a.set_stream(&res::<AudioStream>(&p));
-        a.set_volume_db(db(cfg().sfx));
+        // повз `hush`: гравець не спиняє себе сам, лише повертає музиці гучність
+        let me = a.instance_id();
+        a.connect("finished", &Callable::from_fn("said", move |_: &[&Variant]| {
+            if VOICE.with(|v| v.borrow().as_ref().is_some_and(|v| v.instance_id_unchecked() == me)) {
+                hush();
+            }
+        }));
         a.play();
         VOICE.with(|v| *v.borrow_mut() = Some(a));
     });
+    apply();
 }
 /// Спиняє голос.
 pub fn hush() {
-    kill(VOICE.with(|v| v.borrow_mut().take()).filter(|v| v.is_instance_valid()));
+    let old = VOICE.with(|v| v.borrow_mut().take());
+    if old.is_some() {
+        kill(old.filter(|v| v.is_instance_valid()));
+        apply();
+    }
 }
 thread_local!(static VOICE: std::cell::RefCell<Option<Gd<AudioStreamPlayer>>> = const { std::cell::RefCell::new(None) });
 pub fn play(n: &str, vol: f32) {

@@ -169,6 +169,7 @@ fn part(p: &str) -> &'static str {
         Some("nature") => "nature",
         Some("village") => "village",
         Some("props") => "props",
+        Some("voice") => "voice",
         Some("music" | "sfx") => "",
         Some(_) => "interface",
         None => "core",
@@ -198,7 +199,7 @@ pub fn split(out: &str) {
         }
     }
     let _ = std::fs::create_dir_all(out);
-    for name in ["core", "characters", "animals", "nature", "village", "props", "interface"] {
+    for name in ["core", "characters", "animals", "nature", "village", "props", "voice", "interface"] {
         let mut k = PckPacker::new_gd();
         k.pck_start(&format!("{out}/{name}.pck"));
         let mut n = 0;

@@ -7,7 +7,7 @@ VER=$(grep -m1 -oP '^version = "\K[^"]+' rust/Cargo.toml)
 T=$OUT/tree; rm -rf "$T"; mkdir -p "$T"/{core,data,music,sounds,tools,engine-windows,engine-linux,code-windows,code-linux} "$OUT/release"
 # моделі по розділах вибирає сама гра з повної збірки
 "$FULL/PopilIPrysiaha.x86_64" --headless -- --check=split="$OUT/pcks"
-for p in characters animals nature village props interface; do mkdir -p "$T/$p/packs"; mv "$OUT/pcks/$p.pck" "$T/$p/packs/"; done
+for p in characters animals nature village props voice interface; do mkdir -p "$T/$p/packs"; mv "$OUT/pcks/$p.pck" "$T/$p/packs/"; done
 mv "$OUT/pcks/core.pck" "$T/core/PopilIPrysiaha.pck"; rmdir "$OUT/pcks"
 mkdir "$T/data/data" "$T/music/music" "$T/sounds/sounds"
 cp -r rust/data/*.json rust/data/lands "$T/data/data/"
