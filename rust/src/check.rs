@@ -2189,6 +2189,7 @@ async fn roads() {
                 }
             }
             godot_print!("ROAD {l}: за стіни вилазить {} м², крізь {holes:?}", out.len());
+            bad += 1;
         }
         for (n, x, z, r) in crate::wild::wanted(def) {
             if !walk.hits(x, z, r) {
