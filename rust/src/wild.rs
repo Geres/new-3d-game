@@ -4,9 +4,9 @@ use crate::art::{self, merged};
 use crate::db::{LandDef, Lawn, Look, Map, Poi, Scatter, Turn, WildDef, WildTone, db};
 use crate::flora::Dice;
 use crate::forge::{self, aim};
-use crate::g::{self, g};
+use crate::g;
 use crate::growth;
-use crate::terrain::{Land, Terrain, WATER, ground, near, noise, on, y};
+use crate::terrain::{Land, Terrain, WATER, near, noise, on};
 use crate::util::*;
 use crate::world::{Act, Loader, World, folk};
 use crate::monument;
@@ -70,9 +70,6 @@ pub fn sight(l: Land) -> f32 {
 }
 fn col(c: [f32; 3]) -> Color {
     rgb(c[0], c[1], c[2])
-}
-fn col4(c: [f32; 4]) -> Color {
-    rgba(c[0], c[1], c[2], c[3])
 }
 fn v(c: [f32; 3]) -> Vector3 {
     v3(c[0], c[1], c[2])
@@ -545,6 +542,14 @@ impl Terrain {
                     let k = j * n + i;
                     if gap[k] < 1.0 && let Some(h) = deck.over(world(i), world(j), 1.6) {
                         self.hm[k] = self.hm[k].min(h - 0.06);
+                    }
+                    // і не западають під ним: на настил сходять звідусіль без приступки
+                    if gap[k] < 0.5 && let Some(h) = deck.over(world(i), world(j), 2.0) {
+                        let (_, side) = deck.local(world(i), world(j));
+                        let miss = h - 0.06 - self.hm[k];
+                        if miss > 0.0 {
+                            self.hm[k] += miss * ss(1.7, 0.8, miss) * ss(d.w * 0.5 + 2.0, d.w * 0.5 + 0.4, side.abs()) * ss(0.5, -1.2, gap[k]);
+                        }
                     }
                 }
             }
@@ -1088,8 +1093,8 @@ impl World {
         for (i, d) in q.decor.iter().filter(|d| !gone(turned, &d.kind)).chain(turned.iter().flat_map(|t| &t.decor)).enumerate() {
             let seed = (i % 4) as u64 + 1;
             let o = made.entry((d.kind.to_string(), seed)).or_insert_with(|| thing(&d.kind, seed)).clone();
-            let ground = if d.hang { self.vault(d.x, d.z).unwrap_or(30.0) + 1.0 } else if d.float && !dry { WATER } else { self.t.height(d.x, d.z) };
-            // те, що плавало, лягає на дно
+            // судна й доми на дюні стоять на дюні, а те, що плавало, без води лягає на дно
+            let ground = if d.hang { self.vault(d.x, d.z).unwrap_or(30.0) + 1.0 } else if d.float && !dry { WATER.max(self.t.height(d.x, d.z) - 0.4) } else { self.t.height(d.x, d.z) };
             let p = v3(d.x, ground + if d.float && dry { (d.dy * 0.3).max(-1.2) } else { d.dy }, d.z);
             let b = turn(d.yaw) * Basis::from_axis_angle(v3(0.0, 0.0, 1.0), rad(d.lean));
             let t = xform(b.scaled(Vector3::ONE * d.s), p);
@@ -1198,6 +1203,7 @@ impl World {
             })
             .collect();
         let lim = self.t.h as f32 - 3.0;
+        let settle = ["_rock", "@stal", "@crag", "@rubble", "@salt", "@shard", "Rock_"].iter().any(|q| kind.contains(q));
         let heart = self.def.wild.as_ref().and_then(|q| q.heart);
         let mut sets: Vec<Vec<Transform3D>> = vec![vec![]; many];
         let mut made = 0;
@@ -1227,6 +1233,10 @@ impl World {
             if g < 1.0 && !s.hang && (self.t.road(x, z) < 3.4 + solid.min(5.0) || !taken.free(x, z, solid + 0.7)) {
                 continue;
             }
+            // брила під стіною не затуляє прохід
+            if g >= 1.0 && !s.hang && !s.float && solid > g + 1.6 && self.t.road(x, z) < solid + 5.0 {
+                continue;
+            }
             if s.gap > 0.0 && !taken.free(x, z, s.gap) {
                 continue;
             }
@@ -1237,7 +1247,11 @@ impl World {
                 }
                 v + 1.2
             } else if s.float && !dry {
-                WATER
+                WATER.max(h - 0.4)
+            } else if settle && !s.float && g > -3.0 && g < 8.0 {
+                // камінь біля урвища лягає до його підніжжя, а не висить на схилі
+                let r = (shapes[k].1.solid * size * 0.8).max(1.4);
+                (0..8).map(|k| k as f32 * TAU / 8.0).map(|a| self.t.height(x + a.cos() * r, z + a.sin() * r)).fold(h, f32::min)
             } else {
                 h
             };
@@ -1409,7 +1423,7 @@ impl Walk {
                     (ok, alt[0][k]) = ((x - 18.0).abs() < 1.2, 1.5_f32.max(g));
                 }
                 for (e, d) in t.decks.iter().enumerate().filter(|q| q.1.open.get()) {
-                    if let Some(y) = d.over(x, z, -0.3) {
+                    if let Some(y) = d.over(x, z, 0.4).filter(|_| d.local(x, z).1.abs() < d.w * 0.5 - 0.75) {
                         alt[e + 1][k] = y;
                         free[e + 1][k] = y > g - 0.25;
                         // під помостом треба випростатися
@@ -1433,7 +1447,7 @@ impl Walk {
         }
         for q in &w.blockers {
             // колони й стіни однаково займають землю, а поміст лише коли стоять поруч за висотою
-            let r = q[2].min(14.0) + 0.55;
+            let r = q[2].min(14.0) + 0.62;
             for j in (q[1] - r).ceil() as i32..=(q[1] + r).floor() as i32 {
                 for i in (q[0] - r).ceil() as i32..=(q[0] + r).floor() as i32 {
                     if dist2(i as f32, j as f32, q[0], q[1]) < r && i.abs() < h && j.abs() < h {
@@ -1478,7 +1492,8 @@ impl Walk {
                     if e != l && ((l > 0 && !tip(l, k)) || (e > 0 && !tip(e, n))) {
                         continue;
                     }
-                    if (alt[e][n as usize] - alt[l][k as usize]).abs() > 1.15 {
+                    // на поміст і з нього ступають, а не вилазять: збоку він як висока сходинка
+                    if (alt[e][n as usize] - alt[l][k as usize]).abs() > if e == l { if dx * dz == 0 { 0.8 } else { 1.05 } } else { 0.34 } {
                         continue;
                     }
                     if l > 0 && e == 0 && t.decks[l - 1].over((n % m - h) as f32, (n / m - h) as f32, 0.0).is_some_and(|y| (y - alt[0][n as usize]).abs() > 0.5) {
@@ -1553,10 +1568,4 @@ pub fn wanted(d: &'static LandDef) -> Vec<(String, f32, f32, f32)> {
         l.extend(s.spots.iter().enumerate().map(|(k, q)| (format!("завдання {} місце {k}", s.id), q.x, q.z, 2.2)));
     }
     l
-}
-#[allow(dead_code)]
-type Unused = Map<Look>;
-#[allow(dead_code)]
-fn _keep() -> (f32, bool) {
-    (y(0.0, 0.0), g::found("") || g().day > 0 || ground().h > 0 || col4([0.0; 4]).a > 0.0)
 }

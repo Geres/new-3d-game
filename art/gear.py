@@ -276,6 +276,9 @@ def beard_long():
 
 
 # =============== КРИЛА (від spine_03, за спиною) ===============
+def sweep(m, a):
+    """Відводить ліве крило назад: збоку теж видно площину, а не ребро."""
+    o = V(.05, .0, -.12); return move(move(m, -o), o, rot(y=a))
 def wing_feather(span=1.05, c1=(.72, .68, .60), c2=(.62, .42, .16), n=15, up=.32, tipc=None):
     """Ліве пір'яне крило: кістка, три ряди пер."""
     r = np.random.default_rng(8); A0 = V(.05, .06, -.13); E = V(span * .36, up + .10, -.20); W = V(span * .74, up * .72, -.24); T = V(span, up * .15, -.25); L = [add(curve([A0, E, W, T], [.030, .034, .026, .006]), c1, 0, lambda p: .85 + .2 * noise(p, 30))]
@@ -287,12 +290,12 @@ def wing_feather(span=1.05, c1=(.72, .68, .60), c2=(.62, .42, .16), n=15, up=.32
             cc2 = c2 if row < 2 and tipc is None else tipc or cc; L.append(add(ell(q, (wd * span * (1.12 + .25 * t), l * .56, .0092 * span ** .5), R), cc, .001, (lambda b, u, l, cc, c2: lambda p: 1 + (ss(l * .55, l * .95, (p - b) @ u))[:, None] * (np.array(c2[:3]) / np.array(cc[:3]) - 1))(b, u, l, cc, cc2)))
     return mesh(L, (-.01, -span * .72, -.33), (span * 1.72, up + span * .34, -.08), .0072 * span, 11000, .03)
 @gear
-def wings_white(): return twin(wing_feather(.98, up=.56))
+def wings_white(): return twin(sweep(wing_feather(.98, up=.56), 32))
 @gear
-def wings_gold(): return twin(wing_feather(1.12, (.66, .47, .20), (.72, .36, .06, METAL), 17, .74))
+def wings_gold(): return twin(sweep(wing_feather(1.12, (.66, .47, .20), (.72, .36, .06, METAL), 17, .74), 34))
 @gear
 def wings_fire():
-    a = twin(wing_feather(.92, (.95, .20, .03, .05), (1., .50, .10, .0), 13, .82)); b = move(twin(wing_feather(.82, (.85, .13, .02, .05), (1., .40, .06, .0), 12, .22)), (0, -.06, -.03), rot(x=0)); c = move(twin(wing_feather(.62, (.75, .09, .015, .05), (1., .32, .04, .0), 10, -.25)), (0, -.16, .0)); return join(a, b, c)
+    a = twin(sweep(wing_feather(.92, (.95, .20, .03, .05), (1., .50, .10, .0), 13, .82), 42)); b = move(twin(sweep(wing_feather(.82, (.85, .13, .02, .05), (1., .40, .06, .0), 12, .22), 30)), (0, -.06, -.03), rot(x=0)); c = move(twin(sweep(wing_feather(.62, (.75, .09, .015, .05), (1., .32, .04, .0), 10, -.25), 18)), (0, -.16, .0)); return join(a, b, c)
 def wing_bat(span=1.1, c=(.18, .02, .02), bone=(.05, .02, .02, GLOSS), up=.45, tear=0., fingers=4):
     """Ліве перетинчасте крило."""
     A0 = V(.05, .05, -.12); E = V(span * .30, up * .55, -.22); W = V(span * .52, up, -.22); F = [V(span * x, y * span, -.25) for x, y in ((1.02, .22), (.92, -.16), (.68, -.42), (.38, -.55))][:fingers]
@@ -313,11 +316,11 @@ def wing_bat(span=1.1, c=(.18, .02, .02), bone=(.05, .02, .02, GLOSS), up=.45, t
         return np.maximum(d, np.abs(p[:, 2] - z) - .0085 * span ** .4)
     L.append(add(web, c, .004, lambda p: (.45 + .75 * noise(p * [1, 1, .1], 9)) * (.75 + .35 * noise(p, 45)))); return mesh(L, (-.01, -span * .66, -.36), (span * 1.08, up + span * .2, -.05), .0085 * span ** .6, 8500, .04)
 @gear
-def wings_bat(): return twin(wing_bat(1.0, up=.70))
+def wings_bat(): return twin(sweep(wing_bat(1.0, up=.70), 36))
 @gear
-def wings_imp(): return twin(wing_bat(.62, (.24, .035, .02), up=.26, fingers=3))
+def wings_imp(): return twin(sweep(wing_bat(.62, (.24, .035, .02), up=.26, fingers=3), 30))
 @gear
-def wings_arch(): return twin(wing_bat(1.42, (.13, .010, .012), up=1.22, tear=.3))
+def wings_arch(): return twin(sweep(wing_bat(1.42, (.13, .010, .012), up=1.22, tear=.3), 38))
 @gear
 def wings_moth():
     """Крильця дивоцвіту для Матері Пущі: листя замість пір'я."""

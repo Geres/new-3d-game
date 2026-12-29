@@ -101,7 +101,7 @@ pub fn input(e: &Gd<InputEvent>) -> bool {
         let mut l = vec![];
         buttons(&top.upcast(), &mut l);
         let text = |b: &Gd<Button>| b.get_text().to_string();
-        if let Some(b) = l.last_mut().filter(|b| ["Готово", "Ще подумаю", "Закрити", "Далі", "Відступити", "Вийти", "Бувай", "Назад", "Мандрувати далі"].contains(&text(b).as_str())) {
+        if let Some(b) = l.last_mut().filter(|b| ["Готово", "Ще подумаю", "Закрити", "Далі", "Відступити", "Вийти", "Бувай", "Назад", "Мандрувати далі", "Відійти", "Лишитися тут", "Ще побуду тут"].contains(&text(b).as_str())) {
             b.emit_signal("pressed", &[]);
         } else if let Some(b) = l.first_mut().filter(|b| text(b) == "Продовжити") {
             b.emit_signal("pressed", &[]);
@@ -600,6 +600,7 @@ pub async fn army() {
         if std::mem::take(&mut rebuild) {
             clear_kids(&body);
             let lists = [g().army.clone(), g().reserve.clone()];
+            let kin = crate::views::kin_row();
             let mut focus_to: Option<Gd<Button>> = None;
             for k in 0..2 {
                 let l = &lists[k];
@@ -611,7 +612,7 @@ pub async fn army() {
                 } else {
                     // резерв на 40 загонів прокручується за виділенням
                     let r = grid(8, 5, 5);
-                    scroll(&mut body, 0.0, 144.0).add_child(&r);
+                    scroll(&mut body, 0.0, if kin.is_some() { 110.0 } else { 144.0 }).add_child(&r);
                     r
                 };
                 let first = 0;
@@ -628,9 +629,9 @@ pub async fn army() {
                     row.add_child(&b);
                 }
                 if k == 0
-                    && let Some(r) = crate::views::kin_row()
+                    && let Some(r) = &kin
                 {
-                    body.add_child(&r);
+                    body.add_child(r);
                 }
             }
             match focus_to {
