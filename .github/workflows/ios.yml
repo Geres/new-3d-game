@@ -87,6 +87,16 @@ jobs:
           cd $GITHUB_WORKSPACE/out && zip -qry PopilIPrysiaha-iPhone.ipa Payload && rm -rf Payload && ls -la
       - uses: actions/upload-artifact@v4
         with: {name: ios, path: out/PopilIPrysiaha-iPhone.ipa, compression-level: 0, if-no-files-found: error}
+      - name: Запакувати проєкт для Xcode
+        run: |
+          cd game/build/ios; ls
+          # підпис вибирає сам гравець у Xcode
+          perl -pi -e 's/DEVELOPMENT_TEAM = [^;]*;/DEVELOPMENT_TEAM = "";/; s/(CODE_SIGN_IDENTITY[^=]*) = [^;]*;/$1 = "Apple Development";/; s/PROVISIONING_PROFILE(_SPECIFIER)? = [^;]*;/PROVISIONING_PROFILE$1 = "";/; s/CODE_SIGN_STYLE = [^;]*;/CODE_SIGN_STYLE = Automatic;/' Popil.xcodeproj/project.pbxproj
+          grep -nE "SIGN|TEAM|PROVISION|BUNDLE_ID" Popil.xcodeproj/project.pbxproj; plutil -lint Popil.xcodeproj/project.pbxproj
+          cp $GITHUB_WORKSPACE/dist/iPhone-yak-postavyty.txt Yak-postavyty.txt
+          D=/tmp/x/PopilIPrysiaha-iPhone; mkdir -p $D; cp -R . $D/; cd /tmp/x && zip -qry -1 $GITHUB_WORKSPACE/out/PopilIPrysiaha-iPhone-Xcode.zip PopilIPrysiaha-iPhone && ls -la $GITHUB_WORKSPACE/out
+      - uses: actions/upload-artifact@v4
+        with: {name: iosx, path: out/PopilIPrysiaha-iPhone-Xcode.zip, compression-level: 0, if-no-files-found: error}
       # спрацює, щойно власник сам додасть у Secrets свій ключ App Store Connect; без нього цей крок пропускається
       - name: Підписати й надіслати в TestFlight
         env:
@@ -103,3 +113,17 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :method string app-store-connect" -c "Add :destination string upload" -c "Add :teamID string $TEAM" -c "Add :signingStyle string automatic" -c "Add :testFlightInternalTestingOnly bool true" /tmp/e.plist
           xcodebuild -exportArchive -archivePath /tmp/Popil.xcarchive -exportOptionsPlist /tmp/e.plist -exportPath /tmp/exp "${AUTH[@]}" 2>&1 | tail -30
           exit ${PIPESTATUS[0]}
+
+  publish:
+    name: Опублікувати для iPhone
+    needs: ios
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: iosx, path: out}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: for i in 1 2 3; do gh release upload latest out/PopilIPrysiaha-iPhone-Xcode.zip --clobber && exit 0; sleep 10; done; exit 1
