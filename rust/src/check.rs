@@ -1913,6 +1913,21 @@ async fn pet() {
     }
     assert!((g().gold, g().herbs) != was, "помічник нічого не знайшов");
     godot_print!("PET: вдача й знахідки працюють");
+    // усі четверо туляться до героя, що стоїть, і зіскакують, коли він рушає
+    for id in &ids {
+        pt::take(*id);
+        pt::drop_all();
+        let here = on(q.x + 6.0, q.z + 8.0) + v3(0.0, 0.15, 0.0);
+        pm().place(here);
+        for _ in 0..400 {
+            pt::follow(0.05);
+        }
+        for i in 0..80 {
+            pm().place(here + v3(0.15 * i as f32, 0.0, 0.0));
+            pt::follow(0.05);
+        }
+        godot_print!("PET {id}: тулиться й зіскакує");
+    }
     // удар навздогін; без помічника, бо важка хода грифеняти сковує ворогів
     gm().pet = None;
     army(&[("militia", 8), ("swords", 8)]);

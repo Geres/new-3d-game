@@ -196,18 +196,31 @@ jobs:
         with:
           name: mac
           path: out
-      - name: Прибрати файли старої розкладки
+      - name: Вивантажити лише змінені файли
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          for f in PopilIPrysiaha.exe popil.dll; do gh release delete-asset latest $f -y -R ${{ github.repository }} || true; done
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: Попіл і Присяга ${{ needs.build.outputs.ver }}
-          body: |
-            **Windows:** завантажте **PopilIPrysiaha-Windows.zip**, розпакуйте всю папку й запустіть PopilIPrysiaha.exe. Далі гра оновлюється частинами: запустіть Onovyty-hru.cmd.
-            **Mac (M1 і новіші, macOS 12+):** завантажте **PopilIPrysiaha-Mac.zip**, розпакуйте й перетягніть програму в «Програми». Перший запуск описано у файлі поруч із нею.
-            **Файли part-…zip** — розділи гри, їх завантажує оновлення, вручну вони не потрібні.
-            **Steam Deck:** у режимі робочого стола завантажте **Install-PopilIPrysiaha.desktop**, двічі натисніть і підтвердьте запуск. Гра з'явиться в бібліотеці Steam, у розділі «Не зі Steam», і далі оновлюватиметься сама.
-          files: out/*
+          gh release view latest > /dev/null 2>&1 || gh release create latest -t "Попіл і Присяга" -n ""
+          gh api repos/$GH_REPO/releases/tags/latest --jq '.assets[]|"\(.name) \(.digest)"' > old.txt
+          cd out
+          # файл із тим самим відбитком уже лежить у випуску
+          for f in *; do grep -qxF "$f sha256:$(sha256sum "$f" | cut -d' ' -f1)" ../old.txt && echo "без змін: $f" || echo "$f" >> ../new.txt; done
+          up() { for i in 1 2 3; do gh release upload latest "$1" --clobber && echo "вивантажено: $1" && return; sleep 10; done; return 1; }
+          export -f up
+          # великі файли паралельно, а списки версій останніми: гра не побачить оновлення, доки його частин немає
+          touch ../new.txt
+          grep -vE '^(parts|version)\.json$' ../new.txt | xargs -r -d '\n' -P 6 -I{} bash -c 'up "{}"'
+          for f in parts.json version.json; do grep -qx $f ../new.txt && up $f || ! grep -qx $f ../new.txt; done
+      - name: Назва й опис випуску
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > body.md <<'TXT'
+          **Windows:** завантажте **PopilIPrysiaha-Windows.zip**, розпакуйте всю папку й запустіть PopilIPrysiaha.exe. Далі гра оновлюється частинами: запустіть Onovyty-hru.cmd.
+          **Mac (M1 і новіші, macOS 12+):** завантажте **PopilIPrysiaha-Mac.zip**, розпакуйте й перетягніть програму в «Програми». Перший запуск описано у файлі поруч із нею.
+          **Файли part-…zip** — розділи гри, їх завантажує оновлення, вручну вони не потрібні.
+          **Steam Deck:** у режимі робочого стола завантажте **Install-PopilIPrysiaha.desktop**, двічі натисніть і підтвердьте запуск. Гра з'явиться в бібліотеці Steam, у розділі «Не зі Steam», і далі оновлюватиметься сама.
+          TXT
+          gh release edit latest --title "Попіл і Присяга ${{ needs.build.outputs.ver }}" --notes-file body.md

@@ -111,9 +111,9 @@ pub fn heard() -> Vec<(&'static str, f32)> {
     l
 }
 /// Усі назви груп: для перевірки, що кожен файл на місці.
-pub const ALL: [&str; 45] = [
+pub const ALL: [&str; 46] = [
     "step", "hoof", "blade", "hurt", "fall", "bow", "arrow", "coins", "page", "click", "error", "ok", "magic", "fire", "chest", "thunder", "horn", "cloth", "wood", "step_snow", "step_stone", "step_sand", "step_wood", "step_water",
-    "hoof_stone", "v_growl", "v_roar", "v_beast", "v_screech", "v_hiss", "v_moan", "v_croak", "v_stone", "v_buzz", "v_ghost", "heavy", "whoosh", "xbow", "clank", "v_crow", "v_sparrow", "s_ice", "s_zap", "s_burn", "s_leaves",
+    "hoof_stone", "v_growl", "v_roar", "v_beast", "v_screech", "v_hiss", "v_moan", "v_croak", "v_stone", "v_buzz", "v_ghost", "heavy", "whoosh", "xbow", "clank", "v_crow", "v_sparrow", "purr", "s_ice", "s_zap", "s_burn", "s_leaves",
 ];
 pub fn there(n: &str) -> bool {
     !set(n).is_empty() && set(n).iter().all(|f| ResourceLoader::singleton().exists(&format!("res://assets/sfx/{f}.ogg")) || crate::files::home().join(format!("sounds/{f}.ogg")).exists())

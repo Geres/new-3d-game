@@ -261,7 +261,8 @@ pub fn sense() -> Option<f32> {
 }
 /// Малюк, підліток, дорослий.
 pub fn size(l: i32) -> f32 {
-    0.4 + 0.062 * (l.min(10) - 1) as f32 + 0.018 * (l - 10).max(0) as f32
+    // навіть легенда лишається звіром при нозі, а не верховим
+    0.4 + 0.02 * (l.min(10) - 1) as f32 + 0.007 * (l - 10).max(0) as f32
 }
 pub fn age(l: i32) -> &'static str {
     match l {
@@ -411,7 +412,7 @@ impl Pup {
         self.last = at;
         self.still = if moved || mounted || prey { 0.0 } else { self.still + dt };
         let pos = self.node.get_position();
-        let want = self.still > 3.0 && (self.perch > 0.0 || dist2(pos.x, pos.z, at.x, at.z) < 3.4);
+        let want = self.still > 3.0 && (self.perch > 0.0 || dist2(pos.x, pos.z, at.x, at.z) < 5.6);
         if !want && self.perch <= 0.0 {
             return false;
         }
@@ -474,7 +475,7 @@ impl Pup {
                 _ => snd::pitched("v_stone", 0.12, 1.6),
             }
         }
-        let turn = Quaternion::from_axis_angle(Vector3::UP, self.face).slerp(turn, k);
+        let turn = Quaternion::from_axis_angle(Vector3::UP, self.face).normalized().slerp(turn.normalized(), k).normalized();
         let arc = v3(0.0, (self.perch * PI).sin() * hop, 0.0);
         self.node.set_transform(Transform3D::new(Basis::from_quaternion(turn).scaled(Vector3::ONE * s), self.from.lerp(spot, k) + arc));
         if self.perch <= 0.0 {
@@ -557,7 +558,7 @@ pub fn follow(dt: f32) {
         (p.pos(), if p.mounted { p.horse.get_rotation().y } else { p.vis.get_rotation().y }, p.mounted)
     };
     // торби й прапорці поруч помічник підбирає сам
-    let reach = 13.0 + 1.2 * mine.1 as f32;
+    let reach = 26.0 + 2.4 * mine.1 as f32;
     let prey = {
         let w = w();
         w.uses.iter().filter_map(|u| match &u.act {
@@ -574,7 +575,7 @@ pub fn follow(dt: f32) {
         if q.ride(at, up, prey.is_some(), dt) {
             return None;
         }
-        let to = at + Basis::from_axis_angle(Vector3::UP, yaw) * if up { v3(2.4, 0.0, -0.4) } else { v3(1.5, 0.0, -0.9) };
+        let to = at + Basis::from_axis_angle(Vector3::UP, yaw) * if up { v3(4.4, 0.0, -0.8) } else { v3(3.0, 0.0, -1.8) };
         let to = prey.map_or(to, |t| t.1);
         let mut pos = q.node.get_position();
         if let Some((k, t)) = prey
@@ -584,13 +585,15 @@ pub fn follow(dt: f32) {
         }
         let gap = v3(to.x - pos.x, 0.0, to.z - pos.z);
         let d = gap.length();
-        if d > 30.0 {
+        // задалеко лишається тільки після стрибка героя між місцями
+        let far = reach + 20.0;
+        if d > far {
             pos = to;
         }
         let go = d > if q.run > 0 || prey.is_some() { 0.6 } else { 1.8 };
         let mut pace = 0;
-        if go && d <= 30.0 {
-            let v = (d * 2.4).clamp(1.6, if up { 24.0 } else { 11.0 });
+        if go && d <= far {
+            let v = (d * 2.4).clamp(1.6, if up { 24.0 } else if prey.is_some() { 14.0 } else { 11.0 });
             pace = if v > if q.run == 2 { 2.6 } else { 3.6 } { 2 } else { 1 };
             let step = (v * dt).min(d);
             pos += gap / d * step;
