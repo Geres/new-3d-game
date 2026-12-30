@@ -82,13 +82,6 @@ jobs:
           X=$(ls out/app/PopilIPrysiaha.app/Contents/MacOS/*); file "$X"
           one() { perl -e 'alarm 500; exec @ARGV' "$X" --headless -- --check=$1 > /tmp/$1.log 2>&1 || true; }
           for c in first saves quest; do one $c; tail -15 /tmp/$c.log | cut -c1-220; grep -q "CHECK DONE" /tmp/$c.log; ! grep -qi panic /tmp/$c.log; done
-      # тут, а не окремим завданням: не чекаємо ні збереження кешу, ні ще одного сервера
-      - name: Опублікувати Mac одразу
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: for i in 1 2 3; do gh release upload latest out/PopilIPrysiaha-Mac.zip --clobber && exit 0; sleep 10; done; exit 1
       - name: Знімки з вікном
         if: contains(github.event.head_commit.message, 'знімки')
         continue-on-error: true
