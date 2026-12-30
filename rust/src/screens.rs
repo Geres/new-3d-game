@@ -3429,13 +3429,14 @@ pub async fn mates() -> Option<Id> {
 enum PetEv {
     Look(Id),
     Take,
+    Dress,
     Done,
 }
 /// Вікно помічника: рівень, вміння, вдача й заміна. Повертає true, якщо час обрати вдачу.
 pub async fn pets() -> bool {
     use crate::pet;
     let mut w = Win::open(0.45);
-    let mut v = w.center(1080.0);
+    let mut v = w.center(1220.0);
     let ch: Chan<PetEv> = Chan::new();
     heading(&mut v, "Помічник");
     let mut h = hb(18);
@@ -3443,12 +3444,14 @@ pub async fn pets() -> bool {
     let mut l = vb(6);
     h.add_child(&l);
     let mut info = vb(8);
-    min_size(&info, 600.0, 470.0);
+    min_size(&info, 870.0, 470.0);
     h.add_child(&info);
     let mut f = hb(20);
     v.add_child(&f);
     f.add_child(&hint("ui_accept", "Покликати із собою", 19).0);
     f.add_child(&spacer());
+    let c = ch.clone();
+    f.add_child(&button("Гардероб", 170.0, move || c.send(PetEv::Dress)));
     let c = ch.clone();
     let done = button("Закрити", 160.0, move || c.send(PetEv::Done));
     f.add_child(&done);
@@ -3465,7 +3468,7 @@ pub async fn pets() -> bool {
         if std::mem::take(&mut rebuild) {
             clear_kids(&l);
             for (id, d) in &db().c.pets {
-                let (mut b, mut q) = row_button(400.0, 78.0, 6);
+                let (mut b, mut q) = row_button(310.0, 78.0, 6);
                 q.add_child(&pic(&pet::unit_id(id), 62.0));
                 let mut t = vb(-2);
                 t.set_alignment(AlignmentMode::CENTER);
@@ -3499,18 +3502,45 @@ pub async fn pets() -> bool {
                     q.add_child(&bar(xp as f32, pet::need(lv) as f32, GOLD, 320.0, 14.0));
                     q.add_child(&label(&format!("досвід {xp}/{}", pet::need(lv)), 18, DIM));
                 }
-                info.add_child(&wrap(&d.bio, 590.0, 20, TEXT));
+                info.add_child(&wrap(&d.bio, 860.0, 18, DIM));
+                let mut two = hb(20);
+                info.add_child(&two);
+                let (mut act, mut pas) = (vb(5), vb(5));
+                two.add_child(&act);
+                two.add_child(&pas);
+                act.add_child(&strong("Бойові вміння", 20, GOLD));
+                pas.add_child(&strong("Пасивні вміння", 20, GOLD));
                 for (a, n) in d.acts.iter().zip(pet::OPEN) {
                     let e = &db().m.acts[a];
                     let have = lv >= n;
-                    let mut q = hb(10);
-                    info.add_child(&q);
-                    q.add_child(&won_pic(&format!("ac_{a}"), &e.icon, have, 48.0));
-                    let mut t = vb(0);
+                    let mut q = hb(9);
+                    act.add_child(&q);
+                    q.add_child(&won_pic(&format!("ac_{a}"), &e.icon, have, 42.0));
+                    let mut t = vb(-1);
                     q.add_child(&t);
-                    t.add_child(&strong(&if have { format!("{} (раз на {} р.)", e.name, e.cd) } else { format!("{}: з {n} рівня", e.name) }, 19, if have { GOLD } else { DIM }));
-                    let k = pet::power_at(a, lv.max(n), way.is_some_and(|q| q == "wild"));
-                    t.add_child(&wrap(&e.text.replace('%', &k.to_string()), 530.0, 18, DIM));
+                    let cd = if g().pet == Some(id) { pet::wait(a, e.cd) } else { e.cd };
+                    let (r, used, need) = pet::rank_of(a);
+                    t.add_child(&strong(&if have { format!("{}, ранг {r} (раз на {cd} р.)", e.name) } else { format!("{}: з {n} рівня", e.name) }, 17, if have { GOLD } else { DIM }));
+                    let wild = way.is_some_and(|q| q == "wild");
+                    let k = pet::power_at(a, lv.max(n), wild);
+                    t.add_child(&wrap(&e.text.replace('%', &k.to_string()), 375.0, 15, DIM));
+                    // скільки разів ще застосувати і що це дасть
+                    if have {
+                        let mut z = hb(8);
+                        t.add_child(&z);
+                        if need > 0 {
+                            z.add_child(&bar(used as f32, need as f32, rgb(0.5, 0.85, 0.45), 70.0, 8.0));
+                        }
+                        z.add_child(&label(&pet::next_text(a, lv, wild), 14, rgb(0.65, 0.95, 0.6)));
+                    }
+                }
+                for q in &pet::gifts(&id) {
+                    let have = lv >= q.0;
+                    let name = q.2;
+                    let mut t = vb(-1);
+                    pas.add_child(&t);
+                    t.add_child(&strong(&if have { name.to_string() } else { format!("{name}: з {} рівня", q.0) }, 17, if have { GOLD } else { DIM }));
+                    t.add_child(&wrap(&q.3.replace('%', &pet::gift_power(q.1, &id, lv.max(q.0)).to_string()), 415.0, 15, DIM));
                 }
                 let st: Vec<(Id, i32)> = {
                     let mut s = g().clone();
@@ -3522,11 +3552,15 @@ pub async fn pets() -> bool {
                     Some(q) => format!("Вдача: {}. {}.", q.name.to_lowercase(), q.text),
                     None => format!("Вдача проявиться на {} рівні.", pet::WAY),
                 };
-                info.add_child(&wrap(&t, 590.0, 18, DIM));
+                let t = match g().petpath.get(&id) {
+                    Some(k) => t + &pet::paths(&id).iter().find(|q| *k == *q.0).map_or(String::new(), |q| format!(" {}: {}.", q.1, q.2)),
+                    None => format!("{t} Ким він виросте, вирішиш на {} рівні.", pet::PATH),
+                };
+                info.add_child(&wrap(&t, 860.0, 17, DIM));
             }
             PetEv::Take => {
                 if g().pet == Some(at) {
-                    if pet::level(&at) >= pet::WAY && !g().petways.contains_key(&at) {
+                    if pet::level(&at) >= pet::WAY && !g().petways.contains_key(&at) || pet::level(&at) >= pet::PATH && !g().petpath.contains_key(&at) {
                         break true;
                     }
                     continue;
@@ -3536,11 +3570,107 @@ pub async fn pets() -> bool {
                 toast(format!("{} іде з тобою", pet::def(&at).name));
                 rebuild = true;
             }
+            PetEv::Dress => {
+                wardrobe().await;
+                ch.send(PetEv::Look(at));
+            }
             PetEv::Done => break false,
         }
     };
     w.close();
     r
+}
+/// Гардероб: ліворуч речі всіх звірів і коні, праворуч жива постать, що крутиться у вибраному.
+pub async fn wardrobe() {
+    use crate::kit;
+    let mut w = Win::open(0.55);
+    let mut v = w.center(1180.0);
+    let ch: Chan<Option<usize>> = Chan::new();
+    let go: Chan<()> = Chan::new();
+    heading(&mut v, "Гардероб");
+    let mut h = hb(20);
+    v.add_child(&h);
+    let mut sc = ScrollContainer::new_alloc();
+    min_size(&sc, 440.0, 540.0);
+    sc.set_follow_focus(true);
+    sc.set_horizontal_scroll_mode(scroll_container::ScrollMode::DISABLED);
+    h.add_child(&sc);
+    let mut l = vb(5);
+    expand(&l);
+    sc.add_child(&l);
+    let mut side = vb(8);
+    h.add_child(&side);
+    let mut booth = views::HeroView::new(680.0, 400.0);
+    side.add_child(&booth.node);
+    let mut info = vb(5);
+    min_size(&info, 680.0, 120.0);
+    side.add_child(&info);
+    let mut marks: Vec<Gd<Label>> = vec![];
+    let mut first: Option<Gd<Button>> = None;
+    let mine = g().pet;
+    let mut last = "";
+    for (i, p) in kit::PIECES.iter().enumerate() {
+        if p.1 != last {
+            last = p.1;
+            l.add_child(&strong(&if p.1 == "horse" { "Кінь".to_string() } else { crate::pet::def(p.1).name.clone() }, 21, GOLD));
+        }
+        let (mut b, mut q) = row_button(415.0, 46.0, 6);
+        let have = kit::owned(p.0);
+        let mut n = label(p.3, 19, if have { TEXT } else { DIM });
+        expand(&n);
+        n.set_vertical_alignment(godot::global::VerticalAlignment::CENTER);
+        q.add_child(&n);
+        let m = strong("", 16, GOLD);
+        q.add_child(&m);
+        marks.push(m);
+        send(&b, "focus_entered", &ch, Some(i));
+        let c = go.clone();
+        let h2 = ch.clone();
+        on(&b, "pressed", move || {
+            c.send(());
+            h2.send(Some(i));
+        });
+        l.add_child(&b);
+        if first.is_none() && mine.is_some_and(|m| m == *p.1) || i == 0 {
+            first = Some(b.clone());
+        }
+        let _ = &mut b;
+    }
+    let mut f = hb(20);
+    v.add_child(&f);
+    f.add_child(&hint("ui_accept", "Вдягнути або зняти", 19).0);
+    f.add_child(&spacer());
+    let c = ch.clone();
+    f.add_child(&button("Закрити", 160.0, move || c.send(None)));
+    if let Some(mut b) = first {
+        b.grab_focus();
+    }
+    let mut shown = String::new();
+    while let Some(i) = ch.recv().await {
+        let p = &kit::PIECES[i];
+        if go.try_recv().is_some() {
+            if kit::owned(p.0) {
+                kit::toggle(p.0);
+                snd::play("cloth", 0.7);
+            } else {
+                snd::play("error", 0.5);
+            }
+        }
+        for (m, q) in marks.iter_mut().zip(&kit::PIECES) {
+            m.set_text(if kit::worn(q.0) { "вдягнено" } else if kit::owned(q.0) { "" } else { "не знайдено" });
+        }
+        let now = format!("{}{}", p.0, kit::rev());
+        if now != shown {
+            shown = now;
+            booth.try_on(p.1, p.0);
+        }
+        clear_kids(&info);
+        let slot = kit::SLOTS.iter().find(|s| s.0 == p.2).unwrap().1;
+        info.add_child(&title(p.3, 26, GOLD));
+        info.add_child(&wrap(p.4, 670.0, 19, TEXT));
+        info.add_child(&strong(&format!("Місце: {slot}. {}", kit::text(p)), 18, rgb(0.7, 0.9, 1.0)));
+    }
+    w.close();
 }
 /// Підсумок історії.
 pub async fn finale() {

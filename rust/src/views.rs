@@ -68,6 +68,23 @@ impl HeroView {
         st.pivot.set_rotation(v3(0.0, 0.4, 0.0));
         HeroView { node, st }
     }
+    /// Звір або кінь у цій речі, навіть якщо її ще не знайдено.
+    pub fn try_on(&mut self, who: &str, id: &str) {
+        clear_kids(&self.st.pivot);
+        let k: crate::db::Id = format!("{who}_{}", crate::kit::piece(id).2).as_str().into();
+        let old = g::gm().outfit.insert(k, id.into());
+        let m = if who == "horse" { hero::make_horse() } else { crate::pet::figure(who) };
+        match old {
+            Some(o) => g::gm().outfit.insert(k, o),
+            None => g::gm().outfit.shift_remove(&k),
+        };
+        self.st.pivot.add_child(&m);
+        art::play(&m, if who == "horse" { "Idle" } else { &db::unit(&crate::pet::unit_id(who)).idle }, 0.0, 1.0);
+        let b = art::bounds(&m);
+        let r = (b.size.length() * 0.5).max(0.2);
+        let c = v3(0.0, b.position.y + b.size.y * 0.5, 0.0);
+        look_from(&mut self.st.cam, c + v3(0.0, r * 0.45, r * 3.4), c);
+    }
     pub fn redress(&mut self, horse: bool) {
         clear_kids(&self.st.pivot);
         let h = if horse { hero::make_horse() } else { hero::make_hero() };

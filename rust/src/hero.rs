@@ -157,16 +157,20 @@ pub fn battle_hero() -> Gd<Node3D> {
 }
 
 pub fn make_horse() -> Gd<Node3D> {
-    let h = coat([0.17, 0.1, 0.065], rgb(0.035, 0.026, 0.022));
+    let h = art::animal(&Look { file: Some("horse.glb".into()), ..Look::default() });
     tack(&h);
     h
 }
 /// Кінь із мастю: колір множиться на текстуру шерсті.
 fn coat(c: [f32; 3], hair: Color) -> Gd<Node3D> {
     let h = art::animal(&Look { file: Some("horse.glb".into()), ..Look::default() });
-    for mut m in art::meshes(&h) {
+    dye(&h, c, hair, None);
+    h
+}
+fn dye(h: &Gd<Node3D>, c: [f32; 3], hair: Color, skin: Option<Id>) {
+    for mut m in art::meshes(h).into_iter().take(1) {
         for i in 0..m.get_mesh().unwrap().get_surface_count() {
-            let Some(mt) = m.get_active_material(i) else { continue };
+            let Some(mt) = m.get_mesh().unwrap().surface_get_material(i) else { continue };
             let mut n: Gd<BaseMaterial3D> = mt.duplicate_resource().cast();
             match mt.get_name().to_string().as_str() {
                 "horse_coat" => {
@@ -183,10 +187,10 @@ fn coat(c: [f32; 3], hair: Color) -> Gd<Node3D> {
                 }
                 _ => {}
             }
+            crate::kit::glow(skin, &mt.get_name().to_string(), &mut n);
             m.set_surface_override_material(i, &n);
         }
     }
-    h
 }
 /// Масть: світлотінь шерсті лишається, колір новий.
 fn dyed(c: [f32; 3]) -> Gd<Texture2D> {
@@ -231,6 +235,10 @@ pub fn plain_horse(p: &[[f32; 4]]) -> Gd<Node3D> {
 }
 /// Сідло й попона: видно те, що вдягнено на коня.
 pub fn tack(h: &Gd<Node3D>) {
+    let skin = crate::kit::skin();
+    let (c, hair) = crate::kit::coat_of(skin);
+    dye(h, c, hair, skin);
+    crate::kit::adorn_horse(h, skin);
     let cloth = eq("h_cloth").and_then(|i| item(&i).col);
     let leather = eq("h_saddle").and_then(|i| item(&i).col).unwrap_or(rgb(0.3, 0.17, 0.09));
     tack::put_on(h, if cloth.is_some() { tack::Dress::Cloth } else { tack::Dress::Plain }, cloth.unwrap_or(rgb(0.3, 0.1, 0.08)).darkened(0.2), leather.darkened(0.15));

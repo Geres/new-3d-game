@@ -1336,7 +1336,7 @@ pub struct PetDef {
     /// Що дає героїні за кожні три рівні.
     pub stats: Map<i32>,
     /// Бойові вміння на 1, 4 і 7 рівнях.
-    pub acts: [Id; 3],
+    pub acts: Vec<Id>,
 }
 #[derive(Deserialize, Debug)]
 pub struct PetWay {

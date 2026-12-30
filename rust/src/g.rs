@@ -150,6 +150,13 @@ pub struct State {
     pub pet: Option<Id>,
     pub pets: Map<i32>,
     pub petways: Map<Id>,
+    /// Обрані поліпшення помічників.
+    pub petups: Map<i32>,
+    /// Знайдене вбрання звірів і вигляди коня; що з цього вдягнено.
+    pub wardrobe: Vec<Id>,
+    pub outfit: Map<Id>,
+    /// Ким помічник виріс на п'ятнадцятому рівні.
+    pub petpath: Map<Id>,
     pub petdig: f32,
     /// Чим закінчилася історія: 1 — варту прийнято, 2 — вогонь згашено.
     pub fin: i32,
@@ -251,6 +258,10 @@ impl Default for State {
             pet: None,
             pets: map(vec![]),
             petways: Map::new(),
+            petups: Map::new(),
+            wardrobe: vec![],
+            outfit: Map::new(),
+            petpath: Map::new(),
             petdig: 0.0,
             fin: 0,
             tally: Map::new(),
@@ -918,7 +929,7 @@ pub fn stat(k: &str) -> i32 {
         let full = s.side.get(&d.quests[1]).copied().unwrap_or(0) == 2;
         v += d.stats.get(k).copied().unwrap_or(0) * if full { 2 } else { 1 };
     }
-    v += crate::pet::stat(k, &s);
+    v += crate::pet::stat(k, &s) + crate::kit::stat(k, &s);
     v += crate::deeds::gives(k, &s.medals);
     boosts(|q, n| {
         if q.strip_prefix("stat.") == Some(k) {

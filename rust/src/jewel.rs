@@ -43,7 +43,7 @@ fn girth(l: &[Vector3], y: f32) -> Vec<f32> {
     (0..N).map(|k| (0..5).map(|d| r[(k + N + d - 2) % N]).fold(0.0, f32::max) * 0.55 + (0..5).map(|d| r[(k + N + d - 2) % N]).sum::<f32>() * 0.09).map(|r| r.clamp(0.08, 0.26)).collect()
 }
 /// Кріпить вузол до кістки; місце задано в осях постаті від землі.
-fn pin(sk: &mut Gd<Skeleton3D>, bone: &str, n: &Gd<Node3D>) {
+pub fn pin(sk: &mut Gd<Skeleton3D>, bone: &str, n: &Gd<Node3D>) {
     let i = sk.find_bone(bone);
     if i < 0 {
         return;
