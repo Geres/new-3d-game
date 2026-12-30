@@ -50,6 +50,9 @@ pub enum Act {
     Board,
     /// Стіл для гри в кості.
     Dice,
+    /// Скриня для проби вбрання та кравчиня для звірів.
+    Trial,
+    Tailor,
     /// Гніздо з малятами: вибір помічника.
     Nest,
     /// Вівтар: дар на вибір.
@@ -1714,6 +1717,13 @@ impl World {
         self.solid(6.0, 79.5, 1.5, 1.6);
         self.solid(3.6, 78.2, 0.45, 1.2);
         self.fire(on(-2.6, 81.5), 0.7, false);
+        // тестова скриня з усім вбранням: прибрати, коли речі розійдуться по завданнях
+        self.chest_at(on(-3.6, 77.4), 35.0, 0.6);
+        self.spot(Act::Trial, -3.6, 77.4, 2.8, "Тестова скриня: вбрання, коні, рівні");
+        // Оленка біля свого воза
+        self.npc(&folk("Female_Peasant", "Hair_Long", rgb(0.72, 0.5, 0.24)), 3.4, 82.6, -60.0, "Idle_Talking");
+        self.props(&[("props/Bag", 5.2, 83.6, 10.0, 1.0, 0.0), ("props/Stool", 4.4, 83.9, 60.0, 1.0, 0.0)], Color::WHITE);
+        self.spot(Act::Tailor, 3.4, 82.6, 2.8, "Поговорити: кравчиня Оленка");
     }
     fn people(&mut self) {
         self.npc(&noble("Hair_Beard Hair_SlickBack", rgb(0.8, 0.79, 0.76)), -29.0, 26.0, 160.0, "Idle_Talking");

@@ -508,7 +508,10 @@ impl Battle {
             .map(|id| {
                 let a = &db().m.acts[&id];
                 let n = battle::act_wait(self, &id);
-                Leaf { id, col: rgb(0.6, 0.95, 0.6), name: a.name.clone(), sub: if n > 0 { format!("Буде готове через {n} р.") } else { "Готове".into() }, text: g::act_text(&id), on: n == 0 }
+                let (r, have, need) = crate::pet::rank_of(&id);
+                let more = crate::pet::next_here(&id);
+                let part = if need > 0 { format!("ранг {r}, {have}/{need}") } else { format!("ранг {r}") };
+                Leaf { id, col: rgb(0.6, 0.95, 0.6), name: a.name.clone(), sub: if n > 0 { format!("Через {n} р., {part}") } else { format!("Готове, {part}") }, text: format!("{}\n\n{more}", g::act_text(&id)), on: n == 0 }
             })
             .collect();
         let name = g::g().pet.map_or(String::new(), |p| crate::pet::def(&p).name.clone());

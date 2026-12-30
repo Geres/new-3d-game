@@ -1793,11 +1793,11 @@ async fn petlook() {
     for id in ids.iter().filter(|q| std::env::var("PET").is_ok_and(|p| q.s() == p) || std::env::var("PET").is_err()) {
         pt::take(*id);
         let mut l = vec![];
-        for (k, n) in [1, 5, 10].into_iter().enumerate() {
+        for (k, n) in [1, 8, 14, 22, 30].into_iter().enumerate() {
             gm().pets.insert(*id, (1..n).map(pt::need).sum());
             let mut f = pt::figure(id);
             w().root.clone().add_child(&f);
-            f.set_position(on(q.x + 4.6 + 2.0 * k as f32, q.z + 6.0) + v3(0.0, pt::def(id).lift, 0.0));
+            f.set_position(on(q.x + 3.2 + 1.5 * k as f32, q.z + 6.0) + v3(0.0, pt::def(id).lift, 0.0));
             f.set_rotation(v3(0.0, 0.5, 0.0));
             crate::art::play(&f, &db::unit(&pt::unit_id(id)).idle, 0.0, 1.0);
             l.push(f);
@@ -1805,6 +1805,21 @@ async fn petlook() {
         pt::hide(true);
         at(q.x + 5.6, q.z + 7.5, 0.0, &format!("ages_{id}")).await;
         l.into_iter().for_each(|f| kill(Some(f)));
+    }
+    // герой стоїть, кіт на спині
+    pt::take("cat".into());
+    pt::hide(false);
+    for (n, l) in [("hug_a", 1), ("hug_b", 12), ("hug_c", 30)] {
+        gm().pets.insert("cat".into(), (1..l).map(pt::need).sum());
+        pt::drop_all();
+        for (k, yaw) in [(0, 0.0f32), (1, 2.2)] {
+            at(q.x + 4.0, q.z + 8.0, yaw, &format!("{n}_z")).await;
+            for _ in 0..90 {
+                pt::follow(0.05);
+            }
+            // за плечима: камера з боку спини або обличчя
+            snap(&format!("{n}{k}")).await;
+        }
     }
     gm().petways.insert(ids[1], "nose".into());
     window(async { screens::pets().await; }, "pet_win").await;
@@ -1817,7 +1832,7 @@ async fn pet() {
     assert!(w().side_marks().iter().any(|m| m.distance_to(q) < 0.5));
     go(|a| matches!(a, Act::Nest)).await;
     assert!(g().pet.is_some() && !w().uses.iter().any(|u| matches!(u.act, Act::Nest)));
-    let xp: i32 = (1..7).map(pt::need).sum();
+    let xp: i32 = (1..28).map(pt::need).sum();
     let ids: Vec<Id> = db().c.pets.keys().copied().collect();
     for id in &ids {
         pt::take(*id);
@@ -1827,10 +1842,13 @@ async fn pet() {
             pt::follow(0.1);
             at(q.x + 6.0, q.z + 8.0, PI * 0.8, &format!("pet_{id}_{n}")).await;
         }
-        assert!(pt::level(id) == 7 && pt::acts().len() == 3, "{id}: рівень {}", pt::level(id));
+        assert!(pt::level(id) == 28 && pt::acts().len() == pt::def(id).acts.len(), "{id}: рівень {}", pt::level(id));
         army(&[("swords", 6), ("archers", 6), ("berserks", 4)]);
         for (k, a) in pt::def(id).acts.iter().enumerate() {
             battle::start("farm".into(), None, 1.0, false);
+            for s in bm().stacks.iter_mut().filter(|s| s.side == 1) {
+                (s.n, s.n0) = (90, 90);
+            }
             my_turn().await;
             assert!(!gs::acts().contains(a) && pt::acts().contains(a));
             let turn = b().me();
@@ -1854,7 +1872,7 @@ async fn pet() {
             my_turn().await;
             godot_print!("PET {a}: сила {}, загонів {}→{}, свої {}→{}, вороги {}→{}, знову через {}", pt::power(a), was.0, b().alive(0).len(), was.1, sum(0), was.2, sum(1), battle::act_wait(&b(), a));
             assert!(b().me() == turn, "{a}: помічник забрав чужий хід");
-            if foe || *a == "pj_rain" {
+            if foe && !["pc_eyes", "pj_ring", "pg_stone"].contains(&a.s()) || *a == "pg_hail" || *a == "pj_rain" || *a == "pc_whirl" {
                 assert!(sum(1) < was.2);
             }
             {
@@ -1866,6 +1884,17 @@ async fn pet() {
             battle::close();
         }
     }
+    // вміння міцнішає рівно від обіцяної кількості вжитків
+    let act = pt::def("cat").acts[0];
+    gm().petups.clear();
+    let (r, _, need) = pt::rank_of(&act);
+    let was = pt::power(&act);
+    for k in 1..=need {
+        pt::fresh();
+        assert!(pt::used(act, 2) == (k == need).then_some(r + 1));
+    }
+    assert!(pt::power(&act) > was);
+    godot_print!("РІСТ: {} вжитків, сила {was} -> {}, {}", need, pt::power(&act), pt::next_here(&act));
     // вдача, приріст і знахідка
     pt::take("chick".into());
     let was = gs::stat("def");
@@ -1884,7 +1913,8 @@ async fn pet() {
     }
     assert!((g().gold, g().herbs) != was, "помічник нічого не знайшов");
     godot_print!("PET: вдача й знахідки працюють");
-    // удар навздогін
+    // удар навздогін; без помічника, бо важка хода грифеняти сковує ворогів
+    gm().pet = None;
     army(&[("militia", 8), ("swords", 8)]);
     battle::start("farm".into(), None, 1.0, false);
     my_turn().await;
@@ -2823,6 +2853,9 @@ async fn studio() {
     struct Thing {
         look: Option<db::Look>,
         hero: Option<String>,
+        /// Помічник або «horse» на рівні `lv` у вбранні `eq`.
+        pet: Option<String>,
+        lv: i32,
         eq: Vec<String>,
         scene: Option<String>,
         unit: Option<String>,
@@ -2842,6 +2875,8 @@ async fn studio() {
         fov: f32,
         #[serde(default)]
         bg: Option<[f32; 3]>,
+        #[serde(default)]
+        dim: Option<f32>,
         things: Vec<Thing>,
     }
     crate::life::craft_moves();
@@ -2856,12 +2891,26 @@ async fn studio() {
         let mut e = crate::faces::studio(&mut vp, Color::BLACK, true);
         let b = q.bg.unwrap_or([0.32, 0.34, 0.37]);
         e.set_bg_color(rgb(b[0], b[1], b[2]));
+        if let Some(k) = q.dim {
+            e.set_tonemap_exposure(k);
+        }
         let mut c = Camera3D::new_alloc();
         c.set_fov(q.fov);
         vp.add_child(&c);
         for t in q.things {
             let mut n = if let Some(k) = &t.look {
                 crate::art::shape(k)
+            } else if let Some(h) = &t.pet {
+                gm().outfit.clear();
+                for i in &t.eq {
+                    crate::kit::toggle(i);
+                }
+                if h == "horse" {
+                    crate::hero::make_horse()
+                } else {
+                    gm().pets.insert(Id::new(h), (1..t.lv.max(1)).map(crate::pet::need).sum());
+                    crate::pet::figure(h)
+                }
             } else if let Some(h) = &t.hero {
                 gs::start_as(h, "warrior");
                 for i in &t.eq {
@@ -2886,6 +2935,13 @@ async fn studio() {
             n.set_rotation_degrees(v3(0.0, t.yaw, 0.0));
             if let Some(k) = t.scale {
                 n.set_scale(Vector3::ONE * k);
+            } else if t.pet.is_some() {
+                // звір будь-якого зросту рівно в кадрі
+                let b = crate::art::bounds(&n);
+                let k = 1.0 / b.size.length();
+                let s = n.get_scale() * k;
+                n.set_scale(s);
+                n.set_position(v3(t.pos[0], t.pos[1], t.pos[2]) - Basis::from_axis_angle(Vector3::UP, t.yaw.to_radians()) * (b.center() * k));
             }
             if let Some(a) = &t.anim {
                 crate::art::play(&n, a, 0.0, 1.0);
@@ -4195,6 +4251,14 @@ async fn looks() {
     if on("outpost") { window(async { screens::outpost().await; }, "l_outpost").await; }
     if on("mates") { window(async { screens::mates().await; }, "l_mates").await; }
     if on("pets") { window(async { screens::pets().await; }, "l_pets").await; }
+    if on("wardrobe") {
+        for i in ["c_cape", "c_helm", "c_bell", "s_bone"] {
+            crate::kit::give(i);
+            crate::kit::toggle(i);
+        }
+        crate::kit::PIECES.iter().for_each(|p| { crate::kit::give(p.0); });
+        window(async { screens::wardrobe().await; }, "l_wardrobe").await;
+    }
     if on("choose") { window(async { screens::choose().await; }, "l_choose").await; }
     if on("first") { window(async { screens::first_army().await; }, "l_first").await; }
     if on("battle") {

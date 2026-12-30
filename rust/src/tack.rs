@@ -119,6 +119,7 @@ fn curve(a: Vector3, m: Vector3, z: Vector3, n: usize) -> Vec<Vector3> {
     (0..=n).map(|i| { let t = i as f32 / n as f32; a.lerp(m, t).lerp(m.lerp(z, t), t) }).collect()
 }
 
+const CHEST: &str = "DEF-spine.005";
 fn parts(h: &Gd<Node3D>, d: Dress) -> Vec<Part> {
     let key = d as u8;
     if let Some(p) = PARTS.with(|p| p.borrow().iter().find(|q| q.0 == key).map(|q| q.1.clone())) {
@@ -176,7 +177,7 @@ fn parts(h: &Gd<Node3D>, d: Dress) -> Vec<Part> {
     // попруга й нагрудник
     l.push((B, 0, patch(&b, trunk, (0.17, 0.25), (deg(60.0), deg(300.0)), (1, 26), move |_, _| 0.012)));
     let chest = Axis(v3(0.0, 1.22, 0.3), v3(0.0, 0.3, 0.954), v3(0.0, 0.954, -0.3));
-    l.push((B, 0, patch(&b, chest, (0.16, 0.205), (deg(62.0), deg(298.0)), (1, 26), |_, _| 0.014)));
+    l.push((CHEST, 0, patch(&b, chest, (0.16, 0.205), (deg(62.0), deg(298.0)), (1, 26), |_, _| 0.014)));
     // стремена
     for s in [-1.0f32, 1.0] {
         let (a, z) = (v3(0.3 * s, 1.36, 0.2), v3(0.375 * s, 0.9, 0.3));
@@ -219,7 +220,12 @@ pub fn put_on(h: &Gd<Node3D>, d: Dress, cloth: Color, leather: Color) {
         two(mat(cloth.lerp(rgb(0.72, 0.56, 0.3), 0.75), 0.8, 0.1, 0.0)),
         two(mat(leather, 0.6, 0.0, 0.0)),
     ];
+    // на голому скелеті ремені по шкірі не тримаються: вуздечку він має свою
+    let bare = crate::kit::skin().is_some_and(|s| s == "s_bone");
     for (i, (bone, k, m)) in parts(h, d).into_iter().enumerate() {
+        if bare && (bone == "DEF-head" || bone == CHEST) {
+            continue;
+        }
         let (mut a, inv) = bind(&mut sk, bone);
         a.set_name(&format!("Tack{i}"));
         let mut q = mi(&m);
@@ -229,7 +235,7 @@ pub fn put_on(h: &Gd<Node3D>, d: Dress, cloth: Color, leather: Color) {
     }
 }
 /// Кріплення до кістки; друге значення повертає координати моделі.
-fn bind(sk: &mut Gd<Skeleton3D>, bone: &str) -> (Gd<BoneAttachment3D>, Transform3D) {
+pub fn bind(sk: &mut Gd<Skeleton3D>, bone: &str) -> (Gd<BoneAttachment3D>, Transform3D) {
     let mut i = sk.find_bone(bone);
     if i < 0 {
         i = sk.find_bone(&bone.replace('.', "_"));

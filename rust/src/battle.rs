@@ -211,6 +211,7 @@ pub struct Battle {
     /// Ватажок уже показав другу силу.
     turned: bool,
     kept: bool,
+    spared: bool,
     pub mode: Mode,
     pub cursor: i32,
     side_i: usize,
@@ -468,6 +469,7 @@ pub fn start_as(id: Id, def: &'static BattleDef, mana: Option<i32>, fast: f32, a
         risen: false,
         turned: false,
         kept: false,
+        spared: false,
         mode: Mode::Plain,
         cursor: -1,
         side_i: 0,
@@ -995,8 +997,64 @@ impl Battle {
         art::play(&n, "Idle", 0.0, 1.0);
         self.mate = Some(n);
     }
+    /// Пасивні вміння помічника на початку раунду.
+    fn pet_round(&mut self) {
+        let id = g().pet.unwrap();
+        let lv = pet::level(&id);
+        let n = self.round;
+        let (ours, foes) = (self.alive(0), self.alive(1));
+        let frail = |x: &Battle| x.alive(0).into_iter().filter(|q| *q != x.hs).min_by_key(|q| x.stacks[*q].total() * 100 / x.stacks[*q].full().max(1));
+        for q in pet::gifts(&id).iter().filter(|q| lv >= q.0) {
+            let k = pet::gift_power(q.1, &id, lv);
+            match q.1 {
+                "warm" if n > 1 => self.mana = (self.mana + k).min(g::stat("mana_max").max(self.mana)),
+                "soft" if n == 1 => foes.iter().for_each(|i| self.stacks[*i].weak = self.stacks[*i].weak.max(20)),
+                "first" if n == 1 => {
+                    if let Some(t) = foes.iter().copied().max_by_key(|q| self.stacks[*q].total()) {
+                        let h = ((k as f32 * self.worn(t)) as i32).clamp(1, (self.stacks[t].total() - 1).max(1));
+                        self.pop(t, q.2, rgb(1.0, 0.7, 0.4));
+                        self.hurt(t, h);
+                    }
+                }
+                "sparks" if n == 1 => foes.iter().for_each(|i| self.stacks[*i].poison = (self.stacks[*i].poison.0.max(k), 2)),
+                "glare" => foes.iter().filter(|i| self.stacks[**i].u.shots > 0).copied().collect::<Vec<_>>().into_iter().for_each(|i| self.stacks[i].weak = self.stacks[i].weak.max(20)),
+                "dawn" if n > 1 => {
+                    if let Some(t) = frail(self).filter(|t| self.stacks[*t].total() < self.stacks[*t].full()) {
+                        self.restore(t, k);
+                    }
+                }
+                "blaze" if n % 3 == 0 => {
+                    self.cds.remove(&pet::def(&id).acts[0]);
+                }
+                "howl" if n == 1 => ours.iter().for_each(|i| self.stacks[*i].rage = self.stacks[*i].rage.max(k)),
+                "scent" if n <= 2 => foes.iter().for_each(|i| self.stacks[*i].mark = self.stacks[*i].mark.max(8)),
+                "friend" if n == 1 => {
+                    let me = self.stacks[self.hs].cell;
+                    if let Some(c) = (0..self.cells.len() as i32).filter(|c| self.vacant(*c)).min_by_key(|c| dist(*c, me)) {
+                        self.summon("wolves".into(), k, c);
+                    }
+                }
+                "blood" if n >= 3 => ours.iter().for_each(|i| self.stacks[*i].rage = self.stacks[*i].rage.max(12)),
+                "pack" => ours.iter().for_each(|i| self.stacks[*i].extra += 1),
+                "scale" if n == 1 => ours.iter().for_each(|i| {
+                    let e = &mut self.stacks[*i];
+                    (e.stone, e.stone_t) = (e.stone.max(k), 2);
+                }),
+                "quake" if n == 1 => foes.iter().for_each(|i| self.stacks[*i].slow = true),
+                "ward" => {
+                    if let Some(t) = frail(self) {
+                        self.stacks[t].guard = true;
+                    }
+                }
+                "toll" if n == 1 => foes.iter().for_each(|i| self.stacks[*i].hush = self.stacks[*i].hush.max(2)),
+                "moss" if n > 1 => ours.iter().filter(|i| self.stacks[**i].total() < self.stacks[**i].full()).copied().collect::<Vec<_>>().into_iter().for_each(|i| self.restore(i, k)),
+                _ => {}
+            }
+        }
+    }
     /// Помічник героїні: сидить або кружляє по другий бік від супутника.
     fn pup(&mut self) {
+        pet::fresh();
         let Some(id) = g().pet else { return };
         let c = self.c(self.stacks[self.hs].cell).pos;
         let q = c + Basis::from_axis_angle(Vector3::UP, self.yaw) * v3(-2.2, 0.0, 2.5);
@@ -1437,6 +1495,12 @@ impl Battle {
             x = self.stacks[d].total() - (self.stacks[d].u.hp / 2).clamp(1, self.stacks[d].total() - 1);
             self.pop(d, "Камінь утримав!", rgb(0.85, 0.75, 0.55));
         }
+        // помічник раз за бій не дає загонові полягти до останнього
+        if own && d != self.hs && !self.spared && !self.def.drill && self.stacks[d].total() > 1 && x >= self.stacks[d].total() && pet::gift("life") {
+            self.spared = true;
+            x = self.stacks[d].total() - (self.stacks[d].u.hp / 2).clamp(1, self.stacks[d].total() - 1);
+            self.pop(d, "Десяте життя!", rgb(1.0, 0.85, 0.45));
+        }
         // «Незламна»: раз за бій смертельний удар лише збиває з ніг
         let again = g::sk("yh_last");
         if d == self.hs && again > 0 && !self.risen && self.stacks[d].n > 0 && x >= self.stacks[d].total() {
@@ -1727,7 +1791,7 @@ impl Battle {
             "falcon" => 1.0 + g::skp("u1"),
             "knife" => g::skp("h_knife"),
             "m_taras" | "m_iskra" => return Some(g::mate_power()),
-            "pj_ember" | "pw_bite" | "pg_dive" | "pc_claw" => return Some(pet::power(id)),
+            "pj_ember" | "pw_bite" | "pg_dive" | "pc_claw" | "pc_king" | "pw_tear" | "pg_fall" => return Some(pet::power(id)),
             _ => return None,
         };
         Some((mid * k) as i32)
@@ -2631,6 +2695,9 @@ fn new_round() {
             x.hurt(*i, sick);
         }
     }
+    if !x.def.drill && g().pet.is_some() {
+        x.pet_round();
+    }
     if x.round == 1 {
         let (toll, horn) = (g::sk("p_toll"), g::sk("p_horn"));
         for i in &q {
@@ -3044,7 +3111,13 @@ async fn use_abil(s: usize, t: usize) {
     let blue = rgb(0.7, 0.85, 1.0);
     let (p, side, cell, near, foes) = {
         let mut x = bm();
-        let cd = x.stacks[s].cooldown(a);
+        let cd = if pet::is_act(&a.id) { pet::wait(&a.id, a.cd) } else { x.stacks[s].cooldown(a) };
+        if pet::is_act(&a.id) && !x.def.drill {
+            if let Some(r) = pet::used(a.id, a.cd) {
+                x.pop(s, &format!("{}: ранг {r}!", a.name), rgb(1.0, 0.85, 0.4));
+                snd::play("magic", 0.6);
+            }
+        }
         x.stacks[s].cd = cd;
         if x.stacks[s].side == 0 && !x.def.drill {
             crate::deeds::add("abils", 1);
@@ -3253,44 +3326,77 @@ async fn use_abil(s: usize, t: usize) {
                 }
             }
         }
-        id @ ("pj_ember" | "pw_bite" | "pg_dive" | "pc_claw") => {
+        id @ ("pj_ember" | "pw_bite" | "pg_dive" | "pc_claw" | "pc_king" | "pw_tear" | "pg_fall") => {
             snd::pitched("cloth", 0.7, 1.3);
             let far = bm().pup_act(Some(t));
             wait(far).await;
             snd::play(if id == "pj_ember" { "fire" } else { "hurt" }, 0.9);
-            let hit = pet::power(id);
+            let mut hit = pet::power(id);
             let mut x = bm();
+            if id == "pw_tear" {
+                hit += (x.stacks[t].total() / 10).min(hit);
+            }
+            // «Вугілля до вугілля»
+            if id == "pj_ember" && x.stacks[t].poison.1 > 0 && pet::gift("ember") {
+                hit = hit * 4 / 3;
+            }
             let c = x.stacks[t].pos() + v3(0.0, 0.8, 0.0);
             let col = match id {
                 "pj_ember" => rgb(1.0, 0.55, 0.15),
-                "pw_bite" | "pc_claw" => rgb(0.9, 0.3, 0.25),
+                "pw_bite" | "pc_claw" | "pw_tear" => rgb(0.9, 0.3, 0.25),
+                "pc_king" => rgb(1.0, 0.7, 0.2),
                 _ => rgb(0.7, 0.66, 0.6),
             };
             x.burst(c, col, 34, 0.15, 4.0, 0.8);
             x.show_fx(|f| f.splash(c - v3(0.0, 0.8, 0.0), col, id == "pj_ember"));
             let k = (hit as f32 * x.worn(t)) as i32;
             x.hurt(t, k.max(1));
-            if x.stacks[t].n > 0 {
+            // царський стрибок зачіпає й сусідів
+            if id == "pc_king" {
+                let (tc, ts) = (x.stacks[t].cell, x.stacks[t].side);
+                for q in x.around(tc, ts) {
+                    if q != t {
+                        let k = (hit as f32 * 0.4 * x.worn(q)) as i32;
+                        x.hurt(q, k.max(1));
+                    }
+                }
+            }
+            if id == "pg_fall" {
+                let c = x.stacks[t].cell;
+                for q in x.around(c, side) {
+                    let e = &mut x.stacks[q];
+                    (e.stone, e.stone_t) = (e.stone.max(25), 2);
+                    x.pop(q, "Шкода -25%", rgb(0.8, 0.8, 0.9));
+                }
+            }
+            if x.stacks[t].n > 0 && id != "pw_tear" && id != "pg_fall" {
                 let e = &mut x.stacks[t];
                 match id {
                     "pj_ember" => e.poison = (e.poison.0.max(hit / 4), e.poison.1.max(2)),
                     "pw_bite" => e.slow = true,
                     "pc_claw" => (e.retal, e.extra) = (false, 0),
+                    "pc_king" => (e.slow, e.weak) = (true, e.weak.max(25)),
                     _ => e.weak = e.weak.max(25),
                 }
-                x.pop(t, match id { "pj_ember" => "Палає", "pw_bite" => "Сповільнено", "pc_claw" => "Без відповіді", _ => "Ослаблено" }, col);
+                x.pop(t, match id { "pj_ember" => "Палає", "pw_bite" => "Сповільнено", "pc_claw" => "Без відповіді", "pc_king" => "Приголомшено", _ => "Ослаблено" }, col);
             }
             drop(x);
             wait(0.4).await;
         }
-        id @ ("pj_blind" | "pj_rain" | "pw_howl" | "pw_pack" | "pg_wing" | "pg_roost" | "pc_shade" | "pc_lives") => {
+        id @ ("pj_blind" | "pj_rain" | "pw_howl" | "pw_pack" | "pg_wing" | "pg_roost" | "pc_shade" | "pc_lives" | "pc_purr" | "pc_eyes" | "pc_whirl" | "pj_spark" | "pj_ring" | "pj_flash" | "pj_phoenix" | "pw_chase" | "pw_guard" | "pw_alpha" | "pg_stone" | "pg_hail" | "pg_toll") => {
             let k = pet::power(id);
             match id {
                 "pj_blind" => snd::play("magic", 0.7),
                 "pj_rain" => snd::play("fire", 0.9),
                 "pw_howl" | "pw_pack" => snd::pitched("horn", 0.6, 2.2),
                 "pc_shade" => snd::pitched("cloth", 0.8, 1.4),
-                "pc_lives" => snd::play("magic", 0.8),
+                "pc_lives" | "pc_purr" | "pc_eyes" => snd::play("magic", 0.8),
+                "pc_whirl" => snd::pitched("blade", 0.8, 1.4),
+                "pj_spark" | "pj_flash" | "pj_phoenix" => snd::play("magic", 0.9),
+                "pj_ring" => snd::play("fire", 0.9),
+                "pw_chase" | "pw_guard" | "pw_alpha" => snd::pitched("horn", 0.6, 1.9),
+                "pg_stone" => snd::play("v_stone", 0.8),
+                "pg_toll" => snd::play("horn", 0.8),
                 _ => snd::play("wood", 0.8),
             }
             bm().pup_act(None);
@@ -3318,6 +3424,111 @@ async fn use_abil(s: usize, t: usize) {
                     e.slip = true;
                     e.rage = e.rage.max(k);
                     x.pop(q, &format!("Вислизає, шкода +{k}%"), rgb(0.8, 1.0, 0.7));
+                },
+                "pj_spark" => {
+                    x.mana = (x.mana + k).min(g::stat("mana_max").max(x.mana));
+                    let hs = x.hs;
+                    x.boon_fx(hs, rgb(0.5, 0.75, 1.0), false);
+                    x.pop(hs, &format!("Мана +{k}"), rgb(0.6, 0.8, 1.0));
+                }
+                "pj_ring" => {
+                    let (tc, ts) = (x.stacks[t].cell, x.stacks[t].side);
+                    let mut l = x.around(tc, ts);
+                    l.push(t);
+                    l.sort();
+                    l.dedup();
+                    for q in l {
+                        let c = x.stacks[q].pos();
+                        x.show_fx(|f| f.splash(c, rgb(1.0, 0.5, 0.15), true));
+                        let e = &mut x.stacks[q];
+                        e.poison = (e.poison.0.max(k), e.poison.1.max(3));
+                        x.pop(q, "Палає", rgb(1.0, 0.6, 0.25));
+                    }
+                }
+                "pj_flash" => for q in x.alive(1 - side) {
+                    let e = &mut x.stacks[q];
+                    e.weak = e.weak.max(k);
+                    e.hush = e.hush.max(2);
+                    x.pop(q, &format!("Осліплено, шкода -{k}%"), rgb(1.0, 0.95, 0.6));
+                },
+                "pj_phoenix" => {
+                    let c = x.stacks[t].pos();
+                    x.burst(c + v3(0.0, 0.8, 0.0), rgb(1.0, 0.55, 0.12), 60, 0.16, 4.0, 1.1);
+                    x.show_fx(|f| f.mend(c, rgb(1.0, 0.7, 0.3), true));
+                    x.restore(t, k);
+                    let e = &mut x.stacks[t];
+                    e.fury = (e.fury.0.max(30), e.fury.1.max(2));
+                }
+                "pw_chase" => for q in x.alive(side) {
+                    let e = &mut x.stacks[q];
+                    e.wind = (e.wind.0.max(k), e.wind.1.max(2));
+                    x.pop(q, &format!("Хід +{k}"), rgb(0.7, 0.95, 1.0));
+                },
+                "pw_guard" => {
+                    let e = &mut x.stacks[t];
+                    (e.stone, e.stone_t) = (e.stone.max(k), 2);
+                    e.lure = e.lure.max(2);
+                    x.boon_fx(t, rgb(0.8, 0.85, 1.0), false);
+                    x.pop(t, &format!("Сторожа, шкода -{k}%"), rgb(0.8, 0.9, 1.0));
+                }
+                "pw_alpha" => for q in x.alive(side) {
+                    let e = &mut x.stacks[q];
+                    e.fury = (e.fury.0.max(k), e.fury.1.max(3));
+                    e.extra += 1;
+                    x.boon_fx(q, rgb(1.0, 0.5, 0.2), false);
+                    x.pop(q, &format!("Шкода +{k}%"), rgb(1.0, 0.7, 0.4));
+                },
+                "pg_stone" => {
+                    let c = x.stacks[t].pos() + v3(0.0, 0.9, 0.0);
+                    x.burst(c, rgb(0.65, 0.63, 0.6), 44, 0.15, 2.6, 1.0);
+                    let e = &mut x.stacks[t];
+                    let boss = e.u.boss;
+                    if boss {
+                        e.slow = true;
+                    } else {
+                        e.frozen = true;
+                    }
+                    x.pop(t, if boss { "Сповільнено" } else { "Скам'янів" }, rgb(0.85, 0.85, 0.8));
+                }
+                "pg_hail" => for _ in 0..5 {
+                    let l = x.alive(1 - side);
+                    if l.is_empty() {
+                        break;
+                    }
+                    let q = pick(&l);
+                    let c = x.stacks[q].pos() + v3(0.0, 0.9, 0.0);
+                    x.burst(c, rgb(0.6, 0.57, 0.52), 22, 0.16, 3.4, 0.7);
+                    snd::pitched("heavy", 0.6, rr(0.9, 1.3));
+                    let h = (k as f32 * x.worn(q)) as i32;
+                    x.hurt(q, h.max(1));
+                },
+                "pg_toll" => for q in x.alive(1 - side) {
+                    let e = &mut x.stacks[q];
+                    (e.retal, e.extra) = (false, 0);
+                    e.mark = e.mark.max(k);
+                    x.pop(q, &format!("Без відповіді, +{k}% шкоди"), rgb(1.0, 0.85, 0.5));
+                },
+                "pc_purr" => for q in x.alive(side) {
+                    let c = x.stacks[q].pos();
+                    x.show_fx(|f| f.mend(c, rgb(1.0, 0.85, 0.45), true));
+                    x.stacks[q].poison = (0, 0);
+                    if x.stacks[q].total() < x.stacks[q].full() {
+                        x.restore(q, k);
+                    }
+                },
+                "pc_eyes" => {
+                    let c = x.stacks[t].pos() + v3(0.0, 1.0, 0.0);
+                    x.burst(c, rgb(1.0, 0.8, 0.2), 30, 0.12, 2.6, 1.0);
+                    let e = &mut x.stacks[t];
+                    e.mark = e.mark.max(k);
+                    e.slow = true;
+                    x.pop(t, &format!("Отримує +{k}% шкоди"), rgb(1.0, 0.85, 0.35));
+                }
+                "pc_whirl" => for q in x.alive(1 - side) {
+                    let c = x.stacks[q].pos() + v3(0.0, 0.9, 0.0);
+                    x.burst(c, rgb(0.9, 0.35, 0.25), 24, 0.12, 4.2, 0.6);
+                    let h = (k as f32 * x.worn(q)) as i32;
+                    x.hurt(q, h.max(1));
                 },
                 "pc_lives" => {
                     let c = x.stacks[t].pos() + v3(0.0, 0.9, 0.0);
@@ -4355,7 +4566,15 @@ async fn think(c: usize) {
             let x = b();
             pet::acts().into_iter().filter(|a| act_wait(&x, a) == 0).find_map(|a| match a.s() {
                 "pj_ember" | "pw_bite" | "pg_dive" | "pc_claw" => x.alive(1).into_iter().max_by_key(|q| x.stacks[*q].total()).map(|q| (a, q)),
-                "pj_rain" | "pw_pack" => Some((a, c)),
+                "pw_tear" | "pg_fall" | "pg_stone" | "pj_ring" => x.alive(1).into_iter().max_by_key(|q| x.stacks[*q].total()).map(|q| (a, q)),
+                "pj_flash" | "pw_alpha" | "pg_hail" | "pg_toll" | "pw_chase" => Some((a, c)),
+                "pj_spark" if x.mana * 2 < g::stat("mana_max") => Some((a, c)),
+                "pj_phoenix" => x.alive(0).into_iter().filter(|q| *q != c && x.stacks[*q].total() * 2 < x.stacks[*q].full()).max_by_key(|q| x.stacks[*q].full() - x.stacks[*q].total()).map(|q| (a, q)),
+                "pw_guard" => x.alive(0).into_iter().filter(|q| *q != c).max_by_key(|q| x.stacks[*q].total()).map(|q| (a, q)),
+                "pc_king" => x.alive(1).into_iter().max_by_key(|q| x.stacks[*q].total()).map(|q| (a, q)),
+                "pc_eyes" => x.alive(1).into_iter().max_by_key(|q| x.stacks[*q].total()).map(|q| (a, q)),
+                "pc_purr" if x.alive(0).into_iter().any(|q| x.stacks[q].total() * 4 < x.stacks[q].full() * 3) => Some((a, c)),
+                "pj_rain" | "pw_pack" | "pc_whirl" => Some((a, c)),
                 "pj_blind" | "pw_howl" | "pc_shade" if x.round > 1 => Some((a, c)),
                 "pg_roost" if x.alive(0).into_iter().any(|q| x.stacks[q].total() * 4 < x.stacks[q].full() * 3) => Some((a, c)),
                 "pc_lives" => x.alive(0).into_iter().filter(|q| *q != c && x.stacks[*q].total() * 5 < x.stacks[*q].full() * 3).max_by_key(|q| x.stacks[*q].full() - x.stacks[*q].total()).map(|q| (a, q)),

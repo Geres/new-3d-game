@@ -99,6 +99,8 @@ pub async fn interact(u: Use) {
         }
         Act::Tune => bog::sing().await,
         Act::Board => board().await,
+        Act::Trial => try_all().await,
+        Act::Tailor => olenka().await,
         Act::Dice => crate::dice::sit(w().land.id()).await,
         Act::Nest => nest().await,
         Act::Altar(i) => altar(i).await,
@@ -507,6 +509,90 @@ pub async fn pet_way() {
         snd::play("magic", 0.9);
         toast(format!("{}: {}", d.name, q.name.to_lowercase()));
         save_soft();
+    }
+}
+/// На п'ятнадцятому рівні помічник виростає в когось: один вибір назавжди.
+pub async fn pet_path() {
+    use crate::pet;
+    let Some(id) = g().pet else { return };
+    if pet::level(&id) < pet::PATH || g().petpath.contains_key(&id) {
+        return;
+    }
+    let d = pet::def(&id);
+    let l = pet::paths(&id);
+    let o: Vec<String> = l.iter().map(|q| format!("{}: {}", q.1, q.2)).collect();
+    let o: Vec<&str> = o.iter().map(|s| s.as_str()).collect();
+    let k = talk(&format!("{} уже не малюк", d.name), "П'ятнадцятий рівень. Пора вирішити, ким він виросте. Вибір один і назавжди.", &o).await;
+    if let Some(q) = l.get(k) {
+        gm().petpath.insert(id, q.0.into());
+        g::sync();
+        changed();
+        snd::play("magic", 0.9);
+        toast(format!("{} тепер {}", d.name, q.1));
+        save_soft();
+    }
+}
+/// Тестова скриня: усе вбрання й усі коні одразу. Прибрати, коли речі розійдуться по завданнях.
+async fn try_all() {
+    use crate::{kit, pet};
+    snd::play("chest", 0.9);
+    let n = kit::PIECES.iter().filter(|p| kit::give(p.0)).count();
+    if n > 0 {
+        toast(format!("Відкрито все вбрання й усіх коней: {n}"));
+    }
+    if g().pet.is_none() {
+        pet::take("cat".into());
+        for k in db().c.pets.keys() {
+            gm().pets.entry(*k).or_insert(0);
+        }
+    }
+    loop {
+        let id = g().pet.unwrap();
+        let (d, l) = (pet::def(&id), pet::level(&id));
+        let up = format!("{}: +5 рівнів (зараз {l})", d.name);
+        match talk("Тестова скриня", "Тут усе для проби: вбрання для звірів, вигляди коня і рівні помічника. Потім скриню буде прибрано.", &["Гардероб", &up, "Обрати іншого помічника", "Повернути перший рівень", "Закрити"]).await {
+            0 => screens::wardrobe().await,
+            1 => {
+                let to = (l + 5).min(pet::TOP);
+                gm().pets.insert(id, (1..to).map(pet::need).sum());
+                g::sync();
+                changed();
+                snd::play("magic", 0.7);
+                pet_way().await;
+                pet_path().await;
+            }
+            2 => {
+                let l: Vec<Id> = db().c.pets.keys().copied().collect();
+                let o: Vec<&str> = l.iter().map(|k| pet::def(k).name.as_str()).collect();
+                if let Some(k) = l.get(talk("Тестова скриня", "Хто піде з тобою?", &o).await) {
+                    pet::take(*k);
+                }
+            }
+            3 => {
+                gm().pets.insert(id, 0);
+                g::sync();
+                changed();
+            }
+            _ => break,
+        }
+    }
+    save_soft();
+}
+/// Мандрівна кравчиня, що шиє для звірів. Її завдання з'являться, коли вбрання роздадуть по світу.
+async fn olenka() {
+    let hello = match g().pet.as_ref().map(|p| p.s()) {
+        Some("cat") => "О, котик! Мірку зніму сама, тільки тримай його за всі чотири лапи. І за хвіст. І молися.",
+        Some("jay") => "Жар-сойка! Шовк чи вовна? Вовна горить повільніше, я перевіряла. Двічі.",
+        Some("pup") => "Яке вовченятко! Чотири лапи, один ніс, нуль терпіння. Знаю таких, шию на виріст.",
+        Some("chick") => "Кам'яний... Голки об нього ламаються. Та я Оленка, я й дзвін підрублю, якщо треба.",
+        _ => "Я Оленка. Шию для тих, хто не вміє скаржитися: котів, вовків, коней, одного індика. Приходь зі звіром.",
+    };
+    loop {
+        match talk("Кравчиня Оленка", hello, &["Покажи вбрання", "Чому саме звірам?", "Бувай"]).await {
+            0 => screens::wardrobe().await,
+            1 => say("Кравчиня Оленка", "Людям я шила сім років. То тисне, то повнить, то сусідка має таке саме. А пес одягнув жилетку й дивиться на тебе, наче ти йому подарувала небо. Відтоді вожу голки возом і шукаю, кому ще холодно.").await,
+            _ => return,
+        }
     }
 }
 /// Вівтар: одні стережуть, другі питають. Дар обирають один раз, і він лишається назавжди.
@@ -1095,12 +1181,18 @@ async fn reward(id: Id, r: &Outcome) {
     }
     g::add_xp(xp);
     spend().await;
-    if let Some(l) = crate::pet::learn(20) {
+    let n = crate::pet::reward();
+    if let Some(id) = g().pet.filter(|q| crate::pet::level(q) < crate::pet::TOP) {
+        toast(format!("{}: досвід +{n}", crate::pet::def(&id).name));
+    }
+    let grew = crate::pet::learn(n);
+    if let Some(l) = grew {
         let d = crate::pet::def(&g().pet.unwrap());
         snd::play("magic", 0.8);
-        let new = crate::pet::OPEN.iter().position(|q| *q == l).map_or(String::new(), |k| format!(" Нове вміння: «{}»", db().m.acts[&d.acts[k]].name));
+        let new = crate::pet::OPEN.iter().position(|q| *q == l).and_then(|k| d.acts.get(k)).map(|a| db().m.acts[a].name.clone()).or_else(|| crate::pet::gifts(&g().pet.unwrap()).iter().find(|q| q.0 == l).map(|q| q.2.to_string())).map_or(String::new(), |t| format!(" Нове вміння: «{t}»"));
         toast(format!("{} підріс: рівень {l}, {}.{new}", d.name, crate::pet::age(l)));
         pet_way().await;
+        pet_path().await;
     }
     let st = g().clone();
     match id.s() {

@@ -564,6 +564,7 @@ pub async fn pause(can_save: bool) {
             Pause::Pet => {
                 if screens::pets().await {
                     story::pet_way().await;
+                    story::pet_path().await;
                 }
                 save_soft();
                 break;

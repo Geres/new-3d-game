@@ -10,6 +10,8 @@ mod trim;
 mod hero;
 mod inp;
 mod jewel;
+mod bones;
+mod kit;
 mod gossip;
 mod dice;
 
