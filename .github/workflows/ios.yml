@@ -1,6 +1,5 @@
 name: Збірка для iPhone
 on:
-  workflow_call:
   workflow_dispatch:
   push:
     branches: [ios]
@@ -9,7 +8,7 @@ env:
 jobs:
   ios:
     name: iPhone
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -81,10 +80,26 @@ jobs:
           ls -la game/build/ios game/build/ios/*; du -sh game/build/ios
       - name: Скласти програму без підпису
         run: |
-          cd game/build/ios; xcodebuild -version
+          ls -d /Applications/Xcode*.app; cd game/build/ios; xcodebuild -version
           xcodebuild -project Popil.xcodeproj -scheme Popil -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > /tmp/x.log 2>&1 || { grep -E "error|warning: Unable|ld:" /tmp/x.log | head -40; tail -30 /tmp/x.log; exit 1; }
           A=$(ls -d /tmp/dd/Build/Products/Release-iphoneos/*.app); ls -la "$A" "$A/Frameworks" || true; plutil -p "$A/Info.plist"
           mkdir -p $GITHUB_WORKSPACE/out/Payload && cp -R "$A" $GITHUB_WORKSPACE/out/Payload/
           cd $GITHUB_WORKSPACE/out && zip -qry PopilIPrysiaha-iPhone.ipa Payload && rm -rf Payload && ls -la
       - uses: actions/upload-artifact@v4
         with: {name: ios, path: out/PopilIPrysiaha-iPhone.ipa, compression-level: 0, if-no-files-found: error}
+      # спрацює, щойно власник сам додасть у Secrets свій ключ App Store Connect; без нього цей крок пропускається
+      - name: Підписати й надіслати в TestFlight
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          [ -n "$KEY" ] || { echo "ключа ще немає"; exit 0; }
+          umask 077; printf '%s' "$KEY" > /tmp/key.p8; trap 'rm -f /tmp/key.p8' EXIT
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath /tmp/key.p8 -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+          cd game/build/ios
+          xcodebuild -project Popil.xcodeproj -scheme Popil -configuration Release -destination 'generic/platform=iOS' -archivePath /tmp/Popil.xcarchive DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" PROVISIONING_PROFILE_SPECIFIER="" PROVISIONING_PROFILE="" "${AUTH[@]}" archive > /tmp/a.log 2>&1 || { grep -E "error" /tmp/a.log | head -30; exit 1; }
+          /usr/libexec/PlistBuddy -c "Add :method string app-store-connect" -c "Add :destination string upload" -c "Add :teamID string $TEAM" -c "Add :signingStyle string automatic" -c "Add :testFlightInternalTestingOnly bool true" /tmp/e.plist
+          xcodebuild -exportArchive -archivePath /tmp/Popil.xcarchive -exportOptionsPlist /tmp/e.plist -exportPath /tmp/exp "${AUTH[@]}" 2>&1 | tail -30
+          exit ${PIPESTATUS[0]}

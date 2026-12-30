@@ -208,6 +208,28 @@ pub fn next_scale(have: f32, best: f32, busy: f32) -> f32 {
 pub struct PopilMain {
     base: Base<Node3D>,
 }
+/// На телефоні кнопки й написи не заходять під виріз екрана та заокруглені кути; світ лишається на весь екран.
+fn keep_safe(ui: &Gd<Control>) {
+    let fake = std::env::var("SAFE").ok().and_then(|v| v.parse::<f32>().ok());
+    if !cfg!(target_os = "ios") && fake.is_none() {
+        return;
+    }
+    let fit = {
+        let ui = ui.clone();
+        move || {
+            let mut ui = ui.clone();
+            let d = DisplayServer::singleton();
+            let (s, w) = (d.get_display_safe_area(), d.window_get_size());
+            let v = ui.get_viewport_rect().size;
+            // виріз може бути з будь-якого боку: телефон обертають, а розкладка має лишатися рівною
+            let side = fake.unwrap_or_else(|| s.position.x.max(w.x - s.position.x - s.size.x).max(0) as f32 * v.x / w.x.max(1) as f32);
+            ui.set_offset(Side::LEFT, side);
+            ui.set_offset(Side::RIGHT, -side);
+        }
+    };
+    fit();
+    on(&root(), "size_changed", fit);
+}
 #[godot_api]
 impl INode3D for PopilMain {
     fn ready(&mut self) {
@@ -240,6 +262,7 @@ impl INode3D for PopilMain {
         layer.add_child(&ui);
         fill(&ui);
         pass(&ui);
+        keep_safe(&ui);
         // поверх усього: зсув барв для тих, хто погано розрізняє кольори
         let mut top = CanvasLayer::new_alloc();
         top.set_layer(100);
