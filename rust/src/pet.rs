@@ -410,9 +410,10 @@ impl Pup {
     fn ride(&mut self, at: Vector3, mounted: bool, prey: bool, dt: f32) -> bool {
         let moved = at.distance_to(self.last) > 0.015;
         self.last = at;
-        self.still = if moved || mounted || prey { 0.0 } else { self.still + dt };
+        self.still = if moved || mounted { 0.0 } else { self.still + dt };
         let pos = self.node.get_position();
-        let want = self.still > 3.0 && (self.perch > 0.0 || dist2(pos.x, pos.z, at.x, at.z) < 5.6);
+        // поки герой щойно спинився, звір ще встигає збігати по знахідку
+        let want = self.still > if prey { 6.0 } else { 3.0 } && (self.perch > 0.0 || dist2(pos.x, pos.z, at.x, at.z) < 5.6);
         if !want && self.perch <= 0.0 {
             return false;
         }
@@ -576,6 +577,8 @@ pub fn follow(dt: f32) {
             return None;
         }
         let to = at + Basis::from_axis_angle(Vector3::UP, yaw) * if up { v3(4.4, 0.0, -0.8) } else { v3(3.0, 0.0, -1.8) };
+        // герой стоїть довго: досить ганяти, час до нього
+        let prey = prey.filter(|_| q.still < 6.0);
         let to = prey.map_or(to, |t| t.1);
         let mut pos = q.node.get_position();
         if let Some((k, t)) = prey

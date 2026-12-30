@@ -1814,7 +1814,7 @@ async fn petlook() {
         pt::drop_all();
         for (k, yaw) in [(0, 0.0f32), (1, 2.2)] {
             at(q.x + 4.0, q.z + 8.0, yaw, &format!("{n}_z")).await;
-            for _ in 0..90 {
+            for _ in 0..260 {
                 pt::follow(0.05);
             }
             // за плечима: камера з боку спини або обличчя
@@ -4273,6 +4273,18 @@ async fn looks() {
         }
         crate::kit::PIECES.iter().for_each(|p| { crate::kit::give(p.0); });
         window(async { screens::wardrobe().await; }, "l_wardrobe").await;
+        for (n, i) in [("pup", "w_bone"), ("jay", "j_scarf"), ("chick", "k_tower"), ("horse", "s_bone"), ("horse2", "s_sky")] {
+            let k = crate::kit::PIECES.iter().position(|p| p.0 == i).unwrap();
+            rt::spawn(async { screens::wardrobe().await; });
+            rt::sleep(0.4).await;
+            let mut l = vec![];
+            all_buttons(&screens::top().unwrap(), &mut l);
+            l[k].grab_focus();
+            rt::sleep(0.5).await;
+            snap(&format!("wear_{n}")).await;
+            l.last_mut().unwrap().emit_signal("pressed", &[]);
+            rt::sleep(0.4).await;
+        }
     }
     if on("choose") { window(async { screens::choose().await; }, "l_choose").await; }
     if on("first") { window(async { screens::first_army().await; }, "l_first").await; }

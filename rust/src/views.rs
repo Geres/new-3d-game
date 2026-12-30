@@ -80,10 +80,20 @@ impl HeroView {
         };
         self.st.pivot.add_child(&m);
         art::play(&m, if who == "horse" { "Idle" } else { &db::unit(&crate::pet::unit_id(who)).idle }, 0.0, 1.0);
-        let b = art::bounds(&m);
-        let r = (b.size.length() * 0.5).max(0.2);
-        let c = v3(0.0, b.position.y + b.size.y * 0.5, 0.0);
-        look_from(&mut self.st.cam, c + v3(0.0, r * 0.45, r * 3.4), c);
+        // середина й розмах у мірках самої моделі: рамка кісткових моделей надто приблизна
+        let k = m.get_scale().x;
+        let (h, r) = match who {
+            "cat" => (0.25, 0.4),
+            "pup" => (1.25, 2.25),
+            "horse" => (1.15, if id == "s_sky" { 1.95 } else { 1.5 }),
+            _ => {
+                let b = art::bounds(&m);
+                (b.position.y + b.size.y * 0.5, b.size.length() * 0.5)
+            }
+        };
+        let (c, r) = (v3(0.0, h * k, 0.0), r * k);
+        self.st.env.set_bg_color(rgb(0.24, 0.225, 0.2));
+        look_from(&mut self.st.cam, c + v3(0.0, r * 0.9, r * 4.1), c);
     }
     pub fn redress(&mut self, horse: bool) {
         clear_kids(&self.st.pivot);
