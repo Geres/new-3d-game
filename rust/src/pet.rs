@@ -402,8 +402,14 @@ pub fn hide(on: bool) {
     });
 }
 /// Де на спині героя торкаються груди кота, і звідки це місце в самого кота.
-const BACK: Vector3 = Vector3::new(0.05, 1.3, -0.23);
-const BELLY: Vector3 = Vector3::new(0.0, 0.2, 0.13);
+const BACK: Vector3 = Vector3::new(0.02, 1.3, -0.25);
+const BELLY: Vector3 = Vector3::new(0.0, 0.115, 0.13);
+/// Лежить уздовж спини: ніс угору, животом до плаща.
+pub fn on_back(man: Transform3D, s: f32) -> (Quaternion, Vector3) {
+    let b = man.basis.orthonormalized();
+    let lean = Basis::from_cols(b.col_a(), -b.col_c(), Vector3::UP) * Basis::from_axis_angle(Vector3::RIGHT, 0.12);
+    (lean.get_quaternion().normalized(), man * BACK - lean * (BELLY * s))
+}
 impl Pup {
     /// Герой стоїть: кіт вистрибує на спину, птаха сідає на плече, вовченя й грифеня тиснуться до ноги.
     /// Повертає true, поки звір не на своєму місці позаду.
@@ -438,10 +444,8 @@ impl Pup {
         let ahead = b.col_c().x.atan2(b.col_c().z);
         let nudge = (self.t * 1.7).sin();
         let (turn, spot, hop) = if cat {
-            // лежить уздовж спини: ніс угору, животом до плаща
-            let up = Basis::from_cols(-b.col_a(), -b.col_c(), Vector3::UP);
-            let lean = up * Basis::from_axis_angle(Vector3::RIGHT, 0.12);
-            (lean.get_quaternion(), man * BACK - lean * (BELLY * s), 0.55)
+            let (q, p) = on_back(man, s);
+            (q, p, 0.55)
         } else if bird {
             // лапками на лівому плечі, час від часу треться об щоку
             let r = Quaternion::from_axis_angle(Vector3::UP, ahead - 0.35) * Quaternion::from_axis_angle(Vector3::BACK, 0.1 + 0.07 * nudge);
@@ -488,7 +492,7 @@ impl Pup {
     }
 }
 /// Рух «тулиться»: лапи обіймають плечі, голова треться об шию, хвіст погойдується.
-fn cuddle(n: &Gd<Node3D>) {
+pub fn cuddle(n: &Gd<Node3D>) {
     let (Some(mut ap), Some(sk)) = (art::player_of(n), find_kid::<Skeleton3D>(&n.clone().upcast::<Node>())) else { return };
     if ap.has_animation("Hug") {
         return;

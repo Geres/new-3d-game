@@ -93,7 +93,7 @@ impl HeroView {
         };
         let (c, r) = (v3(0.0, h * k, 0.0), r * k);
         self.st.env.set_bg_color(rgb(0.24, 0.225, 0.2));
-        look_from(&mut self.st.cam, c + v3(0.0, r * 0.9, r * 4.1), c);
+        look_from(&mut self.st.cam, c + v3(0.0, r * 0.75, r * 3.3), c);
     }
     pub fn redress(&mut self, horse: bool) {
         clear_kids(&self.st.pivot);

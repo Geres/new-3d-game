@@ -6,6 +6,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: read
+# новіша версія скасовує старішу, щоб та не вийшла пізніше за неї
+concurrency:
+  group: build
+  cancel-in-progress: true
 env:
   GODOT: 4.7.1-stable
 jobs:
@@ -35,12 +40,25 @@ jobs:
           path: rust/target/release/popil.dll
           if-no-files-found: error
 
-  so:
-    name: Код гри для Steam Deck
+  build:
+    name: Збірка і випуск
     runs-on: ubuntu-22.04
     timeout-minutes: 40
+    outputs:
+      ver: ${{ steps.export.outputs.ver }}
     steps:
       - uses: actions/checkout@v4
+      - name: Почати завантаження Godot, поки компілюється код
+        run: |
+          cat > /tmp/godot.sh <<'SH'
+          set -e
+          B=https://github.com/godotengine/godot/releases/download/${GODOT}
+          wget -q $B/Godot_v${GODOT}_linux.x86_64.zip && unzip -q Godot_v${GODOT}_linux.x86_64.zip && mv Godot_v${GODOT}_linux.x86_64 godot-bin
+          wget -q $B/Godot_v${GODOT}_export_templates.tpz
+          D=~/.local/share/godot/export_templates/${GODOT/-/.}; mkdir -p $D
+          unzip -q -j Godot_v${GODOT}_export_templates.tpz templates/linux_release.x86_64 templates/windows_release_x86_64.exe templates/version.txt -d $D
+          SH
+          nohup bash -c 'bash /tmp/godot.sh > /tmp/godot.log 2>&1; echo $? > /tmp/godot.done' > /dev/null 2>&1 &
       - uses: actions/cache@v4
         with:
           path: |
@@ -48,40 +66,13 @@ jobs:
             rust/target
           key: linux-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: linux-
-      - name: Скомпілювати
+      - name: Скомпілювати для Steam Deck
         run: |
           rustup update stable --no-self-update && rustup default stable
-          cd rust && cargo build --release --locked
-      - uses: actions/upload-artifact@v4
-        with:
-          name: so
-          path: rust/target/release/libpopil.so
-          if-no-files-found: error
-
-  build:
-    name: Збірка
-    needs: [dll, so]
-    runs-on: ubuntu-22.04
-    timeout-minutes: 40
-    outputs:
-      ver: ${{ steps.export.outputs.ver }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: dll
-          path: game/bin
-      - uses: actions/download-artifact@v4
-        with:
-          name: so
-          path: game/bin
-      - name: Завантажити Godot і шаблони експорту
-        run: |
-          B=https://github.com/godotengine/godot/releases/download/${GODOT}
-          wget -q $B/Godot_v${GODOT}_linux.x86_64.zip && unzip -q Godot_v${GODOT}_linux.x86_64.zip && mv Godot_v${GODOT}_linux.x86_64 godot-bin
-          wget -q $B/Godot_v${GODOT}_export_templates.tpz
-          D=~/.local/share/godot/export_templates/${GODOT/-/.}; mkdir -p $D
-          unzip -q -j Godot_v${GODOT}_export_templates.tpz templates/linux_release.x86_64 templates/windows_release_x86_64.exe templates/version.txt -d $D
+          (cd rust && cargo build --release --locked)
+          mkdir -p game/bin && cp rust/target/release/libpopil.so game/bin/
+          for i in $(seq 300); do [ -f /tmp/godot.done ] && break; sleep 1; done
+          cat /tmp/godot.log; [ "$(cat /tmp/godot.done)" = 0 ]
       - uses: actions/cache@v4
         with:
           path: game/.godot
@@ -90,6 +81,15 @@ jobs:
         run: |
           ./godot-bin --headless --path game --import > import.log 2>&1 || true
           ! grep -E -A3 'ERROR|panic' import.log
+      - name: Дочекатися коду для Windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          U=repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts
+          for i in $(seq 200); do
+            id=$(gh api "$U" --jq '[.artifacts[]|select(.name=="dll")][-1].id // empty'); [ -n "$id" ] && break; sleep 3
+          done
+          gh api repos/${{ github.repository }}/actions/artifacts/$id/zip > /tmp/dll.zip && unzip -qo /tmp/dll.zip -d game/bin && ls -la game/bin
       - name: Експортувати гру й розкласти на розділи
         id: export
         run: |
@@ -110,6 +110,37 @@ jobs:
           cd $HOME/Games/PopilIPrysiaha && ls -la . packs data
           timeout 300 ./PopilIPrysiaha.x86_64 --headless -- --check=first 2>&1 | tee /tmp/l.log | tail -5
           grep -q "CHECK DONE" /tmp/l.log
+      # гру вже запущено й перевірено вище; довгі проходження йдуть після випуску
+      - name: Вивантажити лише змінені файли
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view latest > /dev/null 2>&1 || gh release create latest -t "Попіл і Присяга" -n ""
+          gh api repos/$GH_REPO/releases/tags/latest --jq '.assets[]|"\(.name) \(.digest)"' > old.txt
+          cd out/release
+          # файл із тим самим відбитком уже лежить у випуску
+          for f in *; do grep -qxF "$f sha256:$(sha256sum "$f" | cut -d' ' -f1)" ../../old.txt && echo "без змін: $f" || echo "$f" >> ../../new.txt; done
+          up() { for i in 1 2 3; do gh release upload latest "$1" --clobber && echo "вивантажено: $1" && return; sleep 10; done; return 1; }
+          export -f up
+          # великі файли паралельно, а списки версій останніми: гра не побачить оновлення, доки його частин немає
+          touch ../../new.txt
+          grep -vE '^(parts|version)\.json$' ../../new.txt | xargs -r -d '\n' -P 6 -I{} bash -c 'up "{}"'
+          for f in parts.json version.json; do grep -qx $f ../../new.txt && up $f || ! grep -qx $f ../../new.txt; done
+      - name: Назва й опис випуску
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > body.md <<'TXT'
+          **Windows:** завантажте **PopilIPrysiaha-Windows.zip**, розпакуйте всю папку й запустіть PopilIPrysiaha.exe. Далі гра оновлюється частинами: запустіть Onovyty-hru.cmd.
+          **Mac (M1 і новіші, macOS 12+):** завантажте **PopilIPrysiaha-Mac.zip**, розпакуйте й перетягніть програму в «Програми». Перший запуск описано у файлі поруч із нею.
+          **Файли part-…zip** — розділи гри, їх завантажує оновлення, вручну вони не потрібні.
+          **Steam Deck:** у режимі робочого стола завантажте **Install-PopilIPrysiaha.desktop**, двічі натисніть і підтвердьте запуск. Гра з'явиться в бібліотеці Steam, у розділі «Не зі Steam», і далі оновлюватиметься сама.
+          TXT
+          gh release edit latest --title "Попіл і Присяга ${{ steps.export.outputs.ver }}" --notes-file body.md
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -182,45 +213,3 @@ jobs:
   mac:
     name: Mac
     uses: ./.github/workflows/mac.yml
-
-  publish:
-    name: Опублікувати
-    needs: [build, linux, windows, mac]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: release
-          path: out
-      - uses: actions/download-artifact@v4
-        with:
-          name: mac
-          path: out
-      - name: Вивантажити лише змінені файли
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release view latest > /dev/null 2>&1 || gh release create latest -t "Попіл і Присяга" -n ""
-          gh api repos/$GH_REPO/releases/tags/latest --jq '.assets[]|"\(.name) \(.digest)"' > old.txt
-          cd out
-          # файл із тим самим відбитком уже лежить у випуску
-          for f in *; do grep -qxF "$f sha256:$(sha256sum "$f" | cut -d' ' -f1)" ../old.txt && echo "без змін: $f" || echo "$f" >> ../new.txt; done
-          up() { for i in 1 2 3; do gh release upload latest "$1" --clobber && echo "вивантажено: $1" && return; sleep 10; done; return 1; }
-          export -f up
-          # великі файли паралельно, а списки версій останніми: гра не побачить оновлення, доки його частин немає
-          touch ../new.txt
-          grep -vE '^(parts|version)\.json$' ../new.txt | xargs -r -d '\n' -P 6 -I{} bash -c 'up "{}"'
-          for f in parts.json version.json; do grep -qx $f ../new.txt && up $f || ! grep -qx $f ../new.txt; done
-      - name: Назва й опис випуску
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          cat > body.md <<'TXT'
-          **Windows:** завантажте **PopilIPrysiaha-Windows.zip**, розпакуйте всю папку й запустіть PopilIPrysiaha.exe. Далі гра оновлюється частинами: запустіть Onovyty-hru.cmd.
-          **Mac (M1 і новіші, macOS 12+):** завантажте **PopilIPrysiaha-Mac.zip**, розпакуйте й перетягніть програму в «Програми». Перший запуск описано у файлі поруч із нею.
-          **Файли part-…zip** — розділи гри, їх завантажує оновлення, вручну вони не потрібні.
-          **Steam Deck:** у режимі робочого стола завантажте **Install-PopilIPrysiaha.desktop**, двічі натисніть і підтвердьте запуск. Гра з'явиться в бібліотеці Steam, у розділі «Не зі Steam», і далі оновлюватиметься сама.
-          TXT
-          gh release edit latest --title "Попіл і Присяга ${{ needs.build.outputs.ver }}" --notes-file body.md

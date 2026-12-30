@@ -2871,6 +2871,8 @@ async fn studio() {
         /// Помічник або «horse» на рівні `lv` у вбранні `eq`.
         pet: Option<String>,
         lv: i32,
+        /// Кіт на спині героя, що стоїть у нулі.
+        hug: bool,
         eq: Vec<String>,
         scene: Option<String>,
         unit: Option<String>,
@@ -2950,13 +2952,19 @@ async fn studio() {
             n.set_rotation_degrees(v3(0.0, t.yaw, 0.0));
             if let Some(k) = t.scale {
                 n.set_scale(Vector3::ONE * k);
-            } else if t.pet.is_some() {
+            } else if t.pet.is_some() && !t.hug {
                 // звір будь-якого зросту рівно в кадрі
                 let b = crate::art::bounds(&n);
                 let k = 1.0 / b.size.length();
                 let s = n.get_scale() * k;
                 n.set_scale(s);
                 n.set_position(v3(t.pos[0], t.pos[1], t.pos[2]) - Basis::from_axis_angle(Vector3::UP, t.yaw.to_radians()) * (b.center() * k));
+            }
+            if t.hug {
+                let s = n.get_scale().x.min(0.62 * db::unit("pet_cat").looks[0].size());
+                let (q, p) = crate::pet::on_back(Transform3D::IDENTITY, s);
+                n.set_transform(Transform3D::new(Basis::from_quaternion(q).scaled(Vector3::ONE * s), p));
+                crate::pet::cuddle(&n);
             }
             if let Some(a) = &t.anim {
                 crate::art::play(&n, a, 0.0, 1.0);
