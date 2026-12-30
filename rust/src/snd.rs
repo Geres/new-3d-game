@@ -174,6 +174,7 @@ fn set(n: &str) -> &[&str] {
         "s_burn" => &["s_burn"],
         "s_zap" => &["s_zap"],
         "s_leaves" => &["s_leaves"],
+        "purr" => &["purr"],
         _ => &[],
     }
 }
