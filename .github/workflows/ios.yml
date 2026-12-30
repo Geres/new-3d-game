@@ -1,0 +1,90 @@
+name: Збірка для iPhone
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [ios]
+env:
+  GODOT: 4.7.1-stable
+jobs:
+  ios:
+    name: iPhone
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: ios-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ios-
+      - name: Почати завантаження Godot, поки компілюється код
+        run: |
+          cat > /tmp/godot.sh <<'SH'
+          set -e
+          B=https://github.com/godotengine/godot/releases/download/${GODOT}
+          curl -fsSLO $B/Godot_v${GODOT}_macos.universal.zip && unzip -q Godot_v${GODOT}_macos.universal.zip
+          curl -fsSL -o t.tpz $B/Godot_v${GODOT}_export_templates.tpz
+          D="$HOME/Library/Application Support/Godot/export_templates/${GODOT/-/.}"; mkdir -p "$D"
+          unzip -q -j t.tpz templates/ios.zip templates/version.txt -d "$D"; rm t.tpz
+          SH
+          nohup bash -c 'bash /tmp/godot.sh > /tmp/godot.log 2>&1; echo $? > /tmp/godot.done' > /dev/null 2>&1 &
+      - name: Скомпілювати для iPhone і для самого Mac
+        run: |
+          rustup update stable --no-self-update && rustup default stable && rustup target add aarch64-apple-ios
+          cd rust
+          IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo build --release --locked --target aarch64-apple-ios
+          # імпорт і експорт іде на Mac, тож редакторові потрібна і його версія коду
+          MACOSX_DEPLOYMENT_TARGET=12.0 cargo build --release --locked --target aarch64-apple-darwin
+          mkdir -p ../game/bin && cp target/aarch64-apple-darwin/release/libpopil.dylib ../game/bin/
+          F=../game/bin/popil.framework; mkdir -p $F; cp target/aarch64-apple-ios/release/libpopil.dylib $F/popil
+          install_name_tool -id @rpath/popil.framework/popil $F/popil
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          cat > $F/Info.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>popil</string>
+          <key>CFBundleIdentifier</key><string>ua.geres.popil.code</string>
+          <key>CFBundleName</key><string>popil</string>
+          <key>CFBundlePackageType</key><string>FMWK</string>
+          <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+          <key>CFBundleShortVersionString</key><string>$V</string>
+          <key>CFBundleVersion</key><string>$V</string>
+          <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+          <key>DTPlatformName</key><string>iphoneos</string>
+          <key>MinimumOSVersion</key><string>17.0</string>
+          </dict></plist>
+          P
+          plutil -lint $F/Info.plist; otool -L $F/popil; otool -l $F/popil | grep -A4 BUILD_VERSION
+      - name: Дочекатися Godot
+        run: |
+          for i in $(seq 600); do [ -f /tmp/godot.done ] && break; sleep 1; done
+          cat /tmp/godot.log; [ "$(cat /tmp/godot.done)" = 0 ]
+      - uses: actions/cache@v4
+        with:
+          path: game/.godot
+          key: macimport-${{ env.GODOT }}-${{ hashFiles('game/assets/**', 'game/shaders/**') }}
+          restore-keys: macimport-${{ env.GODOT }}-
+      - name: Проєкт для Xcode
+        run: |
+          perl -0pi -e 's/\[rendering\]\n/[rendering]\ntextures\/vram_compression\/import_etc2_astc=true\n/' game/project.godot
+          V=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)
+          perl -pi -e "s/^(application\/short_version=).*/\$1\"$V\"/; s/^(application\/version=).*/\$1\"${{ github.run_number }}\"/" game/export_presets.cfg
+          G=$PWD/Godot.app/Contents/MacOS/Godot
+          $G --headless --path game --import > import.log 2>&1 || true
+          grep -E -A3 'ERROR|panic' import.log | head -20 || true
+          mkdir -p game/build/ios
+          $G --headless --path game --export-release "iOS" build/ios/Popil.ipa 2>&1 | tail -40
+          ls -la game/build/ios game/build/ios/*; du -sh game/build/ios
+      - name: Скласти програму без підпису
+        run: |
+          cd game/build/ios; xcodebuild -version
+          xcodebuild -project Popil.xcodeproj -scheme Popil -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > /tmp/x.log 2>&1 || { grep -E "error|warning: Unable|ld:" /tmp/x.log | head -40; tail -30 /tmp/x.log; exit 1; }
+          A=$(ls -d /tmp/dd/Build/Products/Release-iphoneos/*.app); ls -la "$A" "$A/Frameworks" || true; plutil -p "$A/Info.plist"
+          mkdir -p $GITHUB_WORKSPACE/out/Payload && cp -R "$A" $GITHUB_WORKSPACE/out/Payload/
+          cd $GITHUB_WORKSPACE/out && zip -qry PopilIPrysiaha-iPhone.ipa Payload && rm -rf Payload && ls -la
+      - uses: actions/upload-artifact@v4
+        with: {name: ios, path: out/PopilIPrysiaha-iPhone.ipa, compression-level: 0, if-no-files-found: error}

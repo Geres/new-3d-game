@@ -1818,7 +1818,7 @@ pub fn ramp(p: &[(f32, Color)]) -> Gd<GradientTexture1D> {
 /// Найбільша чіткість світу для вибраної графіки.
 pub fn sharpness() -> f32 {
     // екран Mac має вчетверо більше точок, ніж Steam Deck: світ малюємо дрібніше, а написи лишаються чіткими
-    let mac = if cfg!(target_os = "macos") { (1200.0 / DisplayServer::singleton().window_get_size().y.max(1) as f32).clamp(0.5, 1.0) } else { 1.0 };
+    let mac = if cfg!(any(target_os = "macos", target_os = "ios")) { (if cfg!(target_os = "ios") { 1000.0 } else { 1200.0 } / DisplayServer::singleton().window_get_size().y.max(1) as f32).clamp(0.5, 1.0) } else { 1.0 };
     mac * if g::cfg().look() == 0 { 0.8 } else { 1.0 }
 }
 pub fn particles(pm: &Gd<ParticleProcessMaterial>, m: &Gd<StandardMaterial3D>, size: Vector2, n: i32, life: f32, fps: i32) -> Gd<GpuParticles3D> {

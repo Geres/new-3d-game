@@ -16,6 +16,7 @@ boot_splash/image="res://splash.png"
 boot_splash/stretch_mode=4
 
 [display]
+window/handheld/orientation=4
 window/size/viewport_width=1280
 window/size/viewport_height=800
 window/size/mode=3
