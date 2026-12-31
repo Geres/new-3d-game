@@ -93,6 +93,10 @@ jobs:
           # підпис вибирає сам гравець у Xcode
           perl -pi -e 's/DEVELOPMENT_TEAM = [^;]*;/DEVELOPMENT_TEAM = "";/; s/(CODE_SIGN_IDENTITY[^=]*) = [^;]*;/$1 = "Apple Development";/; s/PROVISIONING_PROFILE(_SPECIFIER)? = [^;]*;/PROVISIONING_PROFILE$1 = "";/; s/CODE_SIGN_STYLE = [^;]*;/CODE_SIGN_STYLE = Automatic;/' Popil.xcodeproj/project.pbxproj
           grep -nE "SIGN|TEAM|PROVISION|BUNDLE_ID" Popil.xcodeproj/project.pbxproj; plutil -lint Popil.xcodeproj/project.pbxproj
+          # запуск із Xcode: готова збірка без запису графіки й перевірок, бо вони з'їдають сотні мегабайтів пам'яті
+          S=Popil.xcodeproj/xcshareddata/xcschemes/Popil.xcscheme
+          perl -0pi -e 's/\s*enableGPU(FrameCaptureMode|ValidationMode)\s*=\s*"[^"]*"//g; s/<LaunchAction/<LaunchAction\n      enableGPUFrameCaptureMode = "3"\n      enableGPUValidationMode = "1"/; s/(<LaunchAction.*?buildConfiguration\s*=\s*)"[^"]*"/$1"Release"/s' $S
+          cat $S; plutil -p Popil/Popil.entitlements
           cp $GITHUB_WORKSPACE/dist/iPhone-yak-postavyty.txt Yak-postavyty.txt
           D=/tmp/x/PopilIPrysiaha-iPhone; mkdir -p $D; cp -R . $D/; cd /tmp/x && zip -qry -1 $GITHUB_WORKSPACE/out/PopilIPrysiaha-iPhone-Xcode.zip PopilIPrysiaha-iPhone && ls -la $GITHUB_WORKSPACE/out
       - uses: actions/upload-artifact@v4

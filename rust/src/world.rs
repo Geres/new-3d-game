@@ -225,9 +225,11 @@ pub fn aim_col(a: Aim, main: bool) -> Color {
 pub fn ready() -> bool {
     W.with(|w| w.borrow().is_some())
 }
+#[track_caller]
 pub fn w() -> Ref<'static, World> {
     Ref::map(W.with(|w| *w).borrow(), |w| w.as_ref().expect("світу ще немає"))
 }
+#[track_caller]
 pub fn wm() -> RefMut<'static, World> {
     RefMut::map(W.with(|w| *w).borrow_mut(), |w| w.as_mut().expect("світу ще немає"))
 }
@@ -954,10 +956,12 @@ impl World {
         self.shade([40.0, 70.0, 100.0][q]);
         let mut v = root();
         // легкі текстури беруть меншу копію картки, чіткі не розпливаються на схилах і дахах
-        let t = g::cfg().tex.clamp(0, 2) as usize;
+        let phone = cfg!(target_os = "ios");
+        let t = g::cfg().tex.clamp(0, if phone { 1 } else { 2 }) as usize;
         v.set_texture_mipmap_bias([1.0, 0.0, -0.4][t]);
         v.set_anisotropic_filtering_level([viewport::AnisotropicFiltering::DISABLED, viewport::AnisotropicFiltering::ANISOTROPY_4X, viewport::AnisotropicFiltering::ANISOTROPY_16X][t]);
-        v.set_msaa_3d([viewport::Msaa::DISABLED, viewport::Msaa::MSAA_2X, viewport::Msaa::MSAA_4X][q]);
+        // на телефоні точки такі дрібні, що досить подвійного згладжування, а пам'ять там рахована
+        v.set_msaa_3d([viewport::Msaa::DISABLED, viewport::Msaa::MSAA_2X, viewport::Msaa::MSAA_4X][if phone { q.min(1) } else { q }]);
         v.set_scaling_3d_scale(sharpness());
         // наскільки помітною на екрані може бути підміна далекої моделі простішою
         v.set_mesh_lod_threshold([3.0, 1.8, 1.0][q]);

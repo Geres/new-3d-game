@@ -101,7 +101,11 @@ pub async fn interact(u: Use) {
         Act::Board => board().await,
         Act::Trial => try_all().await,
         Act::Tailor => olenka().await,
-        Act::Dice => crate::dice::sit(w().land.id()).await,
+        Act::Dice => {
+            // світ не можна тримати зайнятим, поки відкрите вікно
+            let id = w().land.id();
+            crate::dice::sit(id).await
+        }
         Act::Nest => nest().await,
         Act::Altar(i) => altar(i).await,
         Act::Side(i) => side(i).await,
@@ -180,7 +184,8 @@ pub async fn interact(u: Use) {
         Act::Stone(k) => {
             let n = k as i32 + w().def.stone_base;
             if g().stones.contains(&n) {
-                if talk(&w().def.stones[k].name, "Камінь теплий. Він пам'ятає всі дороги, якими ти {ходила~ходив}.", &["Карта цієї землі", "Інша земля", "Відійти"]).await == 1 {
+                let stone = w().def.stones[k].name.clone();
+                if talk(&stone, "Камінь теплий. Він пам'ятає всі дороги, якими ти {ходила~ходив}.", &["Карта цієї землі", "Інша земля", "Відійти"]).await == 1 {
                     crate::tale::roads("Куди?").await;
                 } else {
                     screens::map().await;
