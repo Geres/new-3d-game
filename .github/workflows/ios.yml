@@ -76,7 +76,13 @@ jobs:
           $G --headless --path game --import > import.log 2>&1 || true
           grep -E -A3 'ERROR|panic' import.log | head -20 || true
           mkdir -p game/build/ios
-          $G --headless --path game --export-release "iOS" build/ios/Popil.ipa 2>&1 | tail -40
+          # графіку наперед перекладає лише редактор із вікном: без нього він мовчки пропускає цей крок
+          $G --path game --rendering-driver metal --export-release "iOS" build/ios/Popil.ipa > export.log 2>&1 || true
+          grep -vE "^\s*$|step |Storing" export.log | tail -40; grep -ciE "bak" export.log || true
+          [ -f game/build/ios/Popil.pck ]
+          # смуга запуску з відсотками
+          cp dist/ios/start.swift game/build/ios/Popil/dummy.swift; cp dist/ios/start.cpp game/build/ios/Popil/dummy.cpp
+          grep -E "imageView|contentMode" "game/build/ios/Popil/Launch Screen.storyboard"; ls game/build/ios/Popil/Images.xcassets
           ls -la game/build/ios game/build/ios/*; du -sh game/build/ios
       - name: Скласти програму без підпису
         run: |

@@ -119,7 +119,7 @@ impl Loader {
         v.add_child(&text);
         let b = bar(0.0, 1.0, rgb(0.85, 0.5, 0.2), 520.0, 14.0);
         v.add_child(&b);
-        let mut eta = label("0 %", 19, crate::ui::TEXT);
+        let mut eta = crate::ui::label("0 %", 19, crate::ui::TEXT);
         outline(&mut eta, 5);
         v.add_child(&eta);
         dock(&v, LayoutPreset::BOTTOM_LEFT, 60);
