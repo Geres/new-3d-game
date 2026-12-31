@@ -806,7 +806,7 @@ pub async fn load_land(first: bool) {
     p().cam.clone().make_current();
     HUD.with(|h| *h.borrow_mut() = Some(Hud::new()));
     rt::frames(2).await;
-    ld.node.clone().queue_free();
+    ld.done();
     snd::music(&def.music);
     PTS.set(g::free_points());
     LOCK.set(false);

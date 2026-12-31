@@ -99,6 +99,16 @@ pub struct Loader {
     pub node: Gd<Control>,
     bar: Gd<ProgressBar>,
     text: Gd<Label>,
+    /// Відсотки й скільки ще чекати.
+    eta: Gd<Label>,
+    began: std::time::Instant,
+    key: String,
+    /// Скільки це саме завантаження тривало минулого разу.
+    was: Option<f32>,
+}
+const TIMES: &str = "user://loads.json";
+fn times() -> std::collections::BTreeMap<String, f32> {
+    serde_json::from_str(&FileAccess::get_file_as_string(TIMES).to_string()).unwrap_or_default()
 }
 impl Loader {
     pub fn new(mut node: Gd<Control>, t: &str) -> Self {
@@ -109,13 +119,35 @@ impl Loader {
         v.add_child(&text);
         let b = bar(0.0, 1.0, rgb(0.85, 0.5, 0.2), 520.0, 14.0);
         v.add_child(&b);
+        let mut eta = label("0 %", 19, crate::ui::TEXT);
+        outline(&mut eta, 5);
+        v.add_child(&eta);
         dock(&v, LayoutPreset::BOTTOM_LEFT, 60);
         v.set_v_grow_direction(GrowDirection::BEGIN);
-        Loader { node, bar: b, text }
+        let key = g::g().land.to_string();
+        let was = if FileAccess::file_exists(TIMES) { times().get(&key).copied() } else { None };
+        Loader { node, bar: b, text, eta, began: std::time::Instant::now(), key, was }
+    }
+    /// Запам'ятовує тривалість, щоб наступного разу чесно сказати, скільки чекати.
+    pub fn done(&self) {
+        let mut l = if FileAccess::file_exists(TIMES) { times() } else { Default::default() };
+        l.insert(self.key.clone(), self.began.elapsed().as_secs_f32());
+        if let Some(mut f) = FileAccess::open(TIMES, file_access::ModeFlags::WRITE) {
+            f.store_string(&serde_json::to_string(&l).unwrap_or_default());
+        }
+        self.node.clone().queue_free();
     }
     pub async fn step(&self, p: f32, t: &str) {
         self.bar.clone().set_value(p as f64);
         self.text.clone().set_text(t);
+        let t0 = self.began.elapsed().as_secs_f32();
+        let left = match self.was {
+            Some(w) => w - t0,
+            None if p > 0.2 => t0 / p * (1.0 - p),
+            None => 0.0,
+        };
+        let left = if left >= 1.0 { format!(", лишилося близько {} с", left.ceil()) } else { String::new() };
+        self.eta.clone().set_text(&format!("{:.0} %{left}", p * 100.0));
         if crate::game::auto() == Some("mem") {
             let m = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
             godot_print!("mem {} MB before «{t}»", m.split(' ').nth(1).and_then(|x| x.parse::<usize>().ok()).unwrap_or(0) / 256);

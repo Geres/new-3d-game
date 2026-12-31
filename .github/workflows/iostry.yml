@@ -1,0 +1,25 @@
+name: Смуга запуску iPhone
+on:
+  push:
+    branches: [iostry]
+jobs:
+  t:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd dist/ios; A=/tmp/Try.app; mkdir -p $A
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path); T=arm64-apple-ios17.0-simulator
+          clang++ -c start.cpp -o /tmp/s.o -target $T -isysroot $SDK
+          xcrun swiftc -parse-as-library -target $T -sdk $SDK start.swift try.swift /tmp/s.o -o $A/Try
+          cp ../../game/splash.png $A/
+          cat > $A/Info.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Try</string><key>CFBundleIdentifier</key><string>ua.geres.try</string><key>CFBundleName</key><string>Try</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>1</string><key>CFBundleVersion</key><string>1</string><key>UILaunchScreen</key><dict/><key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeRight</string></array><key>MinimumOSVersion</key><string>17.0</string><key>UIDeviceFamily</key><array><integer>1</integer></array></dict></plist>
+          P
+          D=$(xcrun simctl list devices available | grep -E "iPhone.*Pro Max" | tail -1 | grep -oE "[0-9A-F-]{36}"); xcrun simctl boot $D; xcrun simctl bootstatus $D
+          xcrun simctl install $D $A; mkdir -p /tmp/o
+          for r in 1 2; do xcrun simctl launch $D ua.geres.try; for k in 1 2 3 4 5 6; do sleep 3; xcrun simctl io $D screenshot /tmp/o/r${r}_$k.png; done; sleep 4; xcrun simctl io $D screenshot /tmp/o/r${r}_end.png; xcrun simctl terminate $D ua.geres.try; sleep 2; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: try, path: /tmp/o}
