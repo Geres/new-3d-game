@@ -592,6 +592,12 @@ pub async fn pause(can_save: bool) {
                 save_soft();
                 break;
             }
+            Pause::Dress => {
+                crate::kit::give_all();
+                screens::wardrobe(Some("horse")).await;
+                save_soft();
+                break;
+            }
             Pause::Mates => {
                 story::mates().await;
                 break;

@@ -541,7 +541,7 @@ pub async fn pet_path() {
 async fn try_all() {
     use crate::{kit, pet};
     snd::play("chest", 0.9);
-    let n = kit::PIECES.iter().filter(|p| kit::give(p.0)).count();
+    let n = kit::give_all();
     if n > 0 {
         toast(format!("Відкрито все вбрання й усіх коней: {n}"));
     }
@@ -556,7 +556,7 @@ async fn try_all() {
         let (d, l) = (pet::def(&id), pet::level(&id));
         let up = format!("{}: +5 рівнів (зараз {l})", d.name);
         match talk("Тестова скриня", "Тут усе для проби: вбрання для звірів, вигляди коня і рівні помічника. Потім скриню буде прибрано.", &["Гардероб", &up, "Обрати іншого помічника", "Повернути перший рівень", "Закрити"]).await {
-            0 => screens::wardrobe().await,
+            0 => screens::wardrobe(None).await,
             1 => {
                 let to = (l + 5).min(pet::TOP);
                 gm().pets.insert(id, (1..to).map(pet::need).sum());
@@ -594,7 +594,7 @@ async fn olenka() {
     };
     loop {
         match talk("Кравчиня Оленка", hello, &["Покажи вбрання", "Чому саме звірам?", "Бувай"]).await {
-            0 => screens::wardrobe().await,
+            0 => screens::wardrobe(None).await,
             1 => say("Кравчиня Оленка", "Людям я шила сім років. То тисне, то повнить, то сусідка має таке саме. А пес одягнув жилетку й дивиться на тебе, наче ти йому подарувала небо. Відтоді вожу голки возом і шукаю, кому ще холодно.").await,
             _ => return,
         }

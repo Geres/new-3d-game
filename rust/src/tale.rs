@@ -1052,6 +1052,9 @@ fn keys() -> Vec<Key> {
         l.extend(s.unlock.iter().map(|u| Key { unit: *u, land: "home", open: g().dawn > 1, how: "Дійди до кінця історії".into() }));
     }
     l.retain(|k| db().u.units.contains_key(&k.unit));
+    // за кого заплачено будівлею на заставі, той на історію не чекає
+    let built = g::keep_hire();
+    l.iter_mut().filter(|k| built.contains(&k.unit)).for_each(|k| k.open = true);
     l
 }
 fn over_step(land: &str, i: i32) -> bool {
