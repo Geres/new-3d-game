@@ -85,7 +85,7 @@ impl HeroView {
         let (h, r) = match who {
             "cat" => (0.25, 0.4),
             "pup" => (1.25, 2.25),
-            "horse" => (1.15, if id == "s_sky" { 1.95 } else { 1.5 }),
+            "horse" => (1.0, if id == "s_sky" { 2.0 } else { 1.7 }),
             _ => {
                 let b = art::bounds(&m);
                 (b.position.y + b.size.y * 0.5, b.size.length() * 0.5)

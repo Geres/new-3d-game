@@ -4313,7 +4313,8 @@ async fn looks() {
             rt::sleep(0.4).await;
             let mut l = vec![];
             all_buttons(&screens::top().unwrap(), &mut l);
-            l[k].grab_focus();
+            // перші п'ять кнопок ведуть до розділів
+            l[k + 5].grab_focus();
             rt::sleep(0.5).await;
             snap(&format!("wear_{n}")).await;
             l.last_mut().unwrap().emit_signal("pressed", &[]);
