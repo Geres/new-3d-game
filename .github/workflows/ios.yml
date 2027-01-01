@@ -66,6 +66,7 @@ jobs:
           for i in $(seq 600); do [ -f /tmp/godot.done ] && break; sleep 1; done
           cat /tmp/godot.log; [ "$(cat /tmp/godot.done)" = 0 ]
       - uses: actions/cache@v4
+        id: baked
         with:
           path: game/.godot
           key: macbaked-${{ env.GODOT }}-${{ hashFiles('game/assets/**', 'game/shaders/**') }}
@@ -78,13 +79,16 @@ jobs:
           V=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)
           perl -pi -e "s/^(application\/short_version=).*/\$1\"$V\"/; s/^(application\/version=).*/\$1\"${{ github.run_number }}\"/" game/export_presets.cfg
           G=$PWD/Godot.app/Contents/MacOS/Godot
-          $G --headless --path game --import > import.log 2>&1 || true
-          grep -E -A3 'ERROR|panic' import.log | head -20 || true
+          # кеш саме цих ресурсів уже імпортовано, другий раз не треба
+          if [ "${{ steps.baked.outputs.cache-hit }}" != true ]; then
+            $G --headless --path game --import > import.log 2>&1 || true
+            grep -E -A3 'ERROR|panic' import.log | head -20 || true
+          fi
           mkdir -p game/build/ios
           # графіку наперед перекладає лише редактор із вікном: без нього він мовчки пропускає цей крок
           $G --path game --rendering-driver metal --export-release "iOS" build/ios/Popil.ipa 2>&1 | perl -MPOSIX -ne 'BEGIN{$|=1} print strftime("%H:%M:%S ",localtime),$_' > export.log || true
           # готові шейдери лишаються в кеші: Godot бере їх звідти, якщо матеріал не змінився
-          grep -E "begin|DONE|Started|Baking" export.log | grep -vE "ADDING|READ" | head -60; find game/.godot/exported -path '*shader_baker*' -type f | wc -l; du -sh game/.godot game/.godot/exported
+          grep -E "DONE|Started" export.log | head -20; find game/.godot/exported -path '*shader_baker*' -type f | wc -l; du -sh game/.godot game/.godot/exported
           grep -vE "^\s*$|step |Storing" export.log | tail -40; grep -ciE "bak" export.log || true
           [ -f game/build/ios/Popil.pck ]
           # смуга запуску з відсотками
