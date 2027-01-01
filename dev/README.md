@@ -25,3 +25,9 @@
 ## Нові землі
 - `python3 dev/lands.py [назви…] [--plan] [--vista]` складає `rust/data/lands/<id>.json` (11 земель); інструменти креслярні в `dev/landkit.py`. `--plan` малює план в `out/plan_<id>.png`, `--vista` готує точки знімків в `out/vista.json`.
 - `V=salt shot vista` знімає лише названі землі. `L=salt,pale check roads` перевіряє досяжність усіх місць і проводить героїню від входу до виходу; `RUN=0` без ходьби, `EDGE=1` веде її впритул до країв (суворіше, ніж треба для випуску).
+
+## Швидкі шляхи (січень 2027)
+- Вікна: `LOOK=назва dev/shot.sh looks` знімає без світу, ~2 хв локально. `WORLD=1` повертає світ.
+- Код для Windows без випуску: `dev/remote.sh win` → `out/popil.dll`, ~3 хв.
+- Світ і бої на ПК власника: `C:\Games\NewGame\Znimky` (сценарій у `dist/znimky`). Покласти `nove/popil.dll` і `zavdannia.txt`, чекати `hotovo.txt`, знімки в `znimky/`.
+- iPhone: `[проба]` у назві коміту збирає без публікації. Збирати лише на прохання власника.
