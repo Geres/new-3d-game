@@ -17,8 +17,10 @@ jobs:
           path: |
             ~/.cargo/registry
             rust/target
-          key: ios-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: ios-
+          key: ios2-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: |
+            ios2-
+            ios-
       - name: Почати завантаження Godot, поки компілюється код
         run: |
           cat > /tmp/godot.sh <<'SH'
