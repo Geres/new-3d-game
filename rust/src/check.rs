@@ -69,6 +69,11 @@ fn act(e: Gd<InputEvent>) {
 pub async fn run() {
     let what: Vec<&str> = game::auto().unwrap_or("").split(',').collect();
     let has = |k: &str| what.contains(&k);
+    // вікна знімаємо без світу за ними: без відеокарти він малюється хвилинами. WORLD=1 повертає світ
+    if has("looks") && std::env::var("WORLD").is_err() {
+        draw(false);
+        root().set_disable_3d(true);
+    }
     // TEXT=2 HUES=1: вікна з великим текстом і зсувом барв
     let num = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<i32>().ok());
     if let Some(k) = num("TEXT") {
@@ -4223,7 +4228,7 @@ async fn looks() {
     game::lock(true);
     let only = std::env::var("LOOK").unwrap_or_default();
     let on = |k: &str| only.is_empty() || only.split(',').any(|q| q == k);
-    at(-20.0, 34.0, 0.4, "l_hud").await;
+    if on("hud") || root().is_3d_disabled() { at(-20.0, 34.0, 0.4, "l_hud").await; }
     if on("army") { window(screens::army(), "l_army").await; }
     if on("kin") {
         // троє орків у строю будять рису народу, двом ельфам бракує третього

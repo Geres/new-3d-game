@@ -34,10 +34,11 @@ jobs:
         run: |
           rustup update stable --no-self-update && rustup default stable && rustup target add aarch64-apple-ios
           cd rust
+          # імпорт і експорт іде на Mac, тож редакторові потрібна і його версія коду: швидка, у гру вона не потрапляє
+          CARGO_PROFILE_DEV_OPT_LEVEL=0 CARGO_TARGET_DIR=target/mac MACOSX_DEPLOYMENT_TARGET=12.0 cargo build --locked --target aarch64-apple-darwin > /tmp/mac.log 2>&1 & M=$!
           IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo build --release --locked --target aarch64-apple-ios
-          # імпорт і експорт іде на Mac, тож редакторові потрібна і його версія коду
-          MACOSX_DEPLOYMENT_TARGET=12.0 cargo build --release --locked --target aarch64-apple-darwin
-          mkdir -p ../game/bin && cp target/aarch64-apple-darwin/release/libpopil.dylib ../game/bin/
+          wait $M || { cat /tmp/mac.log; exit 1; }
+          mkdir -p ../game/bin && cp target/mac/aarch64-apple-darwin/debug/libpopil.dylib ../game/bin/
           F=../game/bin/popil.framework; mkdir -p $F; cp target/aarch64-apple-ios/release/libpopil.dylib $F/popil
           install_name_tool -id @rpath/popil.framework/popil $F/popil
           V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
@@ -65,8 +66,10 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: game/.godot
-          key: macimport-${{ env.GODOT }}-${{ hashFiles('game/assets/**', 'game/shaders/**') }}
-          restore-keys: macimport-${{ env.GODOT }}-
+          key: macbaked-${{ env.GODOT }}-${{ hashFiles('game/assets/**', 'game/shaders/**') }}
+          restore-keys: |
+            macbaked-${{ env.GODOT }}-
+            macimport-${{ env.GODOT }}-
       - name: Проєкт для Xcode
         run: |
           perl -0pi -e 's/\[rendering\]\n/[rendering]\ntextures\/vram_compression\/import_etc2_astc=true\n/' game/project.godot
@@ -77,7 +80,9 @@ jobs:
           grep -E -A3 'ERROR|panic' import.log | head -20 || true
           mkdir -p game/build/ios
           # графіку наперед перекладає лише редактор із вікном: без нього він мовчки пропускає цей крок
-          $G --path game --rendering-driver metal --export-release "iOS" build/ios/Popil.ipa > export.log 2>&1 || true
+          $G --path game --rendering-driver metal --export-release "iOS" build/ios/Popil.ipa 2>&1 | perl -MPOSIX -ne 'BEGIN{$|=1} print strftime("%H:%M:%S ",localtime),$_' > export.log || true
+          # готові шейдери лишаються в кеші: Godot бере їх звідти, якщо матеріал не змінився
+          grep -E "begin|DONE|Started|Baking" export.log | grep -vE "ADDING|READ" | head -60; find game/.godot/exported -path '*shader_baker*' -type f | wc -l; du -sh game/.godot game/.godot/exported
           grep -vE "^\s*$|step |Storing" export.log | tail -40; grep -ciE "bak" export.log || true
           [ -f game/build/ios/Popil.pck ]
           # смуга запуску з відсотками
@@ -127,6 +132,8 @@ jobs:
   publish:
     name: Опублікувати для iPhone
     needs: ios
+    # проба самої збірки: [проба] у назві коміту, гравцям нічого не йде
+    if: ${{ !contains(github.event.head_commit.message, '[проба]') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
