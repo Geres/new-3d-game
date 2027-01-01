@@ -300,6 +300,28 @@ pub async fn run() {
     if has("hire") {
         hire_look().await;
     }
+    if has("stall") {
+        // скриня на старті, меню паузи і справжній кінь у кожному вигляді
+        let q = w().uses.iter().find(|u| matches!(u.act, Act::Trial)).expect("немає тестової скрині").pos;
+        at(q.x + 2.5, q.z + 4.0, 0.0, "st_chest").await;
+        window(async { screens::pause(true).await; }, "st_pause").await;
+        crate::kit::give_all();
+        window(async { screens::wardrobe(Some("horse")).await; }, "st_ward").await;
+        for (i, k) in ["s_bone", "s_demon", "s_ice", "s_sky", "s_ash"].into_iter().enumerate() {
+            crate::kit::toggle(k);
+            rt::sleep(0.4).await;
+            let h = p().horse.clone();
+            let n = crate::pet::find_kid::<Skeleton3D>(&h.clone().upcast::<Node>()).unwrap().get_children().iter_shared().filter(|c| c.get_name().to_string().starts_with("Skin")).count();
+            let bare = !crate::art::meshes(&h)[0].is_visible();
+            godot_print!("STALL {k}: частин {n}, шкіри немає: {bare}");
+            assert!(n > 0 && bare == (k == "s_bone"), "{k}");
+            let c = h.get_global_position();
+            at(c.x + 3.0, c.z + 3.2, 0.75, &format!("st_h{i}")).await;
+        }
+        crate::kit::toggle("s_ash");
+        rt::sleep(0.4).await;
+        assert!(crate::art::meshes(&p().horse)[0].is_visible());
+    }
     if has("petlook") {
         petlook().await;
     }
@@ -1023,6 +1045,10 @@ async fn camp16() {
     gs::take_till();
     assert_eq!(gs::till(), 0);
     assert!(gs::keep_hire().iter().any(|q| *q == "dawnspears"));
+    // збудоване справді наймається, хоч би де була історія
+    for u in gs::keep_hire() {
+        assert!(crate::tale::hired(&u), "застава не дає {u}");
+    }
     army(&[("swords", 5), ("archers", 5)]);
     gm().reserve = vec![];
     gm().lead = 900;
@@ -4280,10 +4306,10 @@ async fn looks() {
             crate::kit::toggle(i);
         }
         crate::kit::PIECES.iter().for_each(|p| { crate::kit::give(p.0); });
-        window(async { screens::wardrobe().await; }, "l_wardrobe").await;
+        window(async { screens::wardrobe(None).await; }, "l_wardrobe").await;
         for (n, i) in [("pup", "w_bone"), ("jay", "j_scarf"), ("chick", "k_tower"), ("horse", "s_bone"), ("horse2", "s_sky")] {
             let k = crate::kit::PIECES.iter().position(|p| p.0 == i).unwrap();
-            rt::spawn(async { screens::wardrobe().await; });
+            rt::spawn(async { screens::wardrobe(None).await; });
             rt::sleep(0.4).await;
             let mut l = vec![];
             all_buttons(&screens::top().unwrap(), &mut l);

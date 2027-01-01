@@ -3109,6 +3109,8 @@ pub enum Pause {
     Help,
     Mates,
     Pet,
+    /// Вигляд коня і вбрання звірів.
+    Dress,
     Deeds,
     Menu,
 }
@@ -3119,8 +3121,8 @@ pub async fn pause(can_save: bool) -> Pause {
     let mut t = title("Пауза", 34, GOLD);
     center(&mut t);
     v.add_child(&t);
-    for (t, p) in [("Продовжити", Pause::Back), ("Зберегти гру", Pause::Save), ("Супутники", Pause::Mates), ("Помічник", Pause::Pet), ("Літопис", Pause::Deeds), ("Налаштування", Pause::Settings), ("Керування", Pause::Help), ("Вийти в меню", Pause::Menu)] {
-        if !matches!(p, Pause::Save | Pause::Mates | Pause::Pet | Pause::Deeds) || can_save {
+    for (t, p) in [("Продовжити", Pause::Back), ("Зберегти гру", Pause::Save), ("Супутники", Pause::Mates), ("Помічник", Pause::Pet), ("Кінь і вбрання", Pause::Dress), ("Літопис", Pause::Deeds), ("Налаштування", Pause::Settings), ("Керування", Pause::Help), ("Вийти в меню", Pause::Menu)] {
+        if !matches!(p, Pause::Save | Pause::Mates | Pause::Pet | Pause::Dress | Pause::Deeds) || can_save {
             let c = ch.clone();
             v.add_child(&button(t, 0.0, move || c.send(p)));
         }
@@ -3269,6 +3271,11 @@ pub async fn outpost() -> i32 {
                     snd::pitched("wood", 1.0, 0.8);
                     snd::play("ok", 0.8);
                     toast(format!("{}: рівень {}", db().c.keep[&id].name, g::keep(&id)));
+                    let n = g::keep(&id);
+                    let new: Vec<&str> = db().c.hire.iter().filter(|q| q.0 == id && q.1 == n).flat_map(|q| q.2.iter().map(|u| unit(u).name.as_str())).collect();
+                    if !new.is_empty() {
+                        toast(format!("Тепер наймаються тут: {}", new.join(", ")));
+                    }
                     rebuild = true;
                 } else {
                     snd::play("error", 0.6);
@@ -3571,7 +3578,7 @@ pub async fn pets() -> bool {
                 rebuild = true;
             }
             PetEv::Dress => {
-                wardrobe().await;
+                wardrobe(None).await;
                 ch.send(PetEv::Look(at));
             }
             PetEv::Done => break false,
@@ -3581,17 +3588,19 @@ pub async fn pets() -> bool {
     r
 }
 /// Гардероб: ліворуч речі всіх звірів і коні, праворуч жива постать, що крутиться у вибраному.
-pub async fn wardrobe() {
+pub async fn wardrobe(start: Option<&'static str>) {
     use crate::kit;
     let mut w = Win::open(0.55);
     let mut v = w.center(1180.0);
     let ch: Chan<Option<usize>> = Chan::new();
     let go: Chan<()> = Chan::new();
-    heading(&mut v, "Гардероб");
+    heading(&mut v, "Кінь і вбрання");
+    let mut tabs = hb(8);
+    v.add_child(&tabs);
     let mut h = hb(20);
     v.add_child(&h);
     let mut sc = ScrollContainer::new_alloc();
-    min_size(&sc, 440.0, 540.0);
+    min_size(&sc, 440.0, 500.0);
     sc.set_follow_focus(true);
     sc.set_horizontal_scroll_mode(scroll_container::ScrollMode::DISABLED);
     h.add_child(&sc);
@@ -3607,14 +3616,18 @@ pub async fn wardrobe() {
     side.add_child(&info);
     let mut marks: Vec<Gd<Label>> = vec![];
     let mut first: Option<Gd<Button>> = None;
-    let mine = g().pet;
+    let want: Id = start.map(Id::new).or(g().pet).unwrap_or("horse".into());
     let mut last = "";
+    // перша річ кожного власника: туди ведуть кнопки вгорі
+    let mut heads: Vec<(&str, Gd<Button>)> = vec![];
+    let owner = |k: &str| if k == "horse" { "Кінь".to_string() } else { crate::pet::def(k).name.clone() };
     for (i, p) in kit::PIECES.iter().enumerate() {
         if p.1 != last {
             last = p.1;
-            l.add_child(&strong(&if p.1 == "horse" { "Кінь".to_string() } else { crate::pet::def(p.1).name.clone() }, 21, GOLD));
+            l.add_child(&strong(&owner(p.1), 21, GOLD));
         }
-        let (mut b, mut q) = row_button(415.0, 46.0, 6);
+        let head = heads.last().is_none_or(|q: &(&str, Gd<Button>)| q.0 != p.1);
+        let (b, mut q) = row_button(415.0, 46.0, 6);
         let have = kit::owned(p.0);
         let mut n = label(p.3, 19, if have { TEXT } else { DIM });
         expand(&n);
@@ -3631,10 +3644,16 @@ pub async fn wardrobe() {
             h2.send(Some(i));
         });
         l.add_child(&b);
-        if first.is_none() && mine.is_some_and(|m| m == *p.1) || i == 0 {
-            first = Some(b.clone());
+        if head {
+            heads.push((p.1, b.clone()));
+            if want == *p.1 {
+                first = Some(b.clone());
+            }
         }
-        let _ = &mut b;
+    }
+    for (k, b) in heads.iter().rev().take(1).chain(heads.iter().take(heads.len() - 1)) {
+        let b = b.clone();
+        tabs.add_child(&button(&owner(k), 150.0, move || b.clone().grab_focus()));
     }
     let mut f = hb(20);
     v.add_child(&f);

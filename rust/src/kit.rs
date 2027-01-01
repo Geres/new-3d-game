@@ -87,6 +87,10 @@ pub fn give(id: &str) -> bool {
     gm().wardrobe.push(id.into());
     true
 }
+/// Для проби все вбрання й усі коні відкриті одразу. Прибрати разом із тестовою скринею.
+pub fn give_all() -> usize {
+    PIECES.iter().filter(|p| give(p.0)).count()
+}
 /// Що зараз на цьому звірі.
 fn on_pet(pet: &str) -> Vec<Id> {
     ["neck", "back", "head"].iter().filter_map(|s| g().outfit.get(format!("{pet}_{s}").as_str()).copied()).collect()
