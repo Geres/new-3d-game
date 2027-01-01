@@ -13,8 +13,31 @@ permissions:
 env:
   GODOT: 4.7.1-stable
 jobs:
+  # завдання "win": лише код для Windows, щоб знімати на комп'ютері власника
+  win:
+    name: Код для Windows
+    if: contains(inputs.jobs, '"win"')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ inputs.ref }}'}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: win-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: win-
+      - shell: bash
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: rustup update stable --no-self-update && rustup default stable && cd rust && cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with: {name: out-win, path: rust/target/release/popil.dll, retention-days: 3}
   build:
     name: Збірка
+    if: ${{ !contains(inputs.jobs, '"win"') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

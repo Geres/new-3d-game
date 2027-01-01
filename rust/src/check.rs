@@ -20,6 +20,10 @@ pub fn fast() -> f32 {
     FAST.get()
 }
 
+/// Куди лягають знімки: на сервері /tmp, на комп'ютері гравця тека зі змінної SHOTS.
+fn out(n: &str) -> String {
+    format!("{}/{n}", std::env::var("SHOTS").unwrap_or("/tmp".into()))
+}
 /// Поки сцена влягається, не малює нічого: програмне малювання рахує кадр секундами.
 fn draw(on: bool) {
     if !headless() {
@@ -33,7 +37,7 @@ async fn snap(n: &str) {
     draw(true);
     rt::frames(3).await;
     if let Some(i) = root().get_texture().and_then(|t| t.get_image()) {
-        i.save_jpg_ex(&format!("/tmp/s_{n}.jpg")).quality(0.9).done();
+        i.save_jpg_ex(&out(&format!("s_{n}.jpg"))).quality(0.9).done();
         let r = RenderingServer::singleton();
         use rendering_server::RenderingInfo as I;
         godot_print!("memory {} MB, video {} MB, textures {} MB", Os::singleton().get_static_memory_usage() / 1_000_000, r.get_rendering_info(I::VIDEO_MEM_USED) / 1_000_000, r.get_rendering_info(I::TEXTURE_MEM_USED) / 1_000_000);
@@ -69,6 +73,16 @@ fn act(e: Gd<InputEvent>) {
 pub async fn run() {
     let what: Vec<&str> = game::auto().unwrap_or("").split(',').collect();
     let has = |k: &str| what.contains(&k);
+    // на комп'ютері гравця перевірка має право лише на власну теку даних, інакше зачепила б збереження
+    if let Ok(d) = std::env::var("SHOTS") {
+        let norm = |q: &str| q.replace('\\', "/").to_lowercase();
+        let user = Os::singleton().get_user_data_dir().to_string();
+        if !norm(&user).starts_with(&norm(&d)) {
+            godot_error!("SHOTS: тека даних {user} не в {d}, зупиняюся");
+            tree().quit_ex().exit_code(3).done();
+            return;
+        }
+    }
     // вікна знімаємо без світу за ними: без відеокарти він малюється хвилинами. WORLD=1 повертає світ
     if has("looks") && std::env::var("WORLD").is_err() {
         draw(false);
@@ -386,7 +400,7 @@ pub async fn run() {
             wm().quality();
         }
         // краєвиди з /tmp/vista.json: земля, x, z, поворот, назва, година 0..1
-        let l: Vec<(String, f32, f32, f32, String, f32)> = serde_json::from_str(&std::fs::read_to_string("/tmp/vista.json").unwrap()).unwrap();
+        let l: Vec<(String, f32, f32, f32, String, f32)> = serde_json::from_str(&std::fs::read_to_string(out("vista.json")).unwrap()).unwrap();
         {
             // вступні репліки чекали б на натиск
             let mut s = gm();
@@ -1426,7 +1440,7 @@ fn saves() {
 async fn cards() {
     // пам'яті програмного малювання на всіх одразу не вистачає: можна знімати частинами
     let num = |k: &str, d: usize| std::env::var(k).ok().and_then(|x| x.parse().ok()).unwrap_or(d);
-    let _ = std::fs::create_dir_all("/tmp/units");
+    let _ = std::fs::create_dir_all(out("units"));
     // світ позаду не потрібен: без нього портрети знімаються швидко
     w().root.clone().set_visible(false);
     let mut vp = SubViewport::new_alloc();
@@ -1468,7 +1482,7 @@ async fn cards() {
         c.look_at_from_position(v3(0.0, m + h * 0.12, far), v3(0.0, m, 0.0));
         rt::frames(3).await;
         if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
-            i.save_png(&format!("/tmp/units/{id}.png"));
+            i.save_png(&out(&format!("units/{id}.png")));
         }
         n.free();
         if std::env::var("MEM").is_ok() {
@@ -2928,7 +2942,7 @@ async fn studio() {
         things: Vec<Thing>,
     }
     crate::life::craft_moves();
-    let l: Vec<Shot> = serde_json::from_str(&std::fs::read_to_string("/tmp/studio.json").unwrap()).unwrap();
+    let l: Vec<Shot> = serde_json::from_str(&std::fs::read_to_string(out("studio.json")).unwrap()).unwrap();
     for q in l {
         let mut vp = SubViewport::new_alloc();
         vp.set_size(Vector2i::new(q.w, q.h));
@@ -3007,7 +3021,7 @@ async fn studio() {
         }
         c.look_at_from_position(v3(q.cam[0], q.cam[1], q.cam[2]), v3(q.at[0], q.at[1], q.at[2]));
         rt::frames(4).await;
-        vp.get_texture().unwrap().get_image().unwrap().save_png(&format!("/tmp/st_{}.png", q.out));
+        vp.get_texture().unwrap().get_image().unwrap().save_png(&out(&format!("st_{}.png", q.out)));
         kill(Some(vp));
         rt::frames(1).await;
     }
@@ -3278,7 +3292,7 @@ async fn horse() {
             c.look_at_from_position(v3(0.0, h * 0.55, h * 2.3), v3(0.0, h * 0.42, 0.0));
             rt::frames(3).await;
             if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
-                i.save_png(&format!("/tmp/hz_{n}{k}.png"));
+                i.save_png(&out(&format!("hz_{n}{k}.png")));
             }
         }
         f.free();
@@ -3334,7 +3348,7 @@ async fn arms() {
             }
             rt::frames(3).await;
             if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
-                i.save_jpg(&format!("/tmp/ar_{n:02}{p}.jpg"));
+                i.save_jpg(&out(&format!("ar_{n:02}{p}.jpg")));
             }
         }
         f.free();
@@ -3377,7 +3391,7 @@ async fn poster() {
     let only = std::env::var("PART").unwrap_or_default();
     let shot = |vp: &Gd<SubViewport>, n: &str| {
         if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
-            i.save_png(&format!("/tmp/part_{n}.png"));
+            i.save_png(&out(&format!("part_{n}.png")));
         }
     };
     let pose = |f: &Gd<Node3D>, a: &str, k: f64| {
@@ -3474,7 +3488,7 @@ async fn gait() {
             ap.seek_ex(l * f as f64 / 8.0).update(true).done();
             rt::frames(3).await;
             if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
-                i.save_png(&format!("/tmp/gt_{n}{f}.png"));
+                i.save_png(&out(&format!("gt_{n}{f}.png")));
             }
         }
         ap.set_speed_scale(1.0);
@@ -4350,8 +4364,8 @@ async fn looks() {
 
 /// Знімки постатей і речей для картинок умінь (art/skills.py): /tmp/snaps.json → /tmp/snaps/*.png.
 async fn snaps() {
-    let l: Vec<(String, String, String, f32, f32, f32, f32, f32)> = serde_json::from_str(&std::fs::read_to_string("/tmp/snaps.json").unwrap()).unwrap();
-    let _ = std::fs::create_dir_all("/tmp/snaps");
+    let l: Vec<(String, String, String, f32, f32, f32, f32, f32)> = serde_json::from_str(&std::fs::read_to_string(out("snaps.json")).unwrap()).unwrap();
+    let _ = std::fs::create_dir_all(out("snaps"));
     let mut vp = SubViewport::new_alloc();
     vp.set_size(Vector2i::new(512, 512));
     vp.set_use_own_world_3d(true);
@@ -4366,7 +4380,7 @@ async fn snaps() {
     let mut c = Camera3D::new_alloc();
     vp.add_child(&c);
     for (id, src, anim, t, yaw, cy, size, roll) in l {
-        if std::path::Path::new(&format!("/tmp/snaps/{id}.png")).exists() {
+        if std::path::Path::new(&out(&format!("snaps/{id}.png"))).exists() {
             continue;
         }
         let mut n = match src.split_once(':') {
@@ -4418,7 +4432,7 @@ async fn snaps() {
         rt::frames(3).await;
         vp.set_update_mode(sub_viewport::UpdateMode::DISABLED);
         if let Some(i) = vp.get_texture().and_then(|t| t.get_image()) {
-            i.save_png(&format!("/tmp/snaps/{id}.png"));
+            i.save_png(&out(&format!("snaps/{id}.png")));
         }
         godot_print!("SNAP {id}");
         o.queue_free();
