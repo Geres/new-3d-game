@@ -3663,6 +3663,10 @@ pub async fn wardrobe(start: Option<&'static str>) {
     f.add_child(&button("Закрити", 160.0, move || c.send(None)));
     if let Some(mut b) = first {
         b.grab_focus();
+        // поки список не розкладено, він не знає, куди прокрутитися: показуємо розділ від заголовка
+        rt::frames(3).await;
+        let y = b.get_position().y - 32.0;
+        sc.set_v_scroll(y as i32);
     }
     let mut shown = String::new();
     while let Some(i) = ch.recv().await {
