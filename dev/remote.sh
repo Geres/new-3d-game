@@ -9,7 +9,7 @@ git push -q $U $C:refs/heads/$B 2>/tmp/push.$$ || { cat /tmp/push.$$; exit 1; }
 J=$(printf '%s\n' "$@" | python3 -c "import sys,json;print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))")
 r(){ [ -f "$1" ] && python3 -c "import json,sys;print(json.dumps(json.load(open(sys.argv[1])),separators=(',',':')))" "$1" || echo '[]'; }
 python3 - "$G" "$J" "$(r out/vista.json)" "$(r out/snaps.json)" "$C" > /tmp/$RANDOM$$.json <<'Y'
-import json,sys; print(json.dumps(dict(ref='main',inputs=dict(ref=sys.argv[5],tag=sys.argv[1],jobs=sys.argv[2],vista=sys.argv[3],snaps=sys.argv[4]))))
+import json,sys; print(json.dumps(dict(ref='next',inputs=dict(ref=sys.argv[5],tag=sys.argv[1],jobs=sys.argv[2],vista=sys.argv[3],snaps=sys.argv[4]))))
 Y
 F=$(ls -t /tmp/*$$.json | head -1); gh api -X POST repos/$P/actions/workflows/work.yml/dispatches --input $F || exit 1; rm -f $F
 id=; for i in $(seq 90); do sleep 4; id=$(gh api "repos/$P/actions/workflows/work.yml/runs?per_page=20" --jq ".workflow_runs[]|select(.name==\"$G\" or .display_title==\"$G\")|.id" 2>/dev/null | grep -E "^[0-9]+$" | head -1); [ -n "$id" ] && break; done
